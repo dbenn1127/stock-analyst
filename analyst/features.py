@@ -40,10 +40,10 @@ def base_feature(panel, spec: FeatureSpec, verbose: bool = False) -> pd.DataFram
     t0 = time.time()
     out = ind.fn(panel, **{**ind.defaults, **spec.kwargs})
     if isinstance(out, pd.DataFrame):
-        out = out.reindex(index=panel.dates, columns=panel.tickers).astype("float64")
+        out = out.reindex(index=panel.dates, columns=panel.tickers).astype("float32")
         out = out.replace([np.inf, -np.inf], np.nan)
     elif isinstance(out, pd.Series):
-        out = out.reindex(panel.dates).astype("float64").replace([np.inf, -np.inf], np.nan)
+        out = out.reindex(panel.dates).astype("float64").replace([np.inf, -np.inf], np.nan)  # small; keep precision
     else:
         raise TypeError(f"Indicator {spec.name} must return a DataFrame or Series, got {type(out)}")
     store.save(out, path)
@@ -84,6 +84,8 @@ def feature(panel, spec, verbose: bool = False) -> pd.DataFrame | pd.Series:
     out = store.load(path)
     if out is None:
         out = apply_transform(base, spec.transform, panel.universe)
+        if isinstance(out, pd.DataFrame):
+            out = out.astype("float32")
         store.save(out, path)
     else:
         out.index = pd.DatetimeIndex(out.index)

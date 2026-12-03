@@ -10,8 +10,8 @@ Requires Python 3.11 or newer.
 
 ```bash
 pip install -r requirements.txt       # pyarrow is optional but makes storage faster
-python -m analyst fetch               # synthetic market: 400 stocks + 15 ETFs, 2014-2026, works offline
-python -m pytest                      # 29 checks: lookahead, labels, purging, holdout, portfolio
+python -m analyst fetch --source synthetic   # fake market: 400 stocks + 15 ETFs, 2014-2026, works offline
+python -m pytest                      # 33 checks: lookahead, labels, purging, holdout, portfolio, downloaders
 ```
 
 ## The loop
@@ -132,29 +132,50 @@ The more flexible kinds tend to fit noise when the signal is weak, so compare th
 
 Write a one-line `hypothesis:` for each experiment. It's one of the gates.
 
-## Switching to real data
+## Real data
 
-1. Get a free key from Massive (formerly Polygon) and from FRED.
-2. In `config/settings.yaml`, set `source: massive`.
-3. Delete the synthetic data and results: `rm -rf data cache runs`. The holdout lock and the test count start over.
-4. Fetch the data:
+Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan): US stocks and ETFs from 2005 on, including companies that later delisted. Macro data comes from **FRED** and sector labels from **SEC EDGAR**, both free.
+
+**One-time setup**
+
+1. Put your keys in `~/.bashrc`, never in the project. Open it with `code ~/.bashrc` and add at the bottom:
 
    ```bash
-   export MASSIVE_API_KEY=...  FRED_API_KEY=...
-   python -m analyst fetch          # first run about 2 years of days at 5 calls/min (~100 min); later runs only fetch new days
-   python -m analyst fetch-macro
-   python -m analyst fetch-reference  # labels stocks, ETFs, leveraged and inverse funds (about 40 calls)
+   export EODHD_API_KEY="..."
+   export FRED_API_KEY="..."
    ```
 
-ETFs are in the universe by default. Leveraged and inverse funds are labelled from their names, and you can switch them off with `include_leveraged: false` or `include_inverse: false` under `universe:`. Name-based labels can be wrong. To fix a ticker, add it to `config/asset_overrides.yaml`:
+   Then open a new terminal.
+2. In `config/settings.yaml`, set `source: eodhd`. Under `sec:`, set `user_agent` to your name and email. The SEC requires it.
+3. Download, in this order:
 
-```yaml
-SH: {inverse: true}
-JPST: {leveraged: false}
-AAPL: {sector: Technology}
-```
+   ```bash
+   python -m analyst fetch-macro       # FRED, about a minute
+   python -m analyst fetch-reference   # ticker list: active and delisted stocks and ETFs (4 calls)
+   python -m analyst fetch             # full history per ticker, then daily updates
+   python -m analyst fetch-sectors     # sector labels, about 15 minutes
+   ```
 
-The Massive and FRED downloaders are written against their documented endpoints, but they haven't been run against live keys yet. Check that your plan includes the daily market summary endpoint. Two years of history is enough to build and debug the pipeline, but not enough to trust results. For 20+ years, see the cost plan in the design doc.
+**How `fetch` works**
+
+- The first run downloads full history for every ticker: one call each, 8 at a time, under EODHD's limit of 1,000 a minute. It stops before the 100,000-a-day call limit, so if it doesn't finish, rerun it the next day and it continues. Ctrl+C is safe at any point.
+- After that, each run adds the missing days with one bulk call per day. Any stock that split or paid a dividend that day gets its history re-downloaded, so adjusted prices stay consistent.
+- Run `fetch` each evening, or have it scheduled, to stay current.
+
+**Notes**
+
+- The panel keeps only tickers that were tradable at some point under the universe rules (price, dollar volume, history), and stores prices as float32 to save memory. Expect roughly 6,000–10,000 tickers.
+- EODHD's own help pages say a paid plan doesn't guarantee complete history for every ticker. Spot-check a few known delistings and splits before trusting results.
+- Sector labels come from SEC industry codes mapped to 11 sectors. That's approximate, and delisted companies stay unlabelled.
+- ETFs are in the universe by default. Leveraged and inverse funds are labelled from their names and can be switched off with `include_leveraged: false` or `include_inverse: false`. To fix any label, add it to `config/asset_overrides.yaml`:
+
+  ```yaml
+  SH: {inverse: true}
+  JPST: {leveraged: false}
+  AAPL: {sector: Technology}
+  ```
+
+- The Massive downloader is still available (`source: massive`). It's free, but only goes back 2 years.
 
 ## Layout
 
@@ -163,7 +184,7 @@ config/settings.yaml            universe rules, horizon, costs, gates, data sour
 config/experiments/*.yaml       experiments
 analyst/indicators/library.py   starter indicator pool
 analyst/indicators/mine.py      your indicators
-analyst/data/                   synthetic, Massive and FRED loaders; the panel
+analyst/data/                   EODHD, Massive, FRED, SEC and synthetic loaders; the panel
 analyst/features.py             feature cache and transforms
 analyst/labels.py               forward excess returns and costs
 analyst/backtest.py             walk-forward, purging, models, calibration
@@ -177,7 +198,6 @@ tests/                          lookahead, labels, purging, holdout guard, portf
 
 ## Not built yet
 
-- Sector labels for real stocks. The synthetic data has them; for real data the plan is the free SEC EDGAR company data. Until then, sector caps only apply to tickers you label in `asset_overrides.yaml`.
 - The nightly `brief` command: today's orders, the risk monitor on your actual holdings, and a write-once prediction log (phase 3)
 - The dashboard: macro landscape, sector rotation chart, picks and risk
 - Earnings dates and news event labels (phase 4)

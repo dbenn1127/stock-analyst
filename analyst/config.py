@@ -12,6 +12,16 @@ DEFAULTS: dict = {
     "cache_dir": "cache",
     "runs_dir": "runs",
     "source": "synthetic",
+    "eodhd": {
+        "base_url": "https://eodhd.com/api",
+        "api_key_env": "EODHD_API_KEY",
+        "exchange": "US",
+        "start_date": "2005-01-01",
+        "threads": 8,
+        "requests_per_minute": 900,
+        "daily_call_budget": 90_000,
+    },
+    "sec": {"user_agent": ""},
     "massive": {
         "base_url": "https://api.massive.com",
         "api_key_env": "MASSIVE_API_KEY",

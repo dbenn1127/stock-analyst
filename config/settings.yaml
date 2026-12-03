@@ -4,14 +4,26 @@ data_dir: data
 cache_dir: cache
 runs_dir: runs
 
-# Where prices come from: "synthetic" (offline test data) or "massive".
-source: synthetic
+# Where prices come from: "eodhd" (recommended), "massive" (free, 2 years) or "synthetic" (offline test data).
+source: eodhd
+
+eodhd:
+  base_url: https://eodhd.com/api
+  api_key_env: EODHD_API_KEY        # export EODHD_API_KEY=... in ~/.bashrc
+  exchange: US                      # all US exchanges combined
+  start_date: "2005-01-01"          # how far back to download
+  threads: 8                        # parallel downloads during the backfill
+  requests_per_minute: 900          # EODHD allows 1,000
+  daily_call_budget: 90000          # stop before EODHD's 100,000-a-day limit; rerun tomorrow to continue
+
+sec:
+  user_agent: "Derek Bennett dbennett005@gmail.com"                    # your name and email, e.g. "Derek Smith derek@example.com" (SEC requires it)
 
 massive:
   base_url: https://api.massive.com
   api_key_env: MASSIVE_API_KEY      # export MASSIVE_API_KEY=...
   calls_per_minute: 5               # free plan limit
-  start_date: "2024-12-01"          # free plan keeps about 2 years
+  start_date: "2024-12-09"          # free plan keeps about 2 years; keep this inside the window
 
 fred:
   api_key_env: FRED_API_KEY         # free key from fred.stlouisfed.org

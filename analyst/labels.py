@@ -26,7 +26,7 @@ class Labels:
 
 def _cost_frame(panel) -> pd.DataFrame:
     adv = panel.avg_dollar_volume
-    cost = pd.DataFrame(np.nan, index=adv.index, columns=adv.columns)
+    cost = pd.DataFrame(np.float32(np.nan), index=adv.index, columns=adv.columns, dtype="float32")
     for threshold, bps in sorted(panel.settings["costs"]["buckets"], key=lambda b: -b[0]):
         cost = cost.where(cost.notna() | ~(adv >= threshold), bps / 1e4)
     return cost
@@ -36,7 +36,7 @@ def compute_labels(panel) -> Labels:
     s = panel.settings
     h = int(s["labels"]["horizon"])
     bench_name = s["labels"]["benchmark"]
-    key = store.stable_hash("labels-v2", panel.version, h, bench_name, s["universe"])[:12]
+    key = store.stable_hash("labels-v3", panel.version, h, bench_name, s["universe"])[:12]
     root = Path(s["cache_dir"]) / "labels" / key
     fwd = store.load(root / "fwd")
     bench = store.load(root / "bench")
@@ -44,7 +44,7 @@ def compute_labels(panel) -> Labels:
         entry = panel.open.shift(-1)
         exit_ = panel.close.ffill().shift(-h)
         fwd = exit_ / entry - 1
-        fwd = fwd.where(panel.close.notna())  # only label days the stock actually traded
+        fwd = fwd.where(panel.close.notna()).astype("float32")  # only label days the stock actually traded
         if bench_name == "universe":
             bench = fwd.where(panel.benchmark_members).mean(axis=1)
         else:

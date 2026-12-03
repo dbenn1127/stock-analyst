@@ -397,7 +397,11 @@ def gates(m: dict, settings: dict, bar: float, hypothesis: bool) -> list:
 
 
 def charts(sim: SimResult, path) -> None:
-    import matplotlib
+    try:
+        import matplotlib
+    except ImportError:
+        print("Chart skipped: run `pip install matplotlib` to get portfolio.png.")
+        return
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt

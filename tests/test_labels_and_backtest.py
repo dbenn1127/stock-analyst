@@ -32,7 +32,7 @@ def test_delisted_stocks_keep_their_final_loss(panel):
 def test_excess_is_zero_on_average_for_the_benchmark(panel):
     L = compute_labels(panel)
     daily = L.excess.where(panel.benchmark_members).mean(axis=1).dropna()
-    assert np.allclose(daily, 0, atol=1e-12)
+    assert np.allclose(daily, 0, atol=1e-6)  # float32 storage
 
 
 def test_walk_forward_is_purged(panel, settings):

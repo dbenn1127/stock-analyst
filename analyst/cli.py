@@ -1,8 +1,9 @@
 """Command line: python -m analyst <command> ...
 
-    fetch                 get prices (synthetic or Massive, per settings or --source)
+    fetch                 get prices (EODHD, Massive or synthetic, per settings or --source)
     fetch-macro           get FRED macro series
     fetch-reference       label tickers as stock / ETF / leveraged / inverse
+    fetch-sectors         sector labels for stocks (free, from SEC EDGAR)
     build                 rebuild the panel from raw files
     indicators            list every indicator and its parameters
     screen SPEC...        test indicators one at a time (decile spread, IC)
@@ -33,24 +34,48 @@ def _cmd_fetch(s, a):
     elif source == "massive":
         from analyst.data import massive
         massive.fetch(s, a.start, a.end)
+    elif source == "eodhd":
+        from analyst.data import eodhd
+        eodhd.fetch(s, a.start, a.end)
     else:
         raise SystemExit(f"Unknown source {source}")
+    s = {**s, "source": source}
     from analyst.data.panel import load_panel
     load_panel(s, rebuild=True)
+
+
+def _rebuild_if_prices(s):
+    from analyst.data.panel import _price_source, load_panel
+    files, _ = _price_source(s)
+    if files:
+        load_panel(s, rebuild=True)
+    else:
+        print("Saved. It will be combined with prices once `python -m analyst fetch` has run.")
 
 
 def _cmd_fetch_macro(s, a):
     from analyst.data import fred
     fred.fetch(s, start=a.start or "2000-01-01")
-    from analyst.data.panel import load_panel
-    load_panel(s, rebuild=True)
+    _rebuild_if_prices(s)
 
 
 def _cmd_fetch_reference(s, a):
-    from analyst.data import massive
-    massive.fetch_reference(s)
-    from analyst.data.panel import load_panel
-    load_panel(s, rebuild=True)
+    source = a.source or s["source"]
+    if source == "eodhd":
+        from analyst.data import eodhd
+        eodhd.fetch_reference(s)
+    elif source == "massive":
+        from analyst.data import massive
+        massive.fetch_reference(s)
+    else:
+        raise SystemExit("Synthetic data comes with its own labels; nothing to fetch.")
+    _rebuild_if_prices(s)
+
+
+def _cmd_fetch_sectors(s, a):
+    from analyst.data import sectors
+    sectors.fetch(s)
+    _rebuild_if_prices(s)
 
 
 def _cmd_build(s, a):
@@ -126,7 +151,7 @@ def main(argv=None) -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("fetch", help="get prices")
-    p.add_argument("--source", choices=["synthetic", "massive"])
+    p.add_argument("--source", choices=["synthetic", "massive", "eodhd"])
     p.add_argument("--start")
     p.add_argument("--end")
     p.add_argument("--tickers", type=int, default=400, help="synthetic only")
@@ -136,8 +161,11 @@ def main(argv=None) -> None:
     p.add_argument("--start")
     p.set_defaults(fn=_cmd_fetch_macro)
 
-    sub.add_parser("fetch-reference", help="label tickers: stock, ETF, leveraged, inverse (Massive)"
-                   ).set_defaults(fn=_cmd_fetch_reference)
+    p = sub.add_parser("fetch-reference", help="label tickers: stock, ETF, leveraged, inverse")
+    p.add_argument("--source", choices=["massive", "eodhd"])
+    p.set_defaults(fn=_cmd_fetch_reference)
+    sub.add_parser("fetch-sectors", help="sector labels for stocks, free from SEC EDGAR"
+                   ).set_defaults(fn=_cmd_fetch_sectors)
     sub.add_parser("build", help="rebuild the panel").set_defaults(fn=_cmd_build)
     sub.add_parser("indicators", help="list indicators").set_defaults(fn=_cmd_indicators)
 
