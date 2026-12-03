@@ -1,0 +1,20 @@
+[project]
+name = "stock-analyst"
+version = "0.1.0"
+description = "Indicator research and backtesting toolkit for a daily stock analyst"
+requires-python = ">=3.11"
+dependencies = ["pandas>=2.2", "numpy>=1.26", "scikit-learn>=1.4", "scipy>=1.11", "pyyaml>=6.0",
+                "requests>=2.31", "joblib>=1.3"]
+
+[project.optional-dependencies]
+fast = ["pyarrow>=15", "lightgbm>=4"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+analyst = "analyst.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["analyst*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

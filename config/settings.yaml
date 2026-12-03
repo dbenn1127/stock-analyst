@@ -1,0 +1,66 @@
+# Project settings. Paths are relative to the project folder.
+
+data_dir: data
+cache_dir: cache
+runs_dir: runs
+
+# Where prices come from: "synthetic" (offline test data) or "massive".
+source: synthetic
+
+massive:
+  base_url: https://api.massive.com
+  api_key_env: MASSIVE_API_KEY      # export MASSIVE_API_KEY=...
+  calls_per_minute: 5               # free plan limit
+  start_date: "2024-12-01"          # free plan keeps about 2 years
+
+fred:
+  api_key_env: FRED_API_KEY         # free key from fred.stlouisfed.org
+  # series id -> days after the observation date before you could have known it
+  series:
+    DGS2: 1            # 2-year Treasury yield
+    DGS10: 1           # 10-year Treasury yield
+    T10Y2Y: 1          # 10y minus 2y (yield curve)
+    DFF: 1             # effective Fed funds rate
+    DTWEXBGS: 1        # broad US dollar index
+    VIXCLS: 1          # VIX
+    VXVCLS: 1          # 3-month VIX
+    BAMLH0A0HYM2: 1    # high-yield spread (FRED keeps only ~3 years)
+    T10YIE: 1          # 10-year breakeven inflation
+    DCOILWTICO: 1      # WTI oil
+    WALCL: 2           # Fed balance sheet (weekly)
+    RRPONTSYD: 1       # overnight reverse repo
+    WTREGEN: 2         # Treasury General Account (weekly)
+    NFCI: 5            # Chicago Fed financial conditions (weekly)
+
+universe:
+  min_price: 5
+  min_dollar_volume: 5000000        # 20-day average, in dollars
+  dollar_volume_window: 20
+  min_history_days: 252
+
+labels:
+  horizon: 10                       # trading days; entry next open, exit close at t+horizon
+  benchmark: universe               # "universe" (equal-weight) or a ticker such as SPY
+
+costs:
+  # round-trip cost in basis points by 20-day average dollar volume (first match wins)
+  buckets:
+    - [50000000, 10]
+    - [10000000, 25]
+    - [0, 50]
+
+backtest:
+  holdout_start: auto               # "auto" locks the last 2 years on first run
+  holdout_years: 2
+  first_test_year_after: 3          # years of training before the first test year
+  calibration_fraction: 0.2         # last part of each training window fits the calibrator
+  train_date_stride: 3              # use every Nth training date (labels overlap anyway)
+  max_train_rows: 400000
+  top_quantile: 0.1                 # the "picks": top 10% by predicted probability each day
+  bootstrap_samples: 1000
+  n_jobs: 2                         # parallel runs in `sweep`
+
+gates:
+  max_calibration_error: 0.03       # 3 percentage points
+  min_regimes_positive: 2           # of rising / sideways / falling
+  alpha: 0.05                       # before the multiple-testing correction

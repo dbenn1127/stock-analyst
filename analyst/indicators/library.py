@@ -1,0 +1,157 @@
+"""Starter indicator pool. Every function may use only data up to and including each date.
+
+The lookahead test in tests/test_no_lookahead.py checks every registered indicator
+automatically, including any you add.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from analyst.indicators import indicator
+
+
+# --- helpers -----------------------------------------------------------------------
+def _sma(df, window):
+    return df.rolling(window, min_periods=window).mean()
+
+
+def _atr(p, window=14):
+    prev = p.close.shift(1)
+    tr = np.fmax(p.high - p.low, np.fmax((p.high - prev).abs(), (p.low - prev).abs()))
+    return tr.ewm(alpha=1 / window, min_periods=window).mean()
+
+
+def _macro(p, series):
+    if series not in p.macro.columns:
+        raise KeyError(f"Macro series '{series}' not loaded. Have: {list(p.macro.columns)}")
+    return p.macro[series]
+
+
+# --- trend -----------------------------------------------------------------------
+@indicator(family="trend")
+def dist_ma(p, window=50):
+    """Distance of the close from its moving average, in ATR units."""
+    return (p.close - _sma(p.close, window)) / _atr(p)
+
+
+@indicator(family="trend")
+def ma_ratio(p, fast=50, slow=200):
+    """Fast moving average over slow moving average, minus 1."""
+    return _sma(p.close, fast) / _sma(p.close, slow) - 1
+
+
+# --- momentum and mean reversion ----------------------------------------------------
+@indicator(family="momentum")
+def ret(p, window=5):
+    """Return over the last `window` days."""
+    return p.close / p.close.shift(window) - 1
+
+
+@indicator(family="momentum")
+def rel_strength(p, window=20):
+    """Return over `window` days minus the equal-weight market's return."""
+    mkt = p.market_index / p.market_index.shift(window) - 1
+    return (p.close / p.close.shift(window) - 1).sub(mkt, axis=0)
+
+
+@indicator(family="mean_reversion")
+def rsi(p, window=14):
+    """Wilder's RSI, 0 to 100."""
+    delta = p.close.diff()
+    up = delta.clip(lower=0).ewm(alpha=1 / window, min_periods=window).mean()
+    down = (-delta.clip(upper=0)).ewm(alpha=1 / window, min_periods=window).mean()
+    return 100 - 100 / (1 + up / down.replace(0, np.nan))
+
+
+# --- volume and liquidity -------------------------------------------------------------
+@indicator(family="volume")
+def rel_volume(p, window=20):
+    """Today's volume over the average of the previous `window` days."""
+    return p.volume / p.volume.shift(1).rolling(window, min_periods=window).mean()
+
+
+@indicator(family="liquidity")
+def amihud(p, window=20):
+    """Average absolute return per million dollars traded (higher = less liquid)."""
+    return (p.ret.abs() / (p.dollar_volume / 1e6)).rolling(window, min_periods=window).mean()
+
+
+@indicator(family="liquidity")
+def dollar_volume(p, window=20):
+    """Average daily dollar volume (log10)."""
+    return np.log10(p.dollar_volume.rolling(window, min_periods=window).mean())
+
+
+# --- volatility -------------------------------------------------------------------
+@indicator(family="volatility")
+def atr_pct(p, window=14):
+    """Average true range as a share of price."""
+    return _atr(p, window) / p.close
+
+
+@indicator(family="volatility")
+def bb_width(p, window=20):
+    """Bollinger band width: 4 standard deviations over the moving average."""
+    return 4 * p.close.rolling(window, min_periods=window).std() / _sma(p.close, window)
+
+
+# --- market-wide context --------------------------------------------------------------
+@indicator(family="market")
+def market_trend(p, window=200):
+    """Equal-weight market index over its moving average, minus 1."""
+    return p.market_index / p.market_index.rolling(window, min_periods=window).mean() - 1
+
+
+@indicator(family="market")
+def breadth(p, window=50):
+    """Share of universe stocks above their moving average."""
+    above = (p.close > _sma(p.close, window)).where(p.universe)
+    return above.mean(axis=1)
+
+
+# --- macro ------------------------------------------------------------------------
+@indicator(family="macro")
+def macro_level(p, series="VIXCLS"):
+    """Latest known value of a macro series."""
+    return _macro(p, series)
+
+
+@indicator(family="macro")
+def macro_change(p, series="VIXCLS", days=20):
+    """Change in a macro series over `days` trading days."""
+    s = _macro(p, series)
+    return s - s.shift(days)
+
+
+@indicator(family="macro")
+def vix_term(p):
+    """VIX minus 3-month VIX. Above zero means short-term stress."""
+    return _macro(p, "VIXCLS") - _macro(p, "VXVCLS")
+
+
+@indicator(family="macro")
+def net_liquidity(p):
+    """Fed balance sheet minus reverse repo and Treasury cash, in $ trillions (20-day change)."""
+    # WALCL and WTREGEN are in $ millions; RRPONTSYD is in $ billions (check units on FRED)
+    level = (_macro(p, "WALCL") - _macro(p, "WTREGEN") - _macro(p, "RRPONTSYD") * 1000) / 1e6
+    return level - level.shift(20)
+
+
+@indicator(family="macro")
+def macro_beta(p, series="DGS10", window=252):
+    """Each stock's rolling sensitivity of daily returns to daily changes in a macro series."""
+    x = _macro(p, series).diff()
+    r = p.ret
+    mean_xy = r.mul(x, axis=0).rolling(window, min_periods=window // 2).mean()
+    mean_r = r.rolling(window, min_periods=window // 2).mean()
+    mean_x = x.rolling(window, min_periods=window // 2).mean()
+    var_x = x.rolling(window, min_periods=window // 2).var(ddof=0)
+    return (mean_xy - mean_r.mul(mean_x, axis=0)).div(var_x.replace(0, np.nan), axis=0)
+
+
+@indicator(family="macro")
+def macro_exposure(p, series="DGS10", window=252, days=20):
+    """Sensitivity to a macro series times its recent change: who the latest move helps or hurts."""
+    s = _macro(p, series)
+    return macro_beta(p, series, window).mul(s - s.shift(days), axis=0)

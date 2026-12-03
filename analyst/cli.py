@@ -1,0 +1,166 @@
+"""Command line: python -m analyst <command> ...
+
+    fetch                 get prices (synthetic or Massive, per settings or --source)
+    fetch-macro           get FRED macro series
+    build                 rebuild the panel from raw files
+    indicators            list every indicator and its parameters
+    screen SPEC...        test indicators one at a time (decile spread, IC)
+    run FILE              backtest a setup or model experiment
+    sweep FILE --add SPEC...   baseline vs baseline + each candidate, in parallel
+    holdout FILE          one look at the locked holdout years
+    log                   the experiment log
+    clear-cache           delete cached features and labels
+"""
+from __future__ import annotations
+
+import argparse
+import shutil
+import time
+from pathlib import Path
+
+import pandas as pd
+
+from analyst.config import load_settings
+
+
+def _cmd_fetch(s, a):
+    source = a.source or s["source"]
+    if source == "synthetic":
+        from analyst.data import synthetic
+        synthetic.generate(s, n_tickers=a.tickers)
+    elif source == "massive":
+        from analyst.data import massive
+        massive.fetch(s, a.start, a.end)
+    else:
+        raise SystemExit(f"Unknown source {source}")
+    from analyst.data.panel import load_panel
+    load_panel(s, rebuild=True)
+
+
+def _cmd_fetch_macro(s, a):
+    from analyst.data import fred
+    fred.fetch(s, start=a.start or "2000-01-01")
+    from analyst.data.panel import load_panel
+    load_panel(s, rebuild=True)
+
+
+def _cmd_build(s, a):
+    from analyst.data.panel import load_panel
+    load_panel(s, rebuild=True)
+
+
+def _cmd_indicators(s, a):
+    from analyst.indicators import all_indicators
+    by_family: dict[str, list] = {}
+    for ind in all_indicators().values():
+        by_family.setdefault(ind.family, []).append(ind)
+    for fam in sorted(by_family):
+        print(f"\n{fam}")
+        for ind in sorted(by_family[fam], key=lambda i: i.name):
+            params = ", ".join(f"{k}={v}" for k, v in ind.defaults.items())
+            print(f"  {ind.name}({params})  {ind.doc}")
+    print("\nTransforms: @rank (percentile vs other stocks that day), @z (z-score vs other stocks), "
+          "@z252 (z-score vs its own past 252 days)")
+
+
+def _cmd_screen(s, a):
+    from analyst import experiments
+    experiments.screen(s, a.specs, a.note)
+
+
+def _cmd_run(s, a):
+    from analyst import experiments
+    experiments.run(s, a.file, a.note)
+
+
+def _cmd_sweep(s, a):
+    from analyst import experiments
+    experiments.sweep(s, a.file, a.add, a.note)
+
+
+def _cmd_holdout(s, a):
+    from analyst import experiments
+    experiments.holdout(s, a.file, a.force, a.note)
+
+
+def _cmd_log(s, a):
+    from analyst import runlog
+    df = runlog.read(s)
+    if df.empty:
+        print("No runs yet.")
+        return
+    if a.kind:
+        df = df[df["kind"] == a.kind]
+    df = df.tail(a.last).fillna({"note": ""})
+    pd.set_option("display.width", 200)
+    pd.set_option("display.max_colwidth", 60)
+    cols = ["time", "kind", "test_no", "name", "p_value", "bar", "gates_passed", "gates_total", "note"]
+    print(df[cols].to_string(index=False))
+    print(f"\nTests run so far: {runlog.tests_so_far(s)}. Full rows in {runlog.log_path(s)}")
+
+
+def _cmd_clear_cache(s, a):
+    path = Path(s["cache_dir"])
+    if path.exists():
+        shutil.rmtree(path)
+    print(f"Cleared {path}")
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(prog="python -m analyst", description="Daily stock analyst toolkit")
+    ap.add_argument("--settings", help="path to settings.yaml (default: config/settings.yaml)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("fetch", help="get prices")
+    p.add_argument("--source", choices=["synthetic", "massive"])
+    p.add_argument("--start")
+    p.add_argument("--end")
+    p.add_argument("--tickers", type=int, default=400, help="synthetic only")
+    p.set_defaults(fn=_cmd_fetch)
+
+    p = sub.add_parser("fetch-macro", help="get FRED series")
+    p.add_argument("--start")
+    p.set_defaults(fn=_cmd_fetch_macro)
+
+    sub.add_parser("build", help="rebuild the panel").set_defaults(fn=_cmd_build)
+    sub.add_parser("indicators", help="list indicators").set_defaults(fn=_cmd_indicators)
+
+    p = sub.add_parser("screen", help="test indicators one at a time")
+    p.add_argument("specs", nargs="+", help='e.g. rsi@rank "ret:window=20@rank"')
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=_cmd_screen)
+
+    p = sub.add_parser("run", help="backtest an experiment file")
+    p.add_argument("file")
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=_cmd_run)
+
+    p = sub.add_parser("sweep", help="baseline vs baseline + each candidate")
+    p.add_argument("file")
+    p.add_argument("--add", nargs="+", required=True, help="candidate feature specs")
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=_cmd_sweep)
+
+    p = sub.add_parser("holdout", help="one look at the locked holdout")
+    p.add_argument("file")
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=_cmd_holdout)
+
+    p = sub.add_parser("log", help="show the experiment log")
+    p.add_argument("--last", type=int, default=25)
+    p.add_argument("--kind", choices=["screen", "setup", "model", "holdout"])
+    p.set_defaults(fn=_cmd_log)
+
+    sub.add_parser("clear-cache", help="delete cached features and labels").set_defaults(fn=_cmd_clear_cache)
+
+    a = ap.parse_args(argv)
+    s = load_settings(a.settings)
+    t0 = time.time()
+    a.fn(s, a)
+    if a.cmd not in ("indicators", "log", "clear-cache"):
+        print(f"\nDone in {time.time() - t0:.1f}s")
+
+
+if __name__ == "__main__":
+    main()

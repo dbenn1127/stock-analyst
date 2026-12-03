@@ -1,0 +1,425 @@
+"""Experiments: screen one indicator, test a rule-based setup, or run a full model.
+
+Every run is logged with its test number, a pass/fail on each gate from the design
+doc, and a markdown report under runs/<run id>/.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import yaml
+from sklearn.metrics import roc_auc_score
+
+from analyst import runlog
+from analyst.backtest import build_dataset, date_windows, fit_predict, folds
+from analyst.data.panel import load_panel
+from analyst.features import feature
+from analyst.indicators import parse_spec
+from analyst.labels import compute_labels
+from analyst.metrics import (block_bootstrap, by_group, calibration_table, daily_mean, pct,
+                             pick_mask, sidak_alpha)
+
+OPS = {">": np.greater, ">=": np.greater_equal, "<": np.less, "<=": np.less_equal, "==": np.equal}
+MIN_REGIME_DAYS = 60
+
+
+@dataclass
+class Result:
+    kind: str
+    name: str
+    headline: str
+    p_value: float
+    bar: float
+    test_no: int
+    gates: list = field(default_factory=list)   # (label, passed: bool | None, detail)
+    metrics: dict = field(default_factory=dict)
+    tables: dict = field(default_factory=dict)  # title -> DataFrame
+    features: list = field(default_factory=list)
+    record: dict = field(default_factory=dict)  # what was run, saved with the report
+
+
+# --- loading ---------------------------------------------------------------------------
+def load_experiment(path: str | Path) -> dict:
+    exp = yaml.safe_load(Path(path).read_text())
+    exp.setdefault("name", Path(path).stem)
+    exp.setdefault("type", "model")
+    if exp["type"] == "model" and not exp.get("features"):
+        raise SystemExit(f"{path}: a model experiment needs a `features` list.")
+    if exp["type"] == "setup" and not exp.get("conditions"):
+        raise SystemExit(f"{path}: a setup experiment needs a `conditions` list.")
+    for f in exp.get("features", []):
+        parse_spec(f)  # fail fast on typos
+    for c in exp.get("conditions", []):
+        parse_spec(c["feature"])
+        if c["op"] not in OPS and c["op"] != "between":
+            raise SystemExit(f"{path}: unknown op {c['op']}; use > >= < <= == between")
+    return exp
+
+
+def _context(settings: dict):
+    panel = load_panel(settings, verbose=False)
+    labels = compute_labels(panel)
+    return panel, labels, runlog.holdout_start(settings, panel.dates)
+
+
+# --- shared evaluation -------------------------------------------------------------------
+def _tests(n: int) -> str:
+    return f"{n} test" if n == 1 else f"{n} tests"
+
+
+def _regime_gate(daily: pd.Series, panel, need: int):
+    reg = by_group(daily, panel.regime).rename_axis("regime")
+    reg = reg[reg["days"] >= MIN_REGIME_DAYS]
+    positive = int((reg["mean"] > 0).sum())
+    detail = ", ".join(f"{g} {pct(m)}" for g, m in reg["mean"].items()) or "not enough days"
+    return reg, (f"Positive in at least {need} of 3 market regimes", positive >= need, detail)
+
+
+def _evaluate_picks(panel, exp, date, excess, cost, picks, horizon, test_no, prob=None, score=None,
+                    holdout=False) -> tuple[dict, list, dict]:
+    s = panel.settings
+    g = s["gates"]
+    win = excess > 0
+    net = excess - cost
+    d_net = daily_mean(net[picks], date[picks])
+    d_2x = daily_mean((excess - 2 * cost)[picks], date[picks])
+    d_gross = daily_mean(excess[picks], date[picks])
+    boot = block_bootstrap(d_net, block=horizon, n=s["backtest"]["bootstrap_samples"])
+    bar = g["alpha"] if holdout else sidak_alpha(g["alpha"], test_no)
+    reg, regime_gate = _regime_gate(d_net, panel, g["min_regimes_positive"])
+    years = d_net.groupby(pd.DatetimeIndex(d_net.index).year).agg(["mean", "size"])
+    years.columns = ["mean", "days"]
+    years = years.rename_axis("year")
+
+    m = {
+        "rows": int(len(date)), "days": int(boot["days"]), "picks_per_day": float(picks.sum() / max(1, boot["days"])),
+        "base_rate": float(win.mean()), "pick_win_rate": float(win[picks].mean()) if picks.any() else np.nan,
+        "net_mean": boot["mean"], "net_lo": boot["lo"], "net_hi": boot["hi"], "p": boot["p"],
+        "gross_mean": float(d_gross.mean()), "net_2x_mean": float(d_2x.mean()),
+        "avg_cost": float(cost[picks].mean()) if picks.any() else np.nan,
+    }
+    gates = [
+        ("Positive excess return after costs", m["net_mean"] > 0, pct(m["net_mean"])),
+        ("Still positive with costs doubled", m["net_2x_mean"] > 0, pct(m["net_2x_mean"])),
+        regime_gate,
+        (("Significant on the holdout" if holdout else f"Significant after {_tests(test_no)}")
+         + f" (p < {bar:.4f})", bool(np.isfinite(m["p"]) and m["p"] < bar), f"p = {m['p']:.4f}"),
+    ]
+    tables = {"By market regime (picks, after costs)": reg, "By year (picks, after costs)": years}
+    if prob is not None:
+        cal, ece = calibration_table(prob, win)
+        m["calibration_error"] = ece
+        m["auc"] = float(roc_auc_score(win, score)) if 0 < win.mean() < 1 else np.nan
+        brier = float(np.mean((prob - win) ** 2))
+        m["brier"] = brier
+        m["brier_skill"] = 1 - brier / float(np.mean((win.mean() - win) ** 2))
+        gates.append((f"Calibrated within {g['max_calibration_error'] * 100:.0f} points",
+                      ece <= g["max_calibration_error"], f"{ece * 100:.1f} points"))
+        tables["Calibration (predicted vs actual win rate)"] = cal
+    gates.append(("Reason written down (`hypothesis:`)", bool(exp.get("hypothesis")),
+                  "yes" if exp.get("hypothesis") else "add a one-line hypothesis"))
+    return m, gates, tables
+
+
+# --- model --------------------------------------------------------------------------------
+def run_model(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = False) -> Result:
+    s = panel.settings
+    h = labels.horizon
+    specs = [parse_spec(f) for f in exp["features"]]
+    model_cfg = exp.get("model") or {}
+    kind, params = model_cfg.get("kind", "linear"), model_cfg.get("params") or {}
+    target = model_cfg.get("target", "excess")
+    dev, hold = date_windows(panel, labels, hstart)
+    n = len(panel.dates)
+    pos = lambda d: panel.dates.get_indexer(d)  # noqa: E731
+
+    parts = []
+    if holdout:
+        ds = build_dataset(panel, specs, labels, dev | hold)
+        train = ds.on_dates(np.flatnonzero(dev.to_numpy()), n)
+        test = ds.on_dates(np.flatnonzero(hold.to_numpy()), n)
+        parts.append((test, *fit_predict(train, test, kind, params, s, h, target)))
+    else:
+        ds = build_dataset(panel, specs, labels, dev)
+        for train_d, test_d in folds(panel.dates[dev.to_numpy()], panel.dates, h,
+                                     s["backtest"]["first_test_year_after"]):
+            train, test = ds.on_dates(pos(train_d), n), ds.on_dates(pos(test_d), n)
+            parts.append((test, *fit_predict(train, test, kind, params, s, h, target)))
+    if not parts:
+        raise SystemExit("Not enough history for a walk-forward test. Fetch more data or lower first_test_year_after.")
+
+    date = np.concatenate([p[0].date for p in parts])
+    excess = np.concatenate([p[0].excess for p in parts])
+    cost = np.concatenate([p[0].cost for p in parts])
+    score = np.concatenate([p[1] for p in parts])
+    prob = np.concatenate([p[2] for p in parts])
+    picks = pick_mask(score, date, s["backtest"]["top_quantile"])
+    m, gates, tables = _evaluate_picks(panel, exp, date, excess, cost, picks, h, test_no, prob, score, holdout)
+    m["model"] = f"{kind} ({target})"
+    m["test_years"] = "holdout" if holdout else f"{pd.Timestamp(date.min()).year}-{pd.Timestamp(date.max()).year}"
+    q = s["backtest"]["top_quantile"]
+    headline = (f"Top {q:.0%} picks: {pct(m['net_mean'])} vs market per {h} days after costs "
+                f"(90% CI {pct(m['net_lo'])} to {pct(m['net_hi'])}); win rate {m['pick_win_rate']:.1%} "
+                f"vs base {m['base_rate']:.1%}; AUC {m['auc']:.3f}")
+    bar = s["gates"]["alpha"] if holdout else sidak_alpha(s["gates"]["alpha"], test_no)
+    return Result("holdout" if holdout else "model", exp["name"], headline, m["p"], bar, test_no,
+                  gates, m, tables, [sp.id for sp in specs], exp)
+
+
+# --- setup ---------------------------------------------------------------------------------
+def _condition(values: np.ndarray, op: str, value) -> np.ndarray:
+    with np.errstate(invalid="ignore"):
+        if op == "between":
+            lo, hi = value
+            return (values >= lo) & (values <= hi)
+        return OPS[op](values, value)
+
+
+def run_setup(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = False) -> Result:
+    h = labels.horizon
+    conds = exp["conditions"]
+    specs = [parse_spec(c["feature"]) for c in conds]
+    dev, hold = date_windows(panel, labels, hstart)
+    ds = build_dataset(panel, specs, labels, hold if holdout else dev)
+    match = np.ones(len(ds), dtype=bool)
+    for c, spec in zip(conds, specs):
+        match &= _condition(ds.X[spec.id].to_numpy(dtype=float), c["op"], c["value"])
+    if match.sum() == 0:
+        raise SystemExit("The setup never matched. Loosen a condition.")
+    m, gates, tables = _evaluate_picks(panel, exp, ds.date, ds.excess, ds.cost, match, h, test_no, holdout=holdout)
+    m["matches"] = int(match.sum())
+    m["signal_days"] = int(len(np.unique(ds.date[match])))
+    headline = (f"{m['matches']:,} matches on {m['signal_days']:,} days: {pct(m['net_mean'])} vs market per {h} days "
+                f"after costs (90% CI {pct(m['net_lo'])} to {pct(m['net_hi'])}); win rate {m['pick_win_rate']:.1%} "
+                f"vs base {m['base_rate']:.1%}")
+    bar = panel.settings["gates"]["alpha"] if holdout else sidak_alpha(panel.settings["gates"]["alpha"], test_no)
+    return Result("holdout" if holdout else "setup", exp["name"], headline, m["p"], bar, test_no,
+                  gates, m, tables, [sp.id for sp in specs], exp)
+
+
+# --- screen ----------------------------------------------------------------------------------
+def run_screen(panel, labels, hstart, spec_text: str, test_no: int) -> Result:
+    s = panel.settings
+    h = labels.horizon
+    spec = parse_spec(spec_text)
+    if isinstance(feature(panel, spec), pd.Series):
+        raise ValueError(f"{spec.id} is market-wide (same value for every stock), so it can't rank stocks. "
+                         "Use it in a model, a setup condition, or through macro_exposure.")
+    dev, _ = date_windows(panel, labels, hstart)
+    ds = build_dataset(panel, [spec], labels, dev)
+    df = pd.DataFrame({"date": ds.date, "v": ds.X[spec.id].to_numpy(dtype=float), "x": ds.excess})
+    coverage = float(df["v"].notna().mean())
+    df = df.dropna()
+    g = df.groupby("date")
+    df["decile"] = np.clip(np.ceil(g["v"].rank(pct=True) * 10), 1, 10).astype(int)
+    by_dec = df.groupby(["date", "decile"])["x"].mean().unstack()
+    dec_means = by_dec.mean()
+    spread = (by_dec[10] - by_dec[1]).dropna()
+    boot = block_bootstrap(spread, block=h, n=s["backtest"]["bootstrap_samples"], two_sided=True)
+
+    # information coefficient: daily rank correlation between the feature and the outcome
+    df["rv"] = g["v"].rank()
+    df["rx"] = g["x"].rank()
+    df["rv"] -= df.groupby("date")["rv"].transform("mean")
+    df["rx"] -= df.groupby("date")["rx"].transform("mean")
+    num = (df["rv"] * df["rx"]).groupby(df["date"]).sum()
+    den = np.sqrt((df["rv"] ** 2).groupby(df["date"]).sum() * (df["rx"] ** 2).groupby(df["date"]).sum())
+    ic = (num / den.replace(0, np.nan)).dropna()
+    mono = float(pd.Series(dec_means.values).corr(pd.Series(np.arange(1, len(dec_means) + 1)), method="spearman"))
+
+    bar = sidak_alpha(s["gates"]["alpha"], test_no)
+    sign = np.sign(boot["mean"]) or 1
+    reg = by_group(spread * sign, panel.regime).rename_axis("regime")
+    reg = reg[reg["days"] >= MIN_REGIME_DAYS]
+    m = {"spread": boot["mean"], "spread_lo": boot["lo"], "spread_hi": boot["hi"], "p": boot["p"],
+         "ic": float(ic.mean()), "ic_ir": float(ic.mean() / ic.std()) if ic.std() > 0 else np.nan,
+         "monotonicity": mono, "coverage": coverage, "days": boot["days"]}
+    gates = [
+        (f"Significant after {_tests(test_no)} (p < {bar:.4f})", bool(np.isfinite(m["p"]) and m["p"] < bar),
+         f"p = {m['p']:.4f}"),
+        ("Deciles line up in order (|monotonicity| >= 0.7)", abs(mono) >= 0.7, f"{mono:+.2f}"),
+        ("Same direction in at least 2 of 3 regimes", int((reg["mean"] > 0).sum()) >= 2,
+         ", ".join(f"{k} {pct(v * sign)}" for k, v in reg["mean"].items())),
+        ("Available for at least 80% of the universe", coverage >= 0.8, f"{coverage:.0%}"),
+    ]
+    dec_table = pd.DataFrame({"decile": dec_means.index, "mean excess (gross)": dec_means.values})
+    headline = (f"Top minus bottom decile: {pct(m['spread'])} per {h} days before costs "
+                f"(90% CI {pct(m['spread_lo'])} to {pct(m['spread_hi'])}); IC {m['ic']:+.3f}")
+    return Result("screen", spec.id, headline, m["p"], bar, test_no, gates, m,
+                  {"Deciles (1 = lowest value)": dec_table, "Spread by regime (in the signal's direction)": reg},
+                  [spec.id], {"type": "screen", "feature": spec.id})
+
+
+# --- logging and reports ----------------------------------------------------------------------
+def _md_table(df: pd.DataFrame) -> str:
+    df = df.reset_index() if df.index.name or not isinstance(df.index, pd.RangeIndex) else df
+    fmt = lambda v: f"{v:.4f}" if isinstance(v, (float, np.floating)) else str(v)  # noqa: E731
+    lines = ["| " + " | ".join(map(str, df.columns)) + " |", "|" + "---|" * len(df.columns)]
+    lines += ["| " + " | ".join(fmt(v) for v in row) + " |" for row in df.itertuples(index=False)]
+    return "\n".join(lines)
+
+
+def finish(settings: dict, res: Result, data_version: str, note: str = "", quiet: bool = False) -> str:
+    run_id = runlog.new_run_id(res.name)
+    out = Path(settings["runs_dir"]) / run_id
+    out.mkdir(parents=True, exist_ok=True)
+    passed = sum(1 for _, ok, _ in res.gates if ok)
+    total = sum(1 for _, ok, _ in res.gates if ok is not None)
+
+    lines = [f"# {res.kind}: {res.name}", "", f"Test #{res.test_no} · run `{run_id}`" if res.kind != "holdout"
+             else f"Holdout evaluation · run `{run_id}`", "", res.headline, "",
+             f"## Gates: {passed} of {total} passed", ""]
+    lines += [f"- [{'x' if ok else ' '}] {label}: {detail}" for label, ok, detail in res.gates]
+    lines += ["", "## Numbers", "", _md_table(pd.DataFrame({"metric": list(res.metrics),
+                                                             "value": list(res.metrics.values())}))]
+    for title, table in res.tables.items():
+        lines += ["", f"## {title}", "", _md_table(table)]
+    lines += ["", "## What was run", "", "```yaml", yaml.safe_dump(res.record, sort_keys=False).strip(), "```"]
+    (out / "report.md").write_text("\n".join(lines) + "\n")
+
+    clean = {k: (None if isinstance(v, float) and not np.isfinite(v) else v) for k, v in res.metrics.items()}
+    runlog.append(settings, {
+        "run_id": run_id, "time": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"), "kind": res.kind,
+        "name": res.name, "test_no": res.test_no if res.kind != "holdout" else "", "headline": res.headline,
+        "p_value": f"{res.p_value:.5f}", "bar": f"{res.bar:.5f}", "gates_passed": passed, "gates_total": total,
+        "features": ";".join(res.features), "data_version": data_version, "code_hash": runlog.code_hash(),
+        "feature_code": runlog.feature_code(res.features),
+        "note": note, "metrics": json.dumps(clean, default=str),
+    })
+    if not quiet:
+        print_summary(res, passed, total, out / "report.md")
+    return run_id
+
+
+def print_summary(res: Result, passed: int, total: int, report: Path) -> None:
+    tag = "holdout" if res.kind == "holdout" else f"test #{res.test_no}"
+    print(f"\n== {res.kind}: {res.name}  ({tag})")
+    print(res.headline)
+    print(f"Gates {passed}/{total}:")
+    for label, ok, detail in res.gates:
+        mark = "-" if ok is None else ("PASS" if ok else "fail")
+        print(f"  {mark:>4}  {label}: {detail}")
+    print(f"Report: {report}")
+
+
+# --- commands -----------------------------------------------------------------------------------
+def run(settings: dict, path: str, note: str = "") -> Result:
+    exp = load_experiment(path)
+    panel, labels, hstart = _context(settings)
+    test_no = runlog.tests_so_far(settings) + 1
+    runner = run_model if exp["type"] == "model" else run_setup
+    res = runner(panel, labels, hstart, exp, test_no)
+    finish(settings, res, panel.version, note)
+    return res
+
+
+def holdout(settings: dict, path: str, force: bool = False, note: str = "") -> Result | None:
+    looks = runlog.holdout_looks(settings)
+    if looks and not force:
+        print("The holdout has already been used:")
+        for lk in looks:
+            print(f"  {lk['time']}  {lk['name']}  ({lk['run_id']})")
+        print("Every extra look makes it less trustworthy. Rerun with --force if you accept that; "
+              "it will be recorded.")
+        return None
+    exp = load_experiment(path)
+    panel, labels, hstart = _context(settings)
+    runner = run_model if exp["type"] == "model" else run_setup
+    res = runner(panel, labels, hstart, exp, test_no=0, holdout=True)
+    run_id = finish(settings, res, panel.version, note or ("forced extra look" if looks else ""))
+    runlog.record_look(settings, run_id, exp["name"])
+    return res
+
+
+def screen(settings: dict, specs: list[str], note: str = "") -> list[Result]:
+    panel, labels, hstart = _context(settings)
+    results = []
+    for spec in specs:
+        try:
+            res = run_screen(panel, labels, hstart, spec, runlog.tests_so_far(settings) + 1)
+        except ValueError as e:
+            print(f"\n{spec}: {e}")
+            continue
+        finish(settings, res, panel.version, note, quiet=len(specs) > 1)
+        results.append(res)
+    if len(results) > 1:
+        print(f"\n{'feature':<36} {'spread':>9} {'IC':>7} {'p':>8} {'bar':>8}  gates")
+        for r in sorted(results, key=lambda r: r.p_value):
+            g = sum(1 for _, ok, _ in r.gates if ok)
+            print(f"{r.name:<36} {pct(r.metrics['spread']):>9} {r.metrics['ic']:>+7.3f} "
+                  f"{r.p_value:>8.4f} {r.bar:>8.4f}  {g}/{len(r.gates)}")
+    return results
+
+
+def _previous_result(settings: dict, exp: dict, data_version: str) -> Result | None:
+    """The last logged run of this exact experiment on the same data and code, if any."""
+    log = runlog.read(settings)
+    if log.empty:
+        return None
+    feats = ";".join(parse_spec(f).id for f in exp["features"])
+    same = log[(log["kind"] == "model") & (log["name"] == exp["name"]) & (log["features"] == feats)
+               & (log["data_version"] == data_version) & (log["code_hash"] == runlog.code_hash())
+               & (log["feature_code"] == runlog.feature_code(feats.split(";")))]
+    if same.empty:
+        return None
+    row = same.iloc[-1]
+    rec = json.loads(row["metrics"])
+    metrics = {k: (np.nan if v is None else v) for k, v in rec.items()}
+    gates = [("", True, "")] * int(row["gates_passed"]) + [("", False, "")] * int(row["gates_total"] - row["gates_passed"])
+    return Result("model", f"{exp['name']} (from log)", row["headline"], float(row["p_value"]), float(row["bar"]),
+                  int(row["test_no"]), gates, metrics, {}, feats.split(";"), exp)
+
+
+def _sweep_worker(settings: dict, exp: dict, test_no: int) -> Result:
+    panel, labels, hstart = _context(settings)
+    return run_model(panel, labels, hstart, exp, test_no)
+
+
+def sweep(settings: dict, base_path: str, candidates: list[str], note: str = "") -> list[Result]:
+    from joblib import Parallel, delayed
+
+    base = load_experiment(base_path)
+    if base["type"] != "model":
+        raise SystemExit("sweep works on model experiments.")
+    have = {parse_spec(f).id for f in base["features"]}
+    exps = [base]
+    for cand in candidates:
+        cid = parse_spec(cand).id
+        if cid in have:
+            print(f"Skipping {cid}: already in {base['name']}.")
+            continue
+        exps.append({**base, "name": f"{base['name']} + {cid}", "features": list(base["features"]) + [cand]})
+
+    panel, labels, _ = _context(settings)
+    previous = _previous_result(settings, base, panel.version)
+    if previous is not None:
+        print(f"Baseline unchanged since its last run; reusing that result instead of spending a test.")
+        exps = exps[1:]
+    print("Preparing features...")
+    for spec in {parse_spec(f) for e in exps for f in e["features"]}:
+        feature(panel, spec, verbose=True)
+    first = runlog.tests_so_far(settings) + 1
+    n_jobs = int(settings["backtest"]["n_jobs"])
+    print(f"Running {len(exps)} backtests on {n_jobs} worker(s)...")
+    results = Parallel(n_jobs=n_jobs)(delayed(_sweep_worker)(settings, e, first + i) for i, e in enumerate(exps))
+    for res in results:
+        finish(settings, res, panel.version, note, quiet=True)
+    if previous is not None:
+        results = [previous] + results
+
+    b = results[0].metrics
+    print(f"\n{'experiment':<44} {'picks':>8} {'vs base':>8} {'AUC':>6} {'calib':>6} {'p':>7}  gates")
+    for r in results:
+        m = r.metrics
+        g = sum(1 for _, ok, _ in r.gates if ok)
+        delta = "" if r is results[0] else pct(m["net_mean"] - b["net_mean"])
+        print(f"{r.name[:44]:<44} {pct(m['net_mean']):>8} {delta:>8} {m['auc']:>6.3f} "
+              f"{m['calibration_error'] * 100:>5.1f}p {r.p_value:>7.4f}  {g}/{len(r.gates)}")
+    n_new = len(results) - (previous is not None)
+    span = f"test #{first}" if n_new == 1 else f"tests #{first}-#{first + n_new - 1}"
+    print(f"\nThat was {span}. Details: `python -m analyst log`.")
+    return results

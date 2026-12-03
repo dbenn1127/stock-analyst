@@ -1,0 +1,14 @@
+# A setup experiment: plain rules, no model. Every past match is scored.
+# Run:  python -m analyst run config/experiments/oversold_uptrend.yaml
+
+name: oversold_uptrend
+type: setup
+hypothesis: Stocks in a long-term uptrend that drop sharply over a week tend to recover.
+
+conditions:
+  - feature: ma_ratio          # 50-day average above 200-day average
+    op: ">"
+    value: 0
+  - feature: ret:window=5@rank # bottom 10% of 5-day returns that day
+    op: "<"
+    value: 0.1

@@ -1,0 +1,22 @@
+# A model experiment: the engine learns how these features combine.
+# Run:   python -m analyst run config/experiments/baseline.yaml
+# Grow:  python -m analyst sweep config/experiments/baseline.yaml --add rsi@rank rel_volume@rank
+
+name: baseline
+type: model
+hypothesis: Short-term losers bounce and medium-term winners keep winning, relative to the market.
+
+features:
+  - ret:window=5@rank          # short-term reversal
+  - ret:window=120@rank        # medium-term momentum
+  - atr_pct@rank               # volatility, so the model can tell calm stocks from wild ones
+
+model:
+  kind: linear     # linear (start here), hgb (gradient-boosted trees), or lightgbm if installed
+  target: excess   # excess: learn the size of the move (rank by expected value); win: only beat/miss
+  params: {}
+
+# Market-wide features (macro_level, vix_term, breadth...) have the same value for every
+# stock on a day, so in a linear model they can't change which stocks rank on top. Use them
+# with kind: hgb, through macro_exposure (each stock's sensitivity x the latest move), or as
+# setup conditions ("only when the VIX is below 25").
