@@ -126,7 +126,10 @@ def _evaluate_picks(panel, exp, date, excess, cost, picks, horizon, test_no, pro
 
 
 # --- model --------------------------------------------------------------------------------
-def run_model(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = False) -> Result:
+def walk_forward(panel, labels, hstart, exp: dict, holdout: bool = False) -> pd.DataFrame:
+    """Out-of-sample predictions for every test day: one row per stock per day."""
+    from analyst.conviction import tiers
+
     s = panel.settings
     h = labels.horizon
     specs = [parse_spec(f) for f in exp["features"]]
@@ -137,37 +140,74 @@ def run_model(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = Fa
     n = len(panel.dates)
     pos = lambda d: panel.dates.get_indexer(d)  # noqa: E731
 
-    parts = []
+    pairs = []
     if holdout:
         ds = build_dataset(panel, specs, labels, dev | hold)
-        train = ds.on_dates(np.flatnonzero(dev.to_numpy()), n)
-        test = ds.on_dates(np.flatnonzero(hold.to_numpy()), n)
-        parts.append((test, *fit_predict(train, test, kind, params, s, h, target)))
+        pairs.append((ds.on_dates(np.flatnonzero(dev.to_numpy()), n), ds.on_dates(np.flatnonzero(hold.to_numpy()), n)))
     else:
         ds = build_dataset(panel, specs, labels, dev)
         for train_d, test_d in folds(panel.dates[dev.to_numpy()], panel.dates, h,
                                      s["backtest"]["first_test_year_after"]):
-            train, test = ds.on_dates(pos(train_d), n), ds.on_dates(pos(test_d), n)
-            parts.append((test, *fit_predict(train, test, kind, params, s, h, target)))
-    if not parts:
+            pairs.append((ds.on_dates(pos(train_d), n), ds.on_dates(pos(test_d), n)))
+    if not pairs:
         raise SystemExit("Not enough history for a walk-forward test. Fetch more data or lower first_test_year_after.")
+    frames = []
+    for train, test in pairs:
+        out = fit_predict(train, test, kind, params, s, h, target)
+        frames.append(pd.DataFrame({
+            "date": test.date, "di": test.di, "ticker": test.ticker, "excess": test.excess, "cost": test.cost,
+            "score": out["score"], "prob": out["prob"], "ev": out["ev"], "agreement": out["agreement"],
+            "uncertainty": out["uncertainty"], "conviction": out["conviction"], "base_rate": out["base_rate"],
+        }))
+    pred = pd.concat(frames, ignore_index=True)
+    pred["tier"] = tiers(pred["conviction"].to_numpy(), s)
+    pred.attrs.update({"kind": kind, "target": target, "features": [sp.id for sp in specs]})
+    return pred
 
-    date = np.concatenate([p[0].date for p in parts])
-    excess = np.concatenate([p[0].excess for p in parts])
-    cost = np.concatenate([p[0].cost for p in parts])
-    score = np.concatenate([p[1] for p in parts])
-    prob = np.concatenate([p[2] for p in parts])
+
+def _tier_table(pred: pd.DataFrame, panel) -> tuple[pd.DataFrame, tuple]:
+    net = pred["excess"] - pred["cost"]
+    rows = []
+    for tier in ("High", "Medium", "None"):
+        m = (pred["tier"] == tier).to_numpy()
+        daily = daily_mean(net[m], pred["date"][m]) if m.any() else pd.Series(dtype=float)
+        rows.append({"tier": tier, "avg per day": float(m.sum() / max(1, pred["date"].nunique())),
+                     "days": int(len(daily)), "mean after costs": float(daily.mean()) if len(daily) else np.nan,
+                     "win rate": float((pred["excess"][m] > 0).mean()) if m.any() else np.nan})
+    table = pd.DataFrame(rows).set_index("tier")
+    hi, med = table.loc["High"], table.loc["Medium"]
+    if hi["days"] < MIN_REGIME_DAYS or med["days"] < MIN_REGIME_DAYS:
+        gate = ("Conviction tiers line up (High beats Medium, High positive)", None, "not enough High/Medium days")
+    else:
+        ok = bool(hi["mean after costs"] > med["mean after costs"] and hi["mean after costs"] > 0)
+        gate = ("Conviction tiers line up (High beats Medium, High positive)", ok,
+                f"High {pct(hi['mean after costs'])}, Medium {pct(med['mean after costs'])}")
+    return table, gate
+
+
+def run_model(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = False,
+              pred: pd.DataFrame | None = None) -> Result:
+    s = panel.settings
+    h = labels.horizon
+    pred = walk_forward(panel, labels, hstart, exp, holdout) if pred is None else pred
+    date, excess, cost = pred["date"].to_numpy(), pred["excess"].to_numpy(), pred["cost"].to_numpy()
+    score, prob = pred["score"].to_numpy(), pred["prob"].to_numpy()
     picks = pick_mask(score, date, s["backtest"]["top_quantile"])
     m, gates, tables = _evaluate_picks(panel, exp, date, excess, cost, picks, h, test_no, prob, score, holdout)
-    m["model"] = f"{kind} ({target})"
+    tier_table, tier_gate = _tier_table(pred, panel)
+    gates.insert(-1, tier_gate)
+    tables["Conviction tiers (realized, after costs)"] = tier_table
+    m["model"] = f"{pred.attrs['kind']} ({pred.attrs['target']})"
+    m["high_per_day"] = float(tier_table.loc["High", "avg per day"])
+    m["high_mean"] = float(tier_table.loc["High", "mean after costs"])
     m["test_years"] = "holdout" if holdout else f"{pd.Timestamp(date.min()).year}-{pd.Timestamp(date.max()).year}"
     q = s["backtest"]["top_quantile"]
     headline = (f"Top {q:.0%} picks: {pct(m['net_mean'])} vs market per {h} days after costs "
                 f"(90% CI {pct(m['net_lo'])} to {pct(m['net_hi'])}); win rate {m['pick_win_rate']:.1%} "
-                f"vs base {m['base_rate']:.1%}; AUC {m['auc']:.3f}")
+                f"vs base {m['base_rate']:.1%}; AUC {m['auc']:.3f}; High conviction {pct(m['high_mean'])}")
     bar = s["gates"]["alpha"] if holdout else sidak_alpha(s["gates"]["alpha"], test_no)
     return Result("holdout" if holdout else "model", exp["name"], headline, m["p"], bar, test_no,
-                  gates, m, tables, [sp.id for sp in specs], exp)
+                  gates, m, tables, pred.attrs["features"], exp)
 
 
 # --- setup ---------------------------------------------------------------------------------
@@ -263,7 +303,8 @@ def _md_table(df: pd.DataFrame) -> str:
     return "\n".join(lines)
 
 
-def finish(settings: dict, res: Result, data_version: str, note: str = "", quiet: bool = False) -> str:
+def finish(settings: dict, res: Result, data_version: str, note: str = "", quiet: bool = False,
+           extra_md: list | None = None, write_extra=None) -> str:
     run_id = runlog.new_run_id(res.name)
     out = Path(settings["runs_dir"]) / run_id
     out.mkdir(parents=True, exist_ok=True)
@@ -274,12 +315,15 @@ def finish(settings: dict, res: Result, data_version: str, note: str = "", quiet
              else f"Holdout evaluation · run `{run_id}`", "", res.headline, "",
              f"## Gates: {passed} of {total} passed", ""]
     lines += [f"- [{'x' if ok else ' '}] {label}: {detail}" for label, ok, detail in res.gates]
+    lines += extra_md or []
     lines += ["", "## Numbers", "", _md_table(pd.DataFrame({"metric": list(res.metrics),
                                                              "value": list(res.metrics.values())}))]
     for title, table in res.tables.items():
         lines += ["", f"## {title}", "", _md_table(table)]
     lines += ["", "## What was run", "", "```yaml", yaml.safe_dump(res.record, sort_keys=False).strip(), "```"]
     (out / "report.md").write_text("\n".join(lines) + "\n")
+    if write_extra is not None:
+        write_extra(out)
 
     clean = {k: (None if isinstance(v, float) and not np.isfinite(v) else v) for k, v in res.metrics.items()}
     runlog.append(settings, {
@@ -293,6 +337,117 @@ def finish(settings: dict, res: Result, data_version: str, note: str = "", quiet
     if not quiet:
         print_summary(res, passed, total, out / "report.md")
     return run_id
+
+
+# --- portfolio ------------------------------------------------------------------------------------
+def _parse_vary(items: list[str] | None) -> list[dict]:
+    import itertools
+
+    if not items:
+        return [{}]
+    keys, values = [], []
+    for item in items:
+        k, _, v = item.partition("=")
+        keys.append(k.strip())
+        values.append([yaml.safe_load(x) for x in v.split(",")])
+    return [dict(zip(keys, combo)) for combo in itertools.product(*values)]
+
+
+def _risk_md(sim) -> list[str]:
+    from analyst.portfolio import money
+
+    r = sim.risk_now
+    lines = ["", "## Risk now (last day of the test)", "",
+             f"- **Exposure:** {r['invested']:.0%} invested, {r['positions']} positions "
+             f"(about {r['effective_positions']:.1f} equal-sized), largest {r['largest']:.1%}, "
+             f"biggest sector {r['top_sector']:.0%}, leveraged/inverse {r['leveraged']:.0%}",
+             f"- **Market risk:** beta {r['beta']:.2f}, expected volatility {r['volatility']:.0%}/yr, "
+             f"drawdown {r['drawdown']:.1%}"]
+    if r["macro_dollars"]:
+        lines.append("- **Macro sensitivity:** " + "; ".join(f"{k}: {money(v)}" for k, v in r["macro_dollars"].items()))
+    lines.append("- **Alerts:** " + (" ".join(sim.alerts) if sim.alerts else "none"))
+    if sim.breaches:
+        lines += ["", "Days over each limit during the test: "
+                  + ", ".join(f"{k} {v}" for k, v in sim.breaches.items())]
+    lines += ["", "![Account value, drawdown and exposure](portfolio.png)"]
+    return lines
+
+
+def run_portfolio(settings: dict, path: str, vary: list[str] | None = None, note: str = "",
+                  holdout: bool = False, force: bool = False) -> list[Result]:
+    from analyst import portfolio
+    from analyst.portfolio import money
+
+    exp = load_experiment(path)
+    if exp["type"] != "model":
+        raise SystemExit("portfolio needs a model experiment (it trades on conviction scores).")
+    if holdout:
+        looks = runlog.holdout_looks(settings)
+        if looks and not force:
+            print("The holdout has already been used; rerun with --force to accept another look.")
+            return []
+    panel, labels, hstart = _context(settings)
+    print("Scoring every test day (walk-forward)...")
+    pred = walk_forward(panel, labels, hstart, exp, holdout)
+    variants = _parse_vary(vary)
+    results = []
+    for ov in variants:
+        sim = portfolio.simulate(panel, labels, pred, settings, ov)
+        m = sim.metrics
+        test_no = 0 if holdout else runlog.tests_so_far(settings) + 1
+        bar = settings["gates"]["alpha"] if holdout else sidak_alpha(settings["gates"]["alpha"], test_no)
+        gates = portfolio.gates(m, settings, bar, bool(exp.get("hypothesis")))
+        label = ", ".join(f"{k}={v}" for k, v in ov.items())
+        name = exp["name"] + (f" [{label}]" if label else "")
+        headline = (f"{money(settings['portfolio']['starting_equity'])} became {money(m['final_equity'])} "
+                    f"({m['start']} to {m['end']}): {m['cagr']:.1%}/yr vs market {m['bench_cagr']:.1%}; "
+                    f"Sharpe {m['sharpe']:.2f} vs {m['bench_sharpe']:.2f}; worst drawdown "
+                    f"{m['max_drawdown']:.1%} vs {m['bench_max_drawdown']:.1%}")
+        tables = {}
+        if len(sim.holdings):
+            tables["Holdings on the last day"] = sim.holdings.set_index("ticker")
+        if len(sim.trades):
+            tables["Last 15 trades"] = sim.trades.tail(15).set_index("date")
+            exits = sim.trades[sim.trades["side"] == "sell"].groupby("reason")["pnl"].agg(["count", "sum", "mean"])
+            tables["Exits by reason ($)"] = exits.round(0)
+        res = Result("holdout" if holdout else "portfolio", name, headline, m["p"], bar, test_no, gates,
+                     {k: v for k, v in m.items() if k != "regimes"}, tables, pred.attrs["features"],
+                     {**exp, "portfolio_overrides": ov, "portfolio_settings": sim.params})
+
+        def write_extra(out, sim=sim):
+            portfolio.charts(sim, out / "portfolio.png")
+            sim.daily.to_csv(out / "daily.csv")
+            sim.trades.to_csv(out / "trades.csv", index=False)
+            sim.holdings.to_csv(out / "holdings.csv", index=False)
+
+        run_id = finish(settings, res, panel.version, note, quiet=len(variants) > 1,
+                        extra_md=_risk_md(sim), write_extra=write_extra)
+        if holdout:
+            runlog.record_look(settings, run_id, name)
+        if len(variants) == 1:
+            r = sim.risk_now
+            print(f"Risk now: {r['invested']:.0%} invested in {r['positions']} positions, beta {r['beta']:.2f}, "
+                  f"volatility {r['volatility']:.0%}/yr, drawdown {r['drawdown']:.1%}")
+            for k, v in r["macro_dollars"].items():
+                print(f"  if {k}: {money(v)}")
+            for a in sim.alerts:
+                print(f"  ALERT: {a}")
+        results.append(res)
+
+    if len(results) > 1:
+        width = max(len(", ".join(f"{k}={v}" for k, v in ov.items())) for ov in variants)
+        print(f"\n{'variant':<{width}} {'per yr':>7} {'market':>7} {'Sharpe':>7} {'max DD':>7} {'turnover':>9} "
+              f"{'p':>7}  gates")
+        for r, ov in zip(results, variants):
+            m = r.metrics
+            g = sum(1 for _, ok, _ in r.gates if ok)
+            label = ", ".join(f"{k}={v}" for k, v in ov.items())
+            print(f"{label:<{width}} {m['cagr']:>7.1%} {m['bench_cagr']:>7.1%} {m['sharpe']:>7.2f} "
+                  f"{m['max_drawdown']:>7.1%} {m['turnover']:>8.1f}x {r.p_value:>7.4f}  {g}/{len(r.gates)}")
+        first = results[0].test_no
+        if first:
+            print(f"\nThose were tests #{first}-#{first + len(results) - 1}: every setting you try counts.")
+    return results
 
 
 def print_summary(res: Result, passed: int, total: int, report: Path) -> None:

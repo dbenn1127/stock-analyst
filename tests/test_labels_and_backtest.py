@@ -29,9 +29,9 @@ def test_delisted_stocks_keep_their_final_loss(panel):
     assert np.isclose(L.fwd[t].iloc[i], expected), "exit should be the last traded price"
 
 
-def test_excess_is_zero_on_average_inside_the_universe(panel):
+def test_excess_is_zero_on_average_for_the_benchmark(panel):
     L = compute_labels(panel)
-    daily = L.excess.where(panel.universe).mean(axis=1).dropna()
+    daily = L.excess.where(panel.benchmark_members).mean(axis=1).dropna()
     assert np.allclose(daily, 0, atol=1e-12)
 
 

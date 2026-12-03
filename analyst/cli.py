@@ -2,11 +2,13 @@
 
     fetch                 get prices (synthetic or Massive, per settings or --source)
     fetch-macro           get FRED macro series
+    fetch-reference       label tickers as stock / ETF / leveraged / inverse
     build                 rebuild the panel from raw files
     indicators            list every indicator and its parameters
     screen SPEC...        test indicators one at a time (decile spread, IC)
     run FILE              backtest a setup or model experiment
     sweep FILE --add SPEC...   baseline vs baseline + each candidate, in parallel
+    portfolio FILE        trade the picks with the portfolio rules (--vary to compare settings)
     holdout FILE          one look at the locked holdout years
     log                   the experiment log
     clear-cache           delete cached features and labels
@@ -44,6 +46,13 @@ def _cmd_fetch_macro(s, a):
     load_panel(s, rebuild=True)
 
 
+def _cmd_fetch_reference(s, a):
+    from analyst.data import massive
+    massive.fetch_reference(s)
+    from analyst.data.panel import load_panel
+    load_panel(s, rebuild=True)
+
+
 def _cmd_build(s, a):
     from analyst.data.panel import load_panel
     load_panel(s, rebuild=True)
@@ -76,6 +85,11 @@ def _cmd_run(s, a):
 def _cmd_sweep(s, a):
     from analyst import experiments
     experiments.sweep(s, a.file, a.add, a.note)
+
+
+def _cmd_portfolio(s, a):
+    from analyst import experiments
+    experiments.run_portfolio(s, a.file, a.vary, a.note, holdout=a.holdout, force=a.force)
 
 
 def _cmd_holdout(s, a):
@@ -122,6 +136,8 @@ def main(argv=None) -> None:
     p.add_argument("--start")
     p.set_defaults(fn=_cmd_fetch_macro)
 
+    sub.add_parser("fetch-reference", help="label tickers: stock, ETF, leveraged, inverse (Massive)"
+                   ).set_defaults(fn=_cmd_fetch_reference)
     sub.add_parser("build", help="rebuild the panel").set_defaults(fn=_cmd_build)
     sub.add_parser("indicators", help="list indicators").set_defaults(fn=_cmd_indicators)
 
@@ -141,6 +157,14 @@ def main(argv=None) -> None:
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_sweep)
 
+    p = sub.add_parser("portfolio", help="trade the model's picks with the portfolio rules")
+    p.add_argument("file")
+    p.add_argument("--vary", nargs="+", help="e.g. max_positions=10,20,30 brake.enabled=true,false")
+    p.add_argument("--holdout", action="store_true", help="run on the locked holdout years (one look)")
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=_cmd_portfolio)
+
     p = sub.add_parser("holdout", help="one look at the locked holdout")
     p.add_argument("file")
     p.add_argument("--force", action="store_true")
@@ -149,7 +173,7 @@ def main(argv=None) -> None:
 
     p = sub.add_parser("log", help="show the experiment log")
     p.add_argument("--last", type=int, default=25)
-    p.add_argument("--kind", choices=["screen", "setup", "model", "holdout"])
+    p.add_argument("--kind", choices=["screen", "setup", "model", "portfolio", "holdout"])
     p.set_defaults(fn=_cmd_log)
 
     sub.add_parser("clear-cache", help="delete cached features and labels").set_defaults(fn=_cmd_clear_cache)

@@ -1,0 +1,74 @@
+"""Portfolio simulator: fills at the next open, respects caps and cash, sells delisted stocks."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from analyst import runlog
+from analyst.experiments import load_experiment, walk_forward
+from analyst.labels import compute_labels
+from analyst.portfolio import simulate
+
+
+@pytest.fixture(scope="module")
+def pred(panel, settings, tmp_path_factory):
+    exp = tmp_path_factory.mktemp("exp") / "e.yaml"
+    exp.write_text("name: p\ntype: model\nfeatures: ['ret:window=5@rank', 'ret:window=60@rank', 'atr_pct@rank']\n")
+    labels = compute_labels(panel)
+    return walk_forward(panel, labels, runlog.holdout_start(settings, panel.dates), load_experiment(exp))
+
+
+def _hand_made(panel, ticker, signal_day, last_day):
+    """One strong signal for `ticker` on `signal_day`, nothing else, scored through `last_day`."""
+    dates = panel.dates
+    rows = [{"di": di, "ticker": ticker, "conviction": 95.0 if di == signal_day else 0.0, "ev": 0.01}
+            for di in range(signal_day, last_day + 1)]
+    return pd.DataFrame(rows).assign(date=lambda d: dates[d["di"]])
+
+
+def test_buys_fill_at_the_next_open(panel, settings):
+    labels = compute_labels(panel)
+    ticker = panel.universe.iloc[600].idxmax()  # any stock in the universe that day
+    sim = simulate(panel, labels, _hand_made(panel, ticker, 600, 630), settings, {"stop_atr": 50})
+    buy = sim.trades[sim.trades["side"] == "buy"].iloc[0]
+    assert buy["date"] == panel.dates[601]
+    assert np.isclose(buy["price"], panel.open[ticker].iloc[601], rtol=1e-6)
+    sell = sim.trades[sim.trades["side"] == "sell"].iloc[0]
+    assert sell["reason"] == "hold period over"
+
+
+def test_delisted_holdings_are_sold_at_the_last_price(panel, settings):
+    labels = compute_labels(panel)
+    last = panel.close.apply(lambda s: s.last_valid_index())
+    gone = last[(last < panel.dates[-30]) & (last > panel.dates[400])]
+    for ticker, end in gone.items():
+        end_di = panel.dates.get_loc(end)
+        signal = end_di - 4
+        if panel.universe[ticker].iloc[signal]:
+            break
+    else:
+        pytest.skip("no delisting inside the universe in this sample")
+    sim = simulate(panel, labels, _hand_made(panel, ticker, signal, end_di + 5), settings,
+                   {"stop_atr": 50, "hold_days": 30})
+    sells = sim.trades[sim.trades["side"] == "sell"]
+    assert len(sells) == 1 and sells.iloc[0]["reason"] == "delisted"
+    assert np.isclose(sells.iloc[0]["price"], panel.close[ticker].loc[end])
+
+
+def test_caps_and_cash_hold(panel, settings, pred):
+    labels = compute_labels(panel)
+    sim = simulate(panel, labels, pred, settings, {"max_position_pct": 0.05, "max_positions": 10})
+    assert (sim.daily["cash"] >= -1e-6).all(), "cash must never go negative"
+    buys = sim.trades[sim.trades["side"] == "buy"].merge(
+        sim.daily["equity"].shift(1).rename("prev_equity"), left_on="date", right_index=True)
+    assert (buys["value"] <= 0.05 * buys["prev_equity"] * 1.10).all(), "entry size must respect the cap"
+    assert sim.daily["positions"].max() <= 10
+
+
+def test_more_positions_means_smaller_slots(panel, settings, pred):
+    labels = compute_labels(panel)
+    few = simulate(panel, labels, pred, settings, {"max_positions": 5})
+    many = simulate(panel, labels, pred, settings, {"max_positions": 15})
+    avg = lambda s: s.trades.loc[s.trades["side"] == "buy", "value"].mean()  # noqa: E731
+    assert avg(few) > avg(many)

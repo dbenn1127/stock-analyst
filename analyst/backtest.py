@@ -15,6 +15,7 @@ from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostin
 from sklearn.impute import SimpleImputer
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.neural_network import MLPClassifier, MLPRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -107,18 +108,27 @@ def make_model(kind: str, params: dict | None = None, target: str = "excess"):
     if kind in ("linear", "logistic"):  # ridge regression for excess, logistic regression for win
         last = Ridge(alpha=params.get("alpha", 1.0)) if regress else LogisticRegression(C=params.get("C", 1.0), max_iter=1000)
         return make_pipeline(SimpleImputer(strategy="median"), StandardScaler(), last)
+    if kind == "mlp":  # a small neural network
+        base = dict(hidden_layer_sizes=(32, 16), alpha=1e-3, learning_rate_init=1e-3, max_iter=60,
+                    early_stopping=True, n_iter_no_change=5, random_state=0)
+        base.update({k: tuple(v) if k == "hidden_layer_sizes" else v for k, v in params.items()})
+        net = MLPRegressor(**base) if regress else MLPClassifier(**base)
+        return make_pipeline(SimpleImputer(strategy="median"), StandardScaler(), net)
     if kind == "lightgbm":
         import lightgbm  # optional dependency
         base = dict(n_estimators=300, learning_rate=0.03, num_leaves=8, min_child_samples=1000, verbose=-1)
         cls = lightgbm.LGBMRegressor if regress else lightgbm.LGBMClassifier
         return cls(**{**base, **params})
-    raise ValueError(f"Unknown model kind '{kind}'. Use linear, hgb or lightgbm.")
+    raise ValueError(f"Unknown model kind '{kind}'. Use linear, hgb, mlp or lightgbm.")
 
 
 def fit_predict(train: Dataset, test: Dataset, kind: str, params: dict, settings: dict,
-                horizon: int, target: str = "excess", seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+                horizon: int, target: str = "excess", seed: int = 0) -> dict:
     """Fit on the early part of the training window, calibrate on the late part (purged),
-    and return (score, calibrated probability of beating the market) for the test rows."""
+    and score the test rows: model score, calibrated probability of beating the market,
+    expected value after costs, and conviction."""
+    from analyst import conviction
+
     cfg = settings["backtest"]
     train_dates = train.unique_di()
     n_all = int(train.di.max()) + 1
@@ -128,8 +138,11 @@ def fit_predict(train: Dataset, test: Dataset, kind: str, params: dict, settings
     fit_dates = train_dates[: max(0, len(train_dates) - n_cal - horizon)][::stride]
     fit = train.on_dates(fit_dates, n_all)
     cal = train.on_dates(cal_dates, n_all)
-    if len(fit) > cfg["max_train_rows"]:
-        keep = np.random.default_rng(seed).choice(len(fit), int(cfg["max_train_rows"]), replace=False)
+    limit = int(cfg["max_train_rows"])
+    if kind == "mlp":
+        limit = min(limit, 150_000)  # neural networks are slow; more rows rarely help here
+    if len(fit) > limit:
+        keep = np.random.default_rng(seed).choice(len(fit), limit, replace=False)
         fit = fit.subset(np.isin(np.arange(len(fit)), keep))
     model = make_model(kind, params, target)
     if target == "excess":
@@ -139,7 +152,24 @@ def fit_predict(train: Dataset, test: Dataset, kind: str, params: dict, settings
     else:
         model.fit(fit.X, fit.excess > 0)
         predict = lambda X: model.predict_proba(X)[:, 1]  # noqa: E731
+    cal_score = predict(cal.X)
     iso = IsotonicRegression(out_of_bounds="clip", y_min=0.0, y_max=1.0)
-    iso.fit(predict(cal.X), cal.excess > 0)
+    iso.fit(cal_score, cal.excess > 0)
     score = predict(test.X)
-    return score, iso.predict(score)
+    prob = iso.predict(score)
+    base_rate = float((fit.excess > 0).mean())
+
+    def expected_value(s, p, cost):
+        if target == "excess":
+            return s - cost
+        return (p - base_rate) * float(np.mean(np.abs(fit.excess))) - cost  # rough size for win-only models
+
+    ev = expected_value(score, prob, test.cost)
+    cal_ev = expected_value(cal_score, iso.predict(cal_score), cal.cost)
+    c = settings["conviction"]
+    (agree, unc), (_, cal_unc) = conviction.side_model(fit, [test, cal], n_bags=int(c["bags"]), seed=seed)
+    positive = cal_ev > 0  # anchor against the ideas that would have qualified
+    conv = conviction.score(ev, prob, base_rate, agree, unc, np.sort(cal_ev[positive]),
+                            np.sort(cal_unc[positive]), settings)
+    return {"score": score, "prob": prob, "ev": ev, "agreement": agree, "uncertainty": unc,
+            "conviction": conv, "base_rate": base_rate}

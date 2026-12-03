@@ -36,7 +36,7 @@ def compute_labels(panel) -> Labels:
     s = panel.settings
     h = int(s["labels"]["horizon"])
     bench_name = s["labels"]["benchmark"]
-    key = store.stable_hash("labels-v1", panel.version, h, bench_name, s["universe"])[:12]
+    key = store.stable_hash("labels-v2", panel.version, h, bench_name, s["universe"])[:12]
     root = Path(s["cache_dir"]) / "labels" / key
     fwd = store.load(root / "fwd")
     bench = store.load(root / "bench")
@@ -46,7 +46,7 @@ def compute_labels(panel) -> Labels:
         fwd = exit_ / entry - 1
         fwd = fwd.where(panel.close.notna())  # only label days the stock actually traded
         if bench_name == "universe":
-            bench = fwd.where(panel.universe).mean(axis=1)
+            bench = fwd.where(panel.benchmark_members).mean(axis=1)
         else:
             if bench_name not in fwd.columns:
                 raise SystemExit(f"Benchmark ticker {bench_name} is not in the data.")

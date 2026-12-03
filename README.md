@@ -10,8 +10,8 @@ Requires Python 3.11 or newer.
 
 ```bash
 pip install -r requirements.txt       # pyarrow is optional but makes storage faster
-python -m analyst fetch               # synthetic market: 400 stocks, 2014-2026, works offline
-python -m pytest                      # 25 checks, including the lookahead test
+python -m analyst fetch               # synthetic market: 400 stocks + 15 ETFs, 2014-2026, works offline
+python -m pytest                      # 29 checks: lookahead, labels, purging, holdout, portfolio
 ```
 
 ## The loop
@@ -33,8 +33,13 @@ python -m analyst run config/experiments/baseline.yaml
 # 5. See everything you've tried and how strict the bar is now
 python -m analyst log
 
-# 6. Once, when the model is final: test it on the locked holdout years
+# 6. Trade it: run the portfolio manager over the test years and compare settings
+python -m analyst portfolio config/experiments/baseline.yaml
+python -m analyst portfolio config/experiments/baseline.yaml --vary max_positions=10,20,30
+
+# 7. Once, when everything is final: test it on the locked holdout years
 python -m analyst holdout config/experiments/baseline.yaml
+python -m analyst portfolio config/experiments/baseline.yaml --holdout
 ```
 
 `python -m analyst indicators` lists every indicator and its parameters.
@@ -63,6 +68,37 @@ These come from the design doc's safeguards, and they're built in so you can't s
 
 Each run gets a report (`runs/<run id>/report.md`) with its gates, regime and year breakdowns, and calibration table, plus a row in `runs/log.csv`.
 
+## Conviction scoring
+
+Every stock gets a 0–100 conviction score each day, built from four questions:
+
+1. **Expected value (50%):** how big is the predicted move after costs?
+2. **Agreement (25%):** do the indicators point the same way?
+3. **Certainty (25%):** does the prediction hold up when the model is refit on resampled history?
+4. **Edge:** is the chance of beating the market above the base rate? This one is a filter, not a weight.
+
+High is 80 and above, Medium is 60 to 79, and anything lower is no trade. Every model run reports realized returns by tier, and a gate checks that High beats Medium. If it doesn't, the score isn't adding anything. Weights and cutoffs live under `conviction:` in `config/settings.yaml`.
+
+## Portfolio manager
+
+`portfolio` trades the model's daily scores with a fixed account ($385,000 by default), day by day. Orders fill at the next open and costs are charged on every trade. The rules, all under `portfolio:` in `config/settings.yaml`:
+
+| Rule | Default |
+| --- | --- |
+| Positions | up to 20 |
+| Entry | conviction of 60 or more, into a free slot |
+| Size | 1/20 of equity, scaled 0.5× to 2× for volatility; Medium conviction gets 60% |
+| Caps | 10% per position, 30% per sector, 10% in leveraged and inverse funds combined |
+| Swaps | when full, replace the weakest holding (held at least 5 days) for an idea 15+ points stronger, up to 3 a day |
+| Exits | holding period ends (extended while conviction stays High), or a stop 2 ATR below entry. Early exit when conviction fades is optional (`exit_conviction`). |
+| Market brake | new positions at half size when the VIX curve inverts or credit spreads jump |
+
+**The risk monitor** reports the last day's exposure, beta, expected volatility and drawdown. It also shows what a rate rise, a stronger dollar, an oil move or wider credit spreads would do to the account in dollars. It raises alerts for breached limits and counts how many days each limit was breached during the test.
+
+Each run saves `portfolio.png` (account value, drawdown, exposure), plus `daily.csv`, `trades.csv` and `holdings.csv`, next to the report.
+
+`--vary` compares settings: `--vary max_positions=10,20,30 brake.enabled=true,false` runs all six combinations. Every combination counts as a test, because picking the best of many settings is data mining too.
+
 ## Feature specs
 
 ```
@@ -81,7 +117,16 @@ Market-wide features such as VIX or breadth have the same value for every stock 
 
 ## Experiment files
 
-**Model** (`config/experiments/baseline.yaml`): a list of features plus a model. `kind: linear` is the default and the best place to start, because trees tend to fit noise when the signal is weak. `target: excess` ranks stocks by expected size of the move, and `target: win` ranks by whether a stock beats the market.
+**Model** (`config/experiments/baseline.yaml`): a list of features plus a model. There are four kinds:
+
+- `linear`: the default and the best place to start
+- `hgb`: gradient-boosted trees
+- `mlp`: a small neural network, about 15 times slower
+- `lightgbm`: only if you install it
+
+The more flexible kinds tend to fit noise when the signal is weak, so compare them against linear with the gates.
+
+`target: excess` ranks stocks by the expected size of the move, and `target: win` ranks by whether a stock beats the market.
 
 **Setup** (`config/experiments/oversold_uptrend.yaml`): plain rules with no model. Every past match is scored. The operators are `>`, `>=`, `<`, `<=`, `==` and `between: [lo, hi]`.
 
@@ -98,7 +143,16 @@ Write a one-line `hypothesis:` for each experiment. It's one of the gates.
    export MASSIVE_API_KEY=...  FRED_API_KEY=...
    python -m analyst fetch          # first run about 2 years of days at 5 calls/min (~100 min); later runs only fetch new days
    python -m analyst fetch-macro
+   python -m analyst fetch-reference  # labels stocks, ETFs, leveraged and inverse funds (about 40 calls)
    ```
+
+ETFs are in the universe by default. Leveraged and inverse funds are labelled from their names, and you can switch them off with `include_leveraged: false` or `include_inverse: false` under `universe:`. Name-based labels can be wrong. To fix a ticker, add it to `config/asset_overrides.yaml`:
+
+```yaml
+SH: {inverse: true}
+JPST: {leveraged: false}
+AAPL: {sector: Technology}
+```
 
 The Massive and FRED downloaders are written against their documented endpoints, but they haven't been run against live keys yet. Check that your plan includes the daily market summary endpoint. Two years of history is enough to build and debug the pipeline, but not enough to trust results. For 20+ years, see the cost plan in the design doc.
 
@@ -113,16 +167,19 @@ analyst/data/                   synthetic, Massive and FRED loaders; the panel
 analyst/features.py             feature cache and transforms
 analyst/labels.py               forward excess returns and costs
 analyst/backtest.py             walk-forward, purging, models, calibration
-analyst/experiments.py          screen, setup, model, sweep, holdout
+analyst/experiments.py          screen, setup, model, sweep, portfolio, holdout
+analyst/conviction.py           conviction scores and tiers
+analyst/portfolio.py            portfolio simulator and risk monitor
 analyst/metrics.py              bootstrap, calibration, multiple-testing bar
 analyst/runlog.py               experiment log and holdout lock
-tests/                          lookahead, labels, purging, holdout guard
+tests/                          lookahead, labels, purging, holdout guard, portfolio rules
 ```
 
 ## Not built yet
 
-- Sector mapping, so excess return is measured against the stock's sector instead of the whole market
-- Earnings dates and news event labels (phase 4 in the design doc)
-- The nightly `brief` command and prediction log (phase 3)
+- Sector labels for real stocks. The synthetic data has them; for real data the plan is the free SEC EDGAR company data. Until then, sector caps only apply to tickers you label in `asset_overrides.yaml`.
+- The nightly `brief` command: today's orders, the risk monitor on your actual holdings, and a write-once prediction log (phase 3)
+- The dashboard: macro landscape, sector rotation chart, picks and risk
+- Earnings dates and news event labels (phase 4)
 - Peer-group shrinkage for single-stock setup statistics
 - ALFRED vintages for revised macro series

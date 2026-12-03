@@ -20,6 +20,9 @@ DEFAULTS: dict = {
     },
     "fred": {"api_key_env": "FRED_API_KEY", "series": {}},
     "universe": {
+        "include_types": ["stock", "etf"],
+        "include_leveraged": True,
+        "include_inverse": True,
         "min_price": 5,
         "min_dollar_volume": 5_000_000,
         "dollar_volume_window": 20,
@@ -37,6 +40,16 @@ DEFAULTS: dict = {
         "top_quantile": 0.1,
         "bootstrap_samples": 1000,
         "n_jobs": 2,
+    },
+    "conviction": {"weights": {"expected_value": 0.5, "agreement": 0.25, "certainty": 0.25},
+                   "high": 80, "medium": 60, "bags": 8},
+    "portfolio": {
+        "starting_equity": 385_000, "max_positions": 20, "min_conviction": 60, "medium_size": 0.6,
+        "vol_scale": [0.5, 2.0], "max_position_pct": 0.10, "max_sector_pct": 0.30, "max_leveraged_pct": 0.10,
+        "swap_margin": 15, "max_swaps_per_day": 3, "min_days_before_swap": 5, "stop_atr": 2.0, "hold_days": None, "extend_if_high": True,
+        "exit_conviction": None, "benchmark": "universe",
+        "brake": {"enabled": True, "size": 0.5, "vix_term_above": 0.0, "credit_change_20d_above": 0.5},
+        "limits": {"max_beta": 1.3, "max_volatility": 0.25, "drawdown_alert": 0.15},
     },
     "gates": {"max_calibration_error": 0.03, "min_regimes_positive": 2, "alpha": 0.05},
 }

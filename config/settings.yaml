@@ -33,6 +33,9 @@ fred:
     NFCI: 5            # Chicago Fed financial conditions (weekly)
 
 universe:
+  include_types: [stock, etf]       # also possible: adr, other, unknown
+  include_leveraged: true           # 2x/3x funds (labelled, can be switched off)
+  include_inverse: true             # funds that rise when the market falls
   min_price: 5
   min_dollar_volume: 5000000        # 20-day average, in dollars
   dollar_volume_window: 20
@@ -59,6 +62,39 @@ backtest:
   top_quantile: 0.1                 # the "picks": top 10% by predicted probability each day
   bootstrap_samples: 1000
   n_jobs: 2                         # parallel runs in `sweep`
+
+conviction:
+  weights: {expected_value: 0.5, agreement: 0.25, certainty: 0.25}
+  high: 80                          # High conviction at or above this score
+  medium: 60                        # Medium from here up to High; below is no trade
+  bags: 8                           # refits on resampled history used to judge certainty
+
+portfolio:
+  starting_equity: 385000
+  max_positions: 20
+  min_conviction: 60                # buy Medium and High only
+  medium_size: 0.6                  # Medium conviction gets 60% of a full slot
+  vol_scale: [0.5, 2.0]             # calm stocks get up to 2x a slot, volatile ones down to 0.5x
+  max_position_pct: 0.10
+  max_sector_pct: 0.30
+  max_leveraged_pct: 0.10           # leveraged and inverse funds combined
+  swap_margin: 15                   # replace the weakest holding only for an idea this much stronger
+  max_swaps_per_day: 3
+  min_days_before_swap: 5           # a new holding gets this many days before it can be swapped out
+  stop_atr: 2.0                     # stop-loss this many ATRs below entry
+  hold_days: null                   # null = the label horizon
+  extend_if_high: true              # keep holding past the horizon while conviction stays High
+  exit_conviction: null             # e.g. 30 to sell early when conviction fades (off by default)
+  benchmark: universe               # or a ticker such as SPY
+  brake:
+    enabled: true
+    size: 0.5                       # new positions at half size on stress days
+    vix_term_above: 0.0             # stress: VIX above 3-month VIX
+    credit_change_20d_above: 0.5    # stress: high-yield spread up 0.5 pt in 20 days
+  limits:                           # the risk monitor flags these
+    max_beta: 1.3
+    max_volatility: 0.25
+    drawdown_alert: 0.15
 
 gates:
   max_calibration_error: 0.03       # 3 percentage points

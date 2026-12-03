@@ -1,0 +1,431 @@
+"""Portfolio manager: turns daily conviction scores into trades, day by day, with a
+fixed account, limited slots, volatility-based sizing, caps, stops and a market brake.
+
+Timing matches real life: decisions use data up to today's close, orders fill at the
+next day's open, and costs are charged on every buy and sell. Stocks that delist while
+held are sold at their last traded price.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+from analyst.features import feature
+from analyst.metrics import block_bootstrap, by_group, pct
+
+MACRO_SHOCKS = {  # series -> (shock size, how to describe it); level shocks in the series' own units
+    "DGS10": (0.25, "10-year yield +0.25 pt"),
+    "DTWEXBGS": ("1%", "dollar 1% stronger"),
+    "DCOILWTICO": ("10%", "oil +10%"),
+    "BAMLH0A0HYM2": (0.5, "credit spreads +0.5 pt"),
+}
+
+
+@dataclass
+class Holding:
+    j: int
+    ticker: str
+    shares: int
+    entry_di: int
+    entry_price: float
+    cost_basis: float
+    stop: float
+    conviction: float
+    sector: str | None
+    leveraged: bool
+
+
+@dataclass
+class SimResult:
+    daily: pd.DataFrame
+    trades: pd.DataFrame
+    holdings: pd.DataFrame
+    risk_now: dict
+    alerts: list
+    metrics: dict
+    params: dict
+    breaches: dict = field(default_factory=dict)
+
+
+def _cfg(settings: dict, overrides: dict | None = None) -> dict:
+    cfg = {**settings["portfolio"]}
+    cfg["brake"] = {**settings["portfolio"].get("brake", {})}
+    cfg["limits"] = {**settings["portfolio"].get("limits", {})}
+    for key, value in (overrides or {}).items():
+        if "." in key:
+            a, b = key.split(".", 1)
+            cfg[a] = {**cfg.get(a, {}), b: value}
+        else:
+            cfg[key] = value
+    return cfg
+
+
+def _stress(panel, brake: dict) -> np.ndarray:
+    """True on days the macro data shows stress: VIX curve inverted or credit spreads jumping."""
+    out = np.zeros(len(panel.dates), dtype=bool)
+    m = panel.macro
+    if "VIXCLS" in m and "VXVCLS" in m:
+        out |= ((m["VIXCLS"] - m["VXVCLS"]) > brake.get("vix_term_above", 0.0)).to_numpy()
+    if "BAMLH0A0HYM2" in m:
+        chg = (m["BAMLH0A0HYM2"] - m["BAMLH0A0HYM2"].shift(20)).to_numpy()
+        out |= np.nan_to_num(chg) > brake.get("credit_change_20d_above", 0.5)
+    return out
+
+
+def _rolling_beta(ret: pd.DataFrame, x: pd.Series, window: int = 252) -> pd.DataFrame:
+    mp = window // 2
+    mean_xy = ret.mul(x, axis=0).rolling(window, min_periods=mp).mean()
+    mean_r = ret.rolling(window, min_periods=mp).mean()
+    mean_x = x.rolling(window, min_periods=mp).mean()
+    var_x = x.rolling(window, min_periods=mp).var(ddof=0)
+    return (mean_xy - mean_r.mul(mean_x, axis=0)).div(var_x.replace(0, np.nan), axis=0)
+
+
+def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict | None = None) -> SimResult:
+    cfg = _cfg(settings, overrides)
+    conv_cfg = settings["conviction"]
+    hold_days = int(cfg.get("hold_days") or labels.horizon)
+    max_pos = int(cfg["max_positions"])
+    lo_mult, hi_mult = cfg["vol_scale"]
+    exit_conv = cfg.get("exit_conviction")
+    brake = cfg["brake"]
+
+    dates = panel.dates
+    tickers = panel.tickers.to_numpy()
+    O = panel.open.to_numpy()
+    C = panel.close.to_numpy()
+    Cf = panel.close.ffill().to_numpy()
+    last_valid = np.array([panel.close[t].last_valid_index() for t in panel.tickers], dtype="datetime64[ns]")
+    last_di = dates.get_indexer(pd.DatetimeIndex(last_valid))
+    atr_pct = feature(panel, "atr_pct").to_numpy()
+    atr_abs = atr_pct * C
+    with np.errstate(all="ignore"), __import__("warnings").catch_warnings():
+        __import__("warnings").simplefilter("ignore", RuntimeWarning)
+        med_atr = np.nanmedian(np.where(panel.universe.to_numpy(), atr_pct, np.nan), axis=1)
+    one_way = labels.cost.ffill().to_numpy() / 2
+    R = panel.ret.to_numpy()
+    beta = _rolling_beta(panel.ret, panel.market_ret).to_numpy()
+    stress = _stress(panel, brake) if brake.get("enabled", True) else np.zeros(len(dates), dtype=bool)
+    sectors = panel.assets["sector"].to_numpy()
+    leveraged = (panel.assets["leveraged"] | panel.assets["inverse"]).to_numpy()
+    col = {t: i for i, t in enumerate(tickers)}
+
+    # predictions by day: column index, conviction, expected value
+    p = pred[["di", "ticker", "conviction", "ev"]].copy()
+    p["j"] = p["ticker"].map(col)
+    by_day = {int(di): (g["j"].to_numpy(), g["conviction"].to_numpy(), g["ev"].to_numpy())
+              for di, g in p.groupby("di")}
+    pred_days = sorted(by_day)
+    start, end = pred_days[0], pred_days[-1]
+
+    equity0 = float(cfg["starting_equity"])
+    cash = equity0
+    book: dict[int, Holding] = {}
+    pending_sells: list[tuple[int, str]] = []
+    pending_buys: list[tuple[int, int, float, float]] = []  # (j, shares, stop distance, conviction)
+    trades, rows = [], []
+    peak = equity0
+
+    for d in range(start, end + 1):
+        # ---- fills at today's open ----------------------------------------------------
+        for j, reason in pending_sells:
+            h = book.pop(j, None)
+            if h is None:
+                continue
+            price = O[d, j] if np.isfinite(O[d, j]) else Cf[d, j]
+            fee = h.shares * price * one_way[d - 1, j] if np.isfinite(one_way[d - 1, j]) else 0.0
+            proceeds = h.shares * price - fee
+            cash += proceeds
+            trades.append(_trade(dates[d], h, "sell", price, fee, reason, proceeds - h.cost_basis, d - h.entry_di))
+        for j, shares, stop_dist, conv in pending_buys:
+            price = O[d, j]
+            if not np.isfinite(price) or price <= 0 or j in book:
+                continue
+            rate = one_way[d - 1, j] if np.isfinite(one_way[d - 1, j]) else 0.0
+            shares = int(min(shares, cash // (price * (1 + rate))))
+            if shares <= 0:
+                continue
+            fee = shares * price * rate
+            cash -= shares * price + fee
+            h = Holding(j, tickers[j], shares, d, price, shares * price + fee, price - stop_dist, conv,
+                        sectors[j], bool(leveraged[j]))
+            book[j] = h
+            trades.append(_trade(dates[d], h, "buy", price, fee, "entry", np.nan, 0))
+        pending_sells, pending_buys = [], []
+
+        # ---- stocks that stopped trading for good are sold at their last price -----------------
+        for j in [j for j, h in book.items() if last_di[j] < d]:
+            h = book.pop(j)
+            price = Cf[d, j]
+            fee = h.shares * price * (one_way[last_di[j], j] if np.isfinite(one_way[last_di[j], j]) else 0.0)
+            cash += h.shares * price - fee
+            trades.append(_trade(dates[d], h, "sell", price, fee, "delisted",
+                                 h.shares * price - fee - h.cost_basis, d - h.entry_di))
+
+        # ---- value the book at the close -------------------------------------------------------
+        js = np.fromiter(book.keys(), dtype=int, count=len(book))
+        values = np.array([book[j].shares for j in js]) * Cf[d, js] if len(js) else np.zeros(0)
+        invested = float(values.sum())
+        equity = cash + invested
+        peak = max(peak, equity)
+        w = values / equity if equity > 0 else values
+        snap = {"date": dates[d], "equity": equity, "cash": cash, "invested": invested / equity,
+                "positions": len(js), "largest": float(w.max()) if len(w) else 0.0,
+                "leveraged": float(w[leveraged[js]].sum()) if len(w) else 0.0,
+                "top_sector": _top_sector(w, sectors[js]) if len(w) else 0.0,
+                "beta": float(np.nansum(w * beta[d, js])) if len(w) else 0.0,
+                "drawdown": equity / peak - 1, "stress": bool(stress[d])}
+        if len(js) and d >= 60:
+            port = np.nan_to_num(R[d - 59:d + 1][:, js]) @ w
+            snap["volatility"] = float(port.std() * np.sqrt(252))
+        else:
+            snap["volatility"] = 0.0
+        rows.append(snap)
+
+        # ---- decide tomorrow's orders ---------------------------------------------------------
+        if d not in by_day or d == end:
+            continue
+        cj, cconv, cev = by_day[d]
+        today = dict(zip(cj, cconv))
+        exits = {}
+        for j, h in book.items():
+            conv_now = today.get(j, 0.0)
+            held = d - h.entry_di
+            if np.isfinite(C[d, j]) and C[d, j] <= h.stop:
+                exits[j] = "stop"
+            elif held >= hold_days and not (cfg.get("extend_if_high", True) and conv_now >= conv_cfg["high"]):
+                exits[j] = "hold period over"
+            elif exit_conv is not None and conv_now < exit_conv:
+                exits[j] = "conviction faded"
+
+        order = np.lexsort((-cev, -cconv))
+        cands = [(cj[i], cconv[i]) for i in order
+                 if cconv[i] >= cfg["min_conviction"] and cj[i] not in book and np.isfinite(C[d, cj[i]])]
+        free = max_pos - (len(book) - len(exits))
+        chosen = cands[:max(0, free)]
+        rest = cands[max(0, free):]
+        min_age = int(cfg.get("min_days_before_swap", 0))
+        keep = sorted((today.get(j, 0.0), j) for j, h in book.items()
+                      if j not in exits and d - h.entry_di >= min_age)
+        swaps = 0
+        for j_new, c_new in rest:
+            if swaps >= cfg["max_swaps_per_day"] or not keep:
+                break
+            weakest_conv, weakest_j = keep[0]
+            if c_new >= weakest_conv + cfg["swap_margin"]:
+                exits[weakest_j] = "swapped out"
+                keep.pop(0)
+                chosen.append((j_new, c_new))
+                swaps += 1
+            else:
+                break
+
+        # sizing, with caps and cash
+        sector_val: dict = {}
+        lev_val = 0.0
+        avail = cash
+        for j, h in book.items():
+            v = h.shares * Cf[d, j]
+            if j in exits:
+                avail += v
+                continue
+            sector_val[h.sector] = sector_val.get(h.sector, 0.0) + v
+            lev_val += v * h.leveraged
+        avail *= 0.995  # leave room for gaps at the open
+        slot = equity / max_pos
+        mult = brake.get("size", 0.5) if stress[d] else 1.0
+        for j, conv in chosen:
+            vol = np.clip(med_atr[d] / atr_pct[d, j], lo_mult, hi_mult) if atr_pct[d, j] > 0 else 1.0
+            tier = 1.0 if conv >= conv_cfg["high"] else cfg["medium_size"]
+            target = min(slot * vol * tier * mult, cfg["max_position_pct"] * equity)
+            sec = sectors[j]
+            if sec is not None:
+                target = min(target, cfg["max_sector_pct"] * equity - sector_val.get(sec, 0.0))
+            if leveraged[j]:
+                target = min(target, cfg["max_leveraged_pct"] * equity - lev_val)
+            target = min(target, avail)
+            if target < 0.2 * slot * mult:
+                continue
+            shares = int(target // C[d, j])
+            if shares <= 0:
+                continue
+            pending_buys.append((j, shares, cfg["stop_atr"] * atr_abs[d, j], conv))
+            avail -= shares * C[d, j]
+            if sec is not None:
+                sector_val[sec] = sector_val.get(sec, 0.0) + shares * C[d, j]
+            lev_val += shares * C[d, j] * leveraged[j]
+        pending_sells = list(exits.items())
+
+    daily = pd.DataFrame(rows).set_index("date")
+    trades = pd.DataFrame(trades)
+    holdings = _holdings_table(book, Cf, d, daily["equity"].iloc[-1], dates)
+    bench = _benchmark(panel, cfg, daily.index)
+    daily["benchmark"] = bench / bench.iloc[0] * equity0
+    risk_now, alerts, breaches = _risk(panel, cfg, daily, book, Cf, d, beta, R)
+    metrics = _metrics(daily, trades, panel, labels)
+    return SimResult(daily, trades, holdings, risk_now, alerts, metrics, cfg, breaches)
+
+
+def _trade(date, h: Holding, side: str, price: float, fee: float, reason: str, pnl: float, days: int) -> dict:
+    return {"date": date, "ticker": h.ticker, "side": side, "shares": h.shares, "price": round(price, 4),
+            "value": round(h.shares * price, 2), "cost": round(fee, 2), "reason": reason,
+            "conviction": h.conviction, "pnl": round(pnl, 2) if np.isfinite(pnl) else np.nan, "days_held": days}
+
+
+def _top_sector(w: np.ndarray, sec: np.ndarray) -> float:
+    s = pd.Series(w).groupby(pd.Series(sec).fillna("Unknown").to_numpy()).sum()
+    s = s.drop("Unknown", errors="ignore")
+    return float(s.max()) if len(s) else 0.0
+
+
+def _benchmark(panel, cfg: dict, idx: pd.DatetimeIndex) -> pd.Series:
+    name = cfg.get("benchmark", "universe")
+    if name != "universe" and name in panel.close.columns:
+        return panel.close[name].reindex(idx).ffill()
+    return panel.market_index.reindex(idx)
+
+
+def _holdings_table(book, Cf, d, equity, dates) -> pd.DataFrame:
+    rows = []
+    for j, h in book.items():
+        value = h.shares * Cf[d, j]
+        rows.append({"ticker": h.ticker, "shares": h.shares, "entry date": dates[h.entry_di].date(),
+                     "entry": round(h.entry_price, 2), "last": round(Cf[d, j], 2), "value": round(value),
+                     "weight": round(value / equity, 4), "gain": round(value / h.cost_basis - 1, 4),
+                     "stop": round(h.stop, 2), "conviction": h.conviction, "sector": h.sector or "",
+                     "leveraged/inverse": "yes" if h.leveraged else ""})
+    return pd.DataFrame(rows).sort_values("value", ascending=False) if rows else pd.DataFrame()
+
+
+def _risk(panel, cfg, daily, book, Cf, d, beta, R):
+    lim = cfg["limits"]
+    last = daily.iloc[-1]
+    equity = float(last["equity"])
+    risk = {k: float(last[k]) for k in ("invested", "largest", "top_sector", "leveraged", "beta",
+                                         "volatility", "drawdown")}
+    risk["positions"] = int(last["positions"])
+    js = np.array(list(book.keys()), dtype=int)
+    values = np.array([book[j].shares * Cf[d, j] for j in js]) if len(js) else np.zeros(0)
+    w = values / equity if equity else values
+    risk["effective_positions"] = float(1 / np.sum((w / w.sum()) ** 2)) if len(w) and w.sum() > 0 else 0.0
+    sens = {}
+    for sid, (shock, label) in MACRO_SHOCKS.items():
+        if sid not in panel.macro.columns or not len(js):
+            continue
+        b = feature(panel, f"macro_beta:series={sid}").to_numpy()[d, js]
+        level = panel.macro[sid].iloc[d]
+        size = float(shock[:-1]) / 100 * level if isinstance(shock, str) else shock
+        sens[label] = float(np.nansum(values * b * size))
+    risk["macro_dollars"] = sens
+
+    alerts = []
+    checks = [("largest", "max_position_pct", "Largest position", cfg),
+              ("top_sector", "max_sector_pct", "Biggest sector", cfg),
+              ("leveraged", "max_leveraged_pct", "Leveraged/inverse funds", cfg),
+              ("beta", "max_beta", "Beta to the market", lim),
+              ("volatility", "max_volatility", "Expected volatility", lim)]
+    breaches = {}
+    for key, limit_key, label, src in checks:
+        limit = src.get(limit_key)
+        if limit is None:
+            continue
+        slack = 1.2 if src is cfg else 1.0  # positions drift; flag caps only when well past them
+        breaches[label] = int((daily[key] > limit * slack).sum())
+        if risk[key] > limit * slack:
+            alerts.append(f"{label} is {risk[key]:.0%} vs a {limit:.0%} limit. Trim toward the limit."
+                          if key != "beta" else f"Beta is {risk[key]:.2f} vs a {limit:.2f} limit. "
+                          "Trim the most market-sensitive positions.")
+    dd_alert = lim.get("drawdown_alert")
+    if dd_alert is not None:
+        breaches["Drawdown"] = int((daily["drawdown"] < -dd_alert).sum())
+        if risk["drawdown"] < -dd_alert:
+            alerts.append(f"Down {-risk['drawdown']:.0%} from the peak (alert at {dd_alert:.0%}). "
+                          "Consider smaller new positions until it recovers.")
+    return risk, alerts, breaches
+
+
+def _metrics(daily: pd.DataFrame, trades: pd.DataFrame, panel, labels) -> dict:
+    eq, bm = daily["equity"], daily["benchmark"]
+    r, rb = eq.pct_change().dropna(), bm.pct_change().dropna()
+    years = len(r) / 252
+    cagr = lambda s: (s.iloc[-1] / s.iloc[0]) ** (1 / years) - 1 if years > 0 else np.nan  # noqa: E731
+    sharpe = lambda x: x.mean() / x.std() * np.sqrt(252) if x.std() > 0 else np.nan  # noqa: E731
+    dd = lambda s: float((s / s.cummax() - 1).min())  # noqa: E731
+    excess = (r - rb).dropna()
+    boot = block_bootstrap(excess, block=labels.horizon)
+    cov = np.cov(r, rb)
+    beta = cov[0, 1] / cov[1, 1] if cov[1, 1] > 0 else np.nan
+    sells = trades[trades["side"] == "sell"] if len(trades) else trades
+    avg_eq = float(eq.mean())
+    reg = by_group(excess, panel.regime).rename_axis("regime")
+    reg = reg[reg["days"] >= 60]
+    return {
+        "start": str(eq.index[0].date()), "end": str(eq.index[-1].date()),
+        "final_equity": float(eq.iloc[-1]), "cagr": cagr(eq), "bench_cagr": cagr(bm),
+        "volatility": float(r.std() * np.sqrt(252)), "sharpe": sharpe(r), "bench_sharpe": sharpe(rb),
+        "max_drawdown": dd(eq), "bench_max_drawdown": dd(bm), "beta": float(beta),
+        "alpha_annual": float((r.mean() - beta * rb.mean()) * 252),
+        "excess_daily_mean": boot["mean"], "p": boot["p"],
+        "turnover": float(trades["value"].sum() / 2 / avg_eq / years) if len(trades) else 0.0,
+        "cost_drag": float(trades["cost"].sum() / avg_eq / years) if len(trades) else 0.0,
+        "trades": int(len(trades)), "avg_positions": float(daily["positions"].mean()),
+        "avg_invested": float(daily["invested"].mean()),
+        "trade_win_rate": float((sells["pnl"] > 0).mean()) if len(sells) else np.nan,
+        "avg_days_held": float(sells["days_held"].mean()) if len(sells) else np.nan,
+        "stress_days": float(daily["stress"].mean()),
+        "regimes": {k: float(v * 252) for k, v in reg["mean"].items()},
+    }
+
+
+def gates(m: dict, settings: dict, bar: float, hypothesis: bool) -> list:
+    reg = m["regimes"]
+    need = settings["gates"]["min_regimes_positive"]
+    return [
+        ("Beats the market after costs (annual return)", m["cagr"] > m["bench_cagr"],
+         f"{m['cagr']:.1%} vs {m['bench_cagr']:.1%}"),
+        (f"Significant (p < {bar:.4f})", bool(np.isfinite(m["p"]) and m["p"] < bar), f"p = {m['p']:.4f}"),
+        (f"Ahead in at least {need} of 3 market regimes", sum(v > 0 for v in reg.values()) >= need,
+         ", ".join(f"{k} {v:+.1%}/yr" for k, v in reg.items())),
+        ("Better risk-adjusted return than the market (Sharpe)", bool(m["sharpe"] > m["bench_sharpe"]),
+         f"{m['sharpe']:.2f} vs {m['bench_sharpe']:.2f}"),
+        ("Worst drawdown no deeper than the market's", m["max_drawdown"] >= m["bench_max_drawdown"],
+         f"{m['max_drawdown']:.1%} vs {m['bench_max_drawdown']:.1%}"),
+        ("Reason written down (`hypothesis:`)", hypothesis, "yes" if hypothesis else "add one"),
+    ]
+
+
+def charts(sim: SimResult, path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    d = sim.daily
+    fig, ax = plt.subplots(3, 1, figsize=(10, 9), sharex=True, gridspec_kw={"height_ratios": [3, 1.3, 1.3]})
+    ax[0].plot(d.index, d["equity"], label="Portfolio", color="#2f6fd6", lw=1.6)
+    ax[0].plot(d.index, d["benchmark"], label="Market", color="#8a8f98", lw=1.2)
+    ax[0].set_ylabel("Account value ($)")
+    ax[0].legend(frameon=False, loc="upper left")
+    ax[0].yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"${v / 1000:,.0f}k"))
+    ax[1].fill_between(d.index, d["drawdown"] * 100, 0, color="#d64545", alpha=0.35, lw=0)
+    ax[1].set_ylabel("Drawdown (%)")
+    ax[2].plot(d.index, d["invested"] * 100, color="#2f6fd6", lw=1.0, label="Invested")
+    ax[2].plot(d.index, d["positions"] / max(1, d["positions"].max()) * 100, color="#8a8f98", lw=0.8,
+               label="Positions (% of max)")
+    ax[2].set_ylabel("%")
+    ax[2].legend(frameon=False, loc="lower left", fontsize=8)
+    for a in ax:
+        a.spines[["top", "right"]].set_visible(False)
+        a.grid(axis="y", color="#e6e6e6", lw=0.6)
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
+def money(x: float) -> str:
+    return f"-${-x:,.0f}" if x < 0 else f"${x:,.0f}"
+
+
+__all__ = ["simulate", "gates", "charts", "money", "pct"]
