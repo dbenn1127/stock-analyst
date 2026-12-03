@@ -2,7 +2,8 @@
 
 Entry is the next day's open (a signal on today's close can't trade at today's close).
 Exit is the close `horizon` days later. If a stock delists inside the window, the exit
-is its last traded price, so bankruptcies count as the losses they were.
+is its last traded price, cut by a penalty when it left in distress (see `delisting:` in
+the settings), so collapses count as the losses shareholders actually took.
 """
 from __future__ import annotations
 
@@ -36,13 +37,13 @@ def compute_labels(panel) -> Labels:
     s = panel.settings
     h = int(s["labels"]["horizon"])
     bench_name = s["labels"]["benchmark"]
-    key = store.stable_hash("labels-v3", panel.version, h, bench_name, s["universe"])[:12]
+    key = store.stable_hash("labels-v4", panel.version, h, bench_name, s["universe"])[:12]
     root = Path(s["cache_dir"]) / "labels" / key
     fwd = store.load(root / "fwd")
     bench = store.load(root / "bench")
     if fwd is None or bench is None:
         entry = panel.open.shift(-1)
-        exit_ = panel.close.ffill().shift(-h)
+        exit_ = panel.exit_prices().shift(-h)
         fwd = exit_ / entry - 1
         fwd = fwd.where(panel.close.notna()).astype("float32")  # only label days the stock actually traded
         if bench_name == "universe":

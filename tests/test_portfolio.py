@@ -52,8 +52,9 @@ def test_delisted_holdings_are_sold_at_the_last_price(panel, settings):
     sim = simulate(panel, labels, _hand_made(panel, ticker, signal, end_di + 5), settings,
                    {"stop_atr": 50, "hold_days": 30})
     sells = sim.trades[sim.trades["side"] == "sell"]
-    assert len(sells) == 1 and sells.iloc[0]["reason"] == "delisted"
-    assert np.isclose(sells.iloc[0]["price"], panel.close[ticker].loc[end])
+    assert len(sells) == 1 and sells.iloc[0]["reason"].startswith("delisted")
+    keep = 1 - settings["delisting"]["penalty"] if panel.delisting.loc[ticker, "distress"] else 1.0
+    assert np.isclose(sells.iloc[0]["price"], panel.close[ticker].loc[end] * keep, rtol=1e-4)
 
 
 def test_caps_and_cash_hold(panel, settings, pred):

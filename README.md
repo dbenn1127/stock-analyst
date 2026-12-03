@@ -11,7 +11,7 @@ Requires Python 3.11 or newer.
 ```bash
 pip install -r requirements.txt       # pyarrow is optional but makes storage faster
 python -m analyst fetch --source synthetic   # fake market: 400 stocks + 15 ETFs, 2014-2026, works offline
-python -m pytest                      # 33 checks: lookahead, labels, purging, holdout, portfolio, downloaders
+python -m pytest                      # 34 checks: lookahead, labels, purging, holdout, portfolio, downloaders, key safety
 ```
 
 ## The loop
@@ -57,7 +57,7 @@ These come from the design doc's safeguards, and they're built in so you can't s
 
 | Trap | What the code does |
 | --- | --- |
-| Survivorship bias | Delisted stocks stay in the data. If a stock delists while you'd hold it, the exit is its last traded price. |
+| Survivorship bias | Delisted stocks stay in the data. If a stock delists while you'd hold it, the exit is its last traded price, cut by a penalty when it collapsed on the way out. Shareholders of a failed bank rarely got its last quote. |
 | Lookahead | Entry is the next day's open. Macro series are shifted by their release lag. `tests/test_no_lookahead.py` checks every indicator automatically, including yours. |
 | Rising market posing as skill | The target is the return relative to the market over the same window. |
 | Costs | Costs are charged by liquidity bucket, and every result is also rerun with costs doubled. |
@@ -166,6 +166,9 @@ Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan
 
 - The panel keeps only tickers that were tradable at some point under the universe rules (price, dollar volume, history), and stores prices as float32 to save memory. Expect roughly 6,000–10,000 tickers.
 - EODHD's own help pages say a paid plan doesn't guarantee complete history for every ticker. Spot-check a few known delistings and splits before trusting results.
+- **Distress delistings:** a stock that disappears after falling more than 50% in its last 60 days, or below $1, is sold at its last price minus 50% (`delisting:` in the settings). Buyouts and ticker changes keep their last price.
+- **Reused symbols:** when a ticker was reused by a newer company, only the current company's history is downloaded. For example, BBBY is the former Overstock, not the retailer that went bankrupt in 2023. `fetch-reference` reports how many symbols this affects.
+- **Partial days:** downloads stop at yesterday, and the panel leaves out any trailing day that only a few tickers have prices for.
 - Sector labels come from SEC industry codes mapped to 11 sectors. That's approximate, and delisted companies stay unlabelled.
 - ETFs are in the universe by default. Leveraged and inverse funds are labelled from their names and can be switched off with `include_leveraged: false` or `include_inverse: false`. To fix any label, add it to `config/asset_overrides.yaml`:
 

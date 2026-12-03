@@ -97,8 +97,9 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
     O = panel.open.to_numpy()
     C = panel.close.to_numpy()
     Cf = panel.close.ffill().to_numpy()
-    last_valid = np.array([panel.close[t].last_valid_index() for t in panel.tickers], dtype="datetime64[ns]")
-    last_di = dates.get_indexer(pd.DatetimeIndex(last_valid))
+    last_di = panel.delisting["last"].to_numpy()
+    distress = panel.delisting["distress"].to_numpy()
+    keep_after_distress = 1 - float(settings["delisting"]["penalty"])
     atr_pct = feature(panel, "atr_pct").to_numpy()
     atr_abs = atr_pct * C
     with np.errstate(all="ignore"), __import__("warnings").catch_warnings():
@@ -158,10 +159,10 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
         # ---- stocks that stopped trading for good are sold at their last price -----------------
         for j in [j for j, h in book.items() if last_di[j] < d]:
             h = book.pop(j)
-            price = Cf[d, j]
+            price = Cf[d, j] * (keep_after_distress if distress[j] else 1.0)
             fee = h.shares * price * (one_way[last_di[j], j] if np.isfinite(one_way[last_di[j], j]) else 0.0)
             cash += h.shares * price - fee
-            trades.append(_trade(dates[d], h, "sell", price, fee, "delisted",
+            trades.append(_trade(dates[d], h, "sell", price, fee, "delisted (distress)" if distress[j] else "delisted",
                                  h.shares * price - fee - h.cost_basis, d - h.entry_di))
 
         # ---- value the book at the close -------------------------------------------------------

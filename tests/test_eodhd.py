@@ -173,3 +173,21 @@ def test_sic_mapping_examples():
     assert sectors.sic_to_sector("7372") == "Technology"      # software
     assert sectors.sic_to_sector("5812") == "Consumer Discretionary"  # restaurants
     assert sectors.sic_to_sector(None) is None
+
+
+def test_errors_never_show_the_key(monkeypatch):
+    import requests
+
+    from analyst.data import http
+
+    monkeypatch.setenv("EODHD_API_KEY", "SUPERSECRET42")
+    monkeypatch.setattr(http.time, "sleep", lambda s: None)
+
+    class Broken:
+        def get(self, url, params=None, timeout=None, headers=None):
+            raise requests.ConnectionError("Max retries exceeded with url: /api/eod/X.US?api_token=SUPERSECRET42")
+
+    with pytest.raises(http.RequestFailed) as err:
+        http.get(Broken(), "https://eodhd.com/api/eod/X.US", {"api_token": "SUPERSECRET42"}, quiet=True)
+    assert "SUPERSECRET42" not in str(err.value)
+    assert http.scrub("token=SUPERSECRET42") == "token=***"

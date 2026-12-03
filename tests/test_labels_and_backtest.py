@@ -20,13 +20,29 @@ def test_label_enters_next_open_and_exits_after_horizon(panel):
 
 def test_delisted_stocks_keep_their_final_loss(panel):
     L = compute_labels(panel)
-    last = panel.close.apply(lambda s: s.last_valid_index())
-    gone = last[last < panel.dates[-30]]
-    assert len(gone), "synthetic data should contain delistings"
-    t, end = gone.index[0], gone.iloc[0]
-    i = panel.dates.get_loc(end) - 3  # signal 3 days before the stock disappears
-    expected = panel.close[t].loc[end] / panel.open[t].iloc[i + 1] - 1
-    assert np.isclose(L.fwd[t].iloc[i], expected), "exit should be the last traded price"
+    d = panel.delisting
+    pen = panel.settings["delisting"]["penalty"]
+    checked = set()
+    for t in d.index[d["gone"]]:
+        end = int(d.loc[t, "last"])
+        i = end - 3  # signal 3 days before the stock disappears
+        if i < 300:
+            continue
+        keep = 1 - pen if d.loc[t, "distress"] else 1.0
+        expected = panel.close[t].iloc[end] * keep / panel.open[t].iloc[i + 1] - 1
+        assert np.isclose(L.fwd[t].iloc[i], expected, rtol=1e-5), t
+        checked.add(bool(d.loc[t, "distress"]))
+    assert checked == {True, False}, "sample should hold both buyouts and collapses"
+
+
+def test_distress_flags_collapses_not_buyouts(panel):
+    d = panel.delisting
+    gone = d[d["gone"]]
+    assert len(gone)
+    for t, row in gone.iterrows():
+        end = int(row["last"])
+        drop = panel.close[t].iloc[end] / panel.close[t].iloc[max(0, end - 60)] - 1
+        assert row["distress"] == bool(drop < -0.5 or panel.close[t].iloc[end] < 1.0), t
 
 
 def test_excess_is_zero_on_average_for_the_benchmark(panel):
@@ -72,3 +88,13 @@ def test_screen_and_setup_run(settings, tmp_path):
     setup.write_text("name: s\ntype: setup\nconditions:\n  - {feature: 'ret:window=5@rank', op: '<', value: 0.2}\n")
     res = experiments.run(settings, str(setup))
     assert res.metrics["matches"] > 0
+
+
+def test_thin_last_day_is_left_out():
+    from analyst.data.panel import _trim_thin_days
+
+    idx = pd.bdate_range("2024-01-01", periods=40)
+    close = pd.DataFrame(1.0, index=idx, columns=[f"T{i}" for i in range(100)])
+    close.iloc[-1, 6:] = np.nan  # only 6 of 100 tickers have the last day
+    out = _trim_thin_days({"close": close}, verbose=False)
+    assert out["close"].index[-1] == idx[-2]

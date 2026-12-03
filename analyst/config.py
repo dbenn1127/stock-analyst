@@ -39,6 +39,7 @@ DEFAULTS: dict = {
         "min_history_days": 252,
     },
     "labels": {"horizon": 10, "benchmark": "universe"},
+    "delisting": {"penalty": 0.5, "distress_drop": 0.5, "distress_price": 1.0, "lookback": 60, "gone_after": 10},
     "costs": {"buckets": [[50_000_000, 10], [10_000_000, 25], [0, 50]]},
     "backtest": {
         "holdout_start": "auto",

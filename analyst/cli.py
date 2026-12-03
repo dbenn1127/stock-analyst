@@ -48,7 +48,7 @@ def _rebuild_if_prices(s):
     from analyst.data.panel import _price_source, load_panel
     files, _ = _price_source(s)
     if files:
-        load_panel(s, rebuild=True)
+        load_panel(s)  # rebuilds only if prices or macro changed
     else:
         print("Saved. It will be combined with prices once `python -m analyst fetch` has run.")
 
