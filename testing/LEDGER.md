@@ -98,3 +98,26 @@ research's own numbers, no idea in the queue can clear costs at a 10-day hold. U
 changes, further tests are expected to fail. The free diagnostics (edge-decay curve, swap check,
 measured cost) should come first, and research should look for signals that are larger, last
 longer (so the cost is spread over more days), or trade less.
+
+### 2026-12-04 · Power check (`testing/power.py`, free) · WHAT A TEST CAN SEE
+202 non-overlapping 21-day periods, 2008 to Oct 2024, liquid half of the universe, before costs.
+Edge needed per period for t = 2.5 (the research rule for spending a test):
+
+| portfolio | random picks | real signals (ret 20d, atr_pct, ma_ratio, rel_volume) |
+|---|---|---|
+| top quintile vs average | 0.09% | 0.18% to 0.72% |
+| top decile vs average | 0.14% | 0.24% to 0.97% |
+| top 20 names vs average | 0.40% | 0.68% to 1.54% |
+
+- Real signals are 4-7 times noisier than random picks because they lean on a style (calm vs
+  volatile, recent winners). Measuring a signal against similar stocks (same volatility bucket)
+  should cut the noise toward the random floor, and makes 0.2-0.3% edges testable.
+- A 20-stock book needs about 1.3-1.5% a month to be detectable. Book results are for economics,
+  not for proving an edge.
+- Clear effects are on the losing side: the 20 most volatile names trailed by about 2.5% a month
+  and the 20 biggest one-month winners by about 2.7% (t about -4 and -5). Useful as an avoid list
+  for a long-only book (idea R1-2).
+
+### Exit rule for new tests (Derek, 2026-12-04)
+Signal-based exits (R5-2): sell when a name leaves the hold band, with a time backstop. Each test
+uses that one exit design, written into its spec beforehand; exits aren't tuned per test.
