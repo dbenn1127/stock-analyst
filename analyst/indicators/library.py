@@ -407,6 +407,19 @@ def market_trend(p, window=200):
 
 
 @indicator(family="market")
+def market_return(p, window=21):
+    """Equal-weight universe return over `window` days (21, 63, 252 = 1, 3, 12 months). Same for
+    every stock on a date: use raw, not ranked (research R11-2, for R9-1)."""
+    return p.market_index / p.market_index.shift(window) - 1
+
+
+@indicator(family="market")
+def market_vol(p, window=21):
+    """Standard deviation of the equal-weight universe's daily return over `window` days (raw, R11-2)."""
+    return p.market_ret.rolling(window, min_periods=int(window * 0.66)).std()
+
+
+@indicator(family="market")
 def breadth(p, window=50):
     """Share of universe stocks above their moving average."""
     above = (p.close > _sma(p.close, window)).where(p.universe)
