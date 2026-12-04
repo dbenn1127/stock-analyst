@@ -210,6 +210,11 @@ def _cmd_costcheck(s, a):
     diagnostics.run_costcheck(s, a.file, a.top, a.window)
 
 
+def _cmd_listing_check(s, a):
+    from analyst.data import listingcheck
+    listingcheck.run(s)
+
+
 def _cmd_wide(s, a):
     from analyst import wide
     wide.run(s, se_only=a.se_only, log=a.log, note=a.note)
@@ -402,6 +407,9 @@ def main(argv=None) -> None:
     p.add_argument("--se-only", action="store_true", help="print only the noise level (periods, SD, SE); hide the result")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_neutral)
+
+    p = sub.add_parser("listing-check", help="universe members that don't look like US listings (free diagnostic)")
+    p.set_defaults(fn=_cmd_listing_check)
 
     p = sub.add_parser("wide", help="R9-1: one tree model on insider, filing, financial and price information")
     p.add_argument("--se-only", action="store_true", help="print only the noise level (periods, SD, SE); hide the result")

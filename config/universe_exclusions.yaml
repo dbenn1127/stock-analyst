@@ -1,0 +1,4 @@
+# Tickers kept out of the universe: series that aren't what their label says.
+# Format: TICKER: reason. Found with `python -m analyst listing-check` (or the morning run).
+# Changing this file gives the panel a new data version, so cached features recompute once.
+HSBA: HSBC's London ticker filed under NYSE and USD by the data vendor; prices are London pence (listing check 2026-12-04)

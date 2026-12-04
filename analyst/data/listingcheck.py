@@ -6,6 +6,11 @@ filter and returns wrong. This lists every stock or fund that was ever in the un
 EODHD exchange isn't a US exchange, or whose currency isn't USD, with its peak dollar volume
 and years in the universe. Not a test; nothing is logged. Costs 4 EODHD calls (the symbol lists,
 for currency, country and ISIN); without an API key it uses the stored exchange only.
+
+The vendor's labels can be wrong too (HSBA, HSBC's London ticker, sits in the US list as NYSE and
+USD), so the check also looks at the numbers: a stock whose median daily dollar volume is beyond
+any real US stock, or one with no ISIN and no SEC company id that still trades like a blue chip,
+is listed as a suggested exclusion. Confirmed names go in config/universe_exclusions.yaml.
 """
 from __future__ import annotations
 
@@ -17,7 +22,10 @@ import requests
 
 from analyst import store
 
-US_EXCHANGES = {"NYSE", "NASDAQ", "NYSE ARCA", "NYSE MKT", "AMEX", "BATS", "NYSE AMERICAN", "CBOE BZX", "US"}
+US_EXCHANGES = {"NYSE", "NASDAQ", "NYSE ARCA", "NYSE MKT", "AMEX", "BATS", "NYSE AMERICAN", "CBOE BZX", "US",
+                "TXSE"}  # TXSE: the Texas Stock Exchange
+IMPLAUSIBLE_MEDIAN = 15e9   # no US stock has a median daily dollar volume this high over its life
+FOREIGN_LOOKING_MEDIAN = 1e9  # no ISIN, no SEC company id, yet trades like a blue chip
 
 
 def _symbol_meta(settings: dict) -> pd.DataFrame | None:
@@ -50,6 +58,19 @@ def flag(members: pd.DataFrame) -> pd.Series:
     return (~ex.isin(US_EXCHANGES) & (ex != "")) | ((cur != "") & (cur != "USD"))
 
 
+def suspects(members: pd.DataFrame) -> pd.Series:
+    """The reason a stock's numbers don't fit its US label ("" when they do). Needs the columns
+    `median $ volume (M)` and, when known, `isin` and `sec id`."""
+    med = members["median $ volume (M)"].astype(float) * 1e6
+    stock = members["type"].astype(str).eq("stock") if "type" in members else pd.Series(True, index=members.index)
+    out = pd.Series("", index=members.index)
+    if "isin" in members and "sec id" in members:
+        nameless = members["isin"].fillna("").astype(str).eq("") & ~members["sec id"].fillna(False).astype(bool)
+        out[stock & nameless & (med > FOREIGN_LOOKING_MEDIAN)] = "no ISIN, no SEC company id, median volume over $1B a day"
+    out[stock & (med > IMPLAUSIBLE_MEDIAN)] = "median volume over $15B a day: beyond any US stock"
+    return out
+
+
 def run(settings: dict, panel=None) -> pd.DataFrame:
     from analyst.data.panel import load_panel
     from analyst.diagnostics import md_table, save_report
@@ -80,6 +101,18 @@ def run(settings: dict, panel=None) -> pd.DataFrame:
     members["last in universe"] = uni[tickers][::-1].idxmax().dt.date
     members["peak $ volume (M)"] = (dv.max() / 1e6).round(1)
     members["median $ volume (M)"] = (dv.median() / 1e6).round(1)
+    from analyst.data import insiders
+    from analyst.data.panel import universe_exclusions
+
+    ids = insiders.company_columns(panel) if settings.get("source") != "synthetic" else {}
+    if ids:
+        has_id = np.zeros(len(panel.tickers), dtype=bool)
+        for cols in ids.values():
+            has_id[cols] = True
+        members["sec id"] = pd.Series(has_id, index=panel.tickers).reindex(members.index)
+    members["suspect"] = suspects(members)
+    odd = members[members["suspect"] != ""].sort_values("median $ volume (M)", ascending=False)
+    excluded = universe_exclusions(settings)
     bad = members[flag(members)].sort_values("peak $ volume (M)", ascending=False)
     by_ex = members.groupby(members["exchange"].fillna("").replace("", "(blank)")).agg(
         names=("years in universe", "size"), years=("years in universe", "sum")).sort_values("names", ascending=False)
@@ -95,6 +128,25 @@ def run(settings: dict, panel=None) -> pd.DataFrame:
                             "first in universe", "last in universe", "peak $ volume (M)", "median $ volume (M)")
                 if c in bad]
         lines += ["## Flagged tickers (largest dollar volume first, up to 100)", "", md_table(bad[cols].head(100)), ""]
+    lines += ["## Numbers that don't fit a US label (suggested exclusions)", "",
+              f"**{len(odd):,} stocks.** A median daily dollar volume beyond any real US stock, or no ISIN and no "
+              "SEC company id while trading over $1B a day, usually means a foreign listing priced in another "
+              "currency. Confirm, then add to config/universe_exclusions.yaml."
+              + ("" if "isin" in members and "sec id" in members else
+                 " Only the volume rule was checked (no ISIN or no SEC company ids available)."), ""]
+    if len(odd):
+        cols = [c for c in ("name", "exchange", "isin", "sec id", "active", "years in universe", "first in universe",
+                            "last in universe", "median $ volume (M)", "peak $ volume (M)", "suspect") if c in odd]
+        lines += [md_table(odd[cols].head(100)), ""]
+    lines += ["Already excluded (config/universe_exclusions.yaml): "
+              + (", ".join(f"{t} ({why})" for t, why in excluded.items()) or "none"), ""]
+    if "isin" in members and "sec id" in members:
+        blank = members[members["isin"].fillna("").astype(str).eq("") & ~members["sec id"].fillna(False).astype(bool)
+                        & (members["suspect"] == "")]
+        lines += [f"Other members with no ISIN and no SEC company id: {len(blank):,}. The 40 most traded, for a look:", "",
+                  md_table(blank.sort_values("median $ volume (M)", ascending=False).head(40)[
+                      [c for c in ("name", "type", "exchange", "active", "years in universe", "last in universe",
+                                   "median $ volume (M)", "peak $ volume (M)") if c in blank]]), ""]
     named = members.reindex([t for t in ("HSBA", "SBER") if t in members.index])
     if len(named):
         lines += ["## Tickers named in the news probe", "",
@@ -109,5 +161,6 @@ def run(settings: dict, panel=None) -> pd.DataFrame:
             lines += [md_table(non_us_isin[["name", "exchange", "currency", "isin", "peak $ volume (M)"]]
                                .sort_values("peak $ volume (M)", ascending=False).head(30)), ""]
     save_report(settings, "diagnostic", "listing_check", "\n".join(lines),
-                {"universe_members.csv": members.reset_index(), "flagged.csv": bad.reset_index()})
+                {"universe_members.csv": members.reset_index(), "flagged.csv": bad.reset_index(),
+                 "suggested_exclusions.csv": odd.reset_index()})
     return bad

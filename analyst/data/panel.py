@@ -237,7 +237,27 @@ def _load_assets(settings: dict) -> pd.DataFrame | None:
                                                            "inverse": False}])], ignore_index=True)
             for k, v in (fields or {}).items():
                 assets.loc[assets["ticker"] == ticker, k] = v
+    gone = universe_exclusions(settings)
+    if gone and assets is not None:
+        assets = assets.copy()
+        assets.loc[assets["ticker"].astype(str).isin(gone), "type"] = "excluded"  # never in the universe
     return assets
+
+
+def _exclusions_path(settings: dict) -> Path:
+    return Path(settings["root"]) / "config" / "universe_exclusions.yaml"
+
+
+def universe_exclusions(settings: dict) -> dict[str, str]:
+    """Tickers kept out of the universe, with the reason (config/universe_exclusions.yaml): series
+    that aren't what their label says, such as a foreign listing priced in another currency that
+    the data vendor files under a US exchange. Found by `python -m analyst listing-check`."""
+    path = _exclusions_path(settings)
+    if not path.exists():
+        return {}
+    import yaml
+
+    return {str(k): str(v or "") for k, v in (yaml.safe_load(path.read_text()) or {}).items()}
 
 
 # --- building -------------------------------------------------------------------------
@@ -327,7 +347,9 @@ def load_panel(settings: dict, rebuild: bool = False, verbose: bool = True) -> P
     price_version = store.stable_hash(store.fingerprint(price_files + store.data_files(macro_dir) + asset_files),
                                       settings.get("source"), settings["universe"],
                                       settings.get("panel", {}).get("start_date"), "clean-v1")[:12]
-    version = store.stable_hash(price_version, store.fingerprint(label_files + ([overrides] if overrides.exists() else [])),
+    exclusions = _exclusions_path(settings)
+    version = store.stable_hash(price_version, store.fingerprint(label_files + ([overrides] if overrides.exists() else [])
+                                                                 + ([exclusions] if exclusions.exists() else [])),
                                 settings["delisting"])[:12]
     assets = _load_assets(settings)
 

@@ -246,7 +246,7 @@ Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan
 
 `./morning.sh` pulls the latest code and runs the free diagnostics the testing lead has cleared, stopping at the first error, then prints the path of one combined report to paste back. Nothing in it spends a test. To keep a laptop awake while it runs: `systemd-inhibit --what=sleep:idle --why="morning run" ./morning.sh`. Today it runs:
 
-1. the listing check (`listingcheck`: universe members on non-US exchanges or in another currency, 4 API calls)
+1. the listing check (`listing-check`: universe members on non-US exchanges or in another currency, plus stocks whose numbers don't fit a US label, such as a foreign listing the vendor files under NYSE; 4 API calls). Confirmed names go in `config/universe_exclusions.yaml` and never enter the universe
 2. the insider files re-read once to store officer/director roles (no new download), and the count of purchases dropped for impossible dates
 3. the 8-Ks fetched once more so delisted and renamed companies are covered too (15-30 min), then the acceptance hours in New York time
 4. the XBRL file re-read once for the R9-1 fields (no new download), then a coverage table by year
