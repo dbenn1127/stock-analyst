@@ -5,6 +5,8 @@
     fetch-reference       label tickers as stock / ETF / leveraged / inverse
     fetch-sectors         sector labels for stocks (free, from SEC EDGAR)
     fetch-filings         8-K filing dates and items for stocks (free, from SEC EDGAR)
+    fetch-insiders        officer and director open-market purchases (free, SEC insider data sets, 2006+)
+    morning               the cleared free diagnostics in one go, one report to paste (see morning.sh)
     news-probe            how far back EODHD news goes, for current and delisted stocks (diagnostic)
     build                 rebuild the panel from raw files
     indicators            list every indicator and its parameters
@@ -86,6 +88,17 @@ def _cmd_fetch_sectors(s, a):
     _rebuild_if_prices(s)
 
 
+def _cmd_fetch_insiders(s, a):
+    from analyst.data import insiders
+    insiders.fetch(s)
+    _rebuild_if_prices(s)
+
+
+def _cmd_morning(s, a):
+    from analyst import morning
+    morning.run(s)
+
+
 def _cmd_news_probe(s, a):
     from analyst.data import newsprobe
     newsprobe.run(s, a.tickers, a.max_pages)
@@ -163,7 +176,7 @@ def _cmd_costcheck(s, a):
 
 def _cmd_neutral(s, a):
     from analyst import neutral
-    neutral.run(s, a.spec, a.sign, a.horizon, a.start, a.select, a.log, a.note, a.se_only)
+    neutral.run(s, a.spec, a.sign, a.horizon, a.start, a.select, a.log, a.note, a.se_only, a.matched)
 
 
 def _cmd_brief(s, a):
@@ -217,6 +230,10 @@ def main(argv=None) -> None:
                    ).set_defaults(fn=_cmd_fetch_sectors)
     sub.add_parser("fetch-filings", help="8-K filing dates and items, free from SEC EDGAR"
                    ).set_defaults(fn=_cmd_fetch_filings)
+    sub.add_parser("fetch-insiders", help="insider purchases from the SEC's quarterly Form 4 data sets (about 1-2 GB)"
+                   ).set_defaults(fn=_cmd_fetch_insiders)
+    sub.add_parser("morning", help="cleared free diagnostics in one go (news probe, SEC data, R8-1 SE only)"
+                   ).set_defaults(fn=_cmd_morning)
     p = sub.add_parser("news-probe", help="how far back EODHD news goes (R7-1 diagnostic, about 1,800 API calls)")
     p.add_argument("--tickers", nargs="*", help="tickers to probe (default: 10 current and 10 delisted, most traded)")
     p.add_argument("--max-pages", type=int, default=3, help="pages of 1,000 articles per ticker-year")
@@ -285,6 +302,8 @@ def main(argv=None) -> None:
     p.add_argument("--start", default="2008-01-01")
     p.add_argument("--select", action="store_true", help="measure names with signal > 0.5 vs the liquid half, raw")
     p.add_argument("--log", action="store_true", help="count it as a test in the run log")
+    p.add_argument("--matched", action="store_true",
+                   help="flagged names (signal > 0.5) vs their volatility x sector look-alikes (R8-1)")
     p.add_argument("--se-only", action="store_true", help="print only the noise level (periods, SD, SE); hide the result")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_neutral)

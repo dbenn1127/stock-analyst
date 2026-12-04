@@ -133,6 +133,24 @@ def filing_8k(p, window=5, before=1, earnings=0):
 
 
 @indicator(family="event")
+def insider_cluster(p, window=21, min_insiders=2):
+    """1 if at least `min_insiders` distinct officers or directors made non-routine open-market
+    purchases ($10k+) that became knowable in the last `window` trading days (research R8-1).
+    Blank before 2009: the routine test needs 3 years of history and the SEC data starts in 2006.
+    Needs `python -m analyst fetch-insiders` (synthetic data: all 0)."""
+    from analyst.data import insiders
+
+    buys = insiders.load(p.settings)
+    if buys is None and p.settings.get("source") != "synthetic":
+        raise SystemExit("insider_cluster needs the SEC insider data: run `python -m analyst fetch-insiders` first.")
+    count = insiders.knowable_buyers(p.dates, p.tickers, p.close.to_numpy(), buys, window)
+    out = pd.DataFrame((count >= min_insiders).astype("float32"), index=p.dates, columns=p.tickers)
+    out = out.where(p.close.notna())
+    out.loc[out.index < pd.Timestamp("2009-01-01")] = np.nan
+    return out
+
+
+@indicator(family="event")
 def filing_coverage(p):
     """1 for stocks whose 8-K filings were looked up on EDGAR (listed today), 0 for the rest."""
     from analyst.data.filings import knowable_table, load_8k

@@ -235,6 +235,16 @@ Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan
 
 - The Massive downloader is still available (`source: massive`). It's free, but only goes back 2 years.
 
+## Morning run
+
+`./morning.sh` pulls the latest code and runs the free diagnostics the testing lead has cleared, stopping at the first error, then prints the path of one combined report to paste back. Nothing in it spends a test. Today it runs: the EODHD news-depth probe (`news-probe`, about 1,800 API calls, 5-10 min), 8-K filings if missing (`fetch-filings`, 10-20 min), the SEC insider purchases (`fetch-insiders`, about 80 quarterly zips, 1-2 GB, 20-40 min the first time), and the R8-1 noise level (`neutral insider_cluster --matched --se-only`).
+
+Related pieces:
+- `type: score` experiments trade one feature as it is (conviction = the day's percentile), with no fitted model. Example: `config/experiments/r6_2_composite.yaml`.
+- `plan: rebalance_days: 21` trades only every 21 days; stops still act daily.
+- `portfolio FILE --book-for N` logs a test's economics (kind "book") under test N without counting a new test.
+- `neutral SPEC --matched` measures a 0/1 flag against look-alikes in the same volatility x sector bucket; periods with fewer than 15 flagged names count as zero.
+
 ## Research group
 
 `research/` is where trading papers get turned into ideas worth testing, one "round" at a time. `research/README.md` explains the method and the scoring sheet, `papers.csv` and `ideas.csv` record every paper and idea reviewed, and `rounds/` holds each round's write-up.
