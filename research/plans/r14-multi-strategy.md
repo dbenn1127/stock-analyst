@@ -65,3 +65,19 @@ The near-term useful step isn't another signal. It's sleeve A: a vol-managed ind
 - **The combination rule is not a trial.** Changing it after seeing any sleeve result counts as a new trial.
 - **Holdout:** one look at the whole portfolio vs SPY once all sleeves are final. Over 24 months the SE of a Sharpe difference is about 0.7, so this look is a safety check, not proof. It fails if the portfolio's Sharpe is more than 0.5 below SPY's, or its drawdown is more than 1.5× SPY's.
 - The diversification tables (active-return correlations, all months and SPY-down months) are descriptive only.
+
+## Rules adopted from Carver (Systematic Trading) and Isichenko (Quantitative Portfolio Management), 2026-12-04, before any sleeve runs
+
+1. **Hand-set weights, not optimised ones (Carver's "handcrafting").** Group similar sleeves first (core group: A and A2; diversifier: B; active stock group: C, D and E), weight equally within each group, then across groups by the equal-active-risk rule above. Optimised weights on short histories mostly fit noise.
+2. **Cost speed limit:** a sleeve is not run if its expected yearly trading cost is more than a third of its expected yearly gain over SPY. The check uses R5-0 measured costs and the sleeve's turnover.
+3. **No-trade buffer:** inside each sleeve, a position is only resized if it's more than 10% away from its target size (on top of the 5-point band between sleeves). That cuts small, pointless trades.
+4. **Forecast scaling for the stock sleeves:** model scores are converted to a common scale and capped, so one extreme forecast can't take over a sleeve (applies to R9-1's output before sizing).
+5. **Partial trading (Isichenko), noted for R9-1 v2 only:** move toward the target in steps paced by forecast horizon vs cost. R9-1 v1 keeps its frozen swap rule.
+
+Long-only and unlevered, we can't use Carver's "diversification multiplier" (scaling up when sleeves diversify), so diversification here shows up as smaller drawdowns, not higher return.
+
+## Rest of Derek's quant book list (one line each)
+
+- Velu, Hardy & Nehren, *Algorithmic Trading and Quantitative Strategies*: broad survey, optional reference.
+- Lai & Xing, *Statistical Models and Methods for Financial Markets*: stats textbook, optional.
+- Skip for a daily long-only book: Bouchaud et al. *Trades, Quotes and Prices*; Guo et al. *Quantitative Trading*; Cartea et al. *Algorithmic and High-Frequency Trading*; Webster *Handbook of Price Impact Modeling* (our orders are small); Liu et al. *Kernel Adaptive Filtering*; Durbin & Koopman *Time Series Analysis by State Space Methods*; Björck *Numerical Methods for Least Squares Problems*.
