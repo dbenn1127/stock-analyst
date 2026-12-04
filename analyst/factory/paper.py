@@ -2,7 +2,9 @@
 
 The promotion path (nothing moves to real money without Derek's decision):
 
-    PAPER       the strategy's nightly target is logged for `paper_days` trading days (~2 weeks)
+    PAPER       the strategy's nightly target is logged for `paper_days` trading days (~2 weeks).
+                This is an implementation check (do live signals and fills match what the
+                backtest assumed?). Ten days say nothing about whether the edge is real.
     MATCH       its paper result sits inside the range the walk-forward test saw for stretches
                 of the same length (5th to 95th percentile)
     LIVE SMALL  Derek places the orders himself at a fraction of the planned size

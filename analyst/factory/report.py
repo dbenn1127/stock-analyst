@@ -102,6 +102,34 @@ def equity_chart(r: dict) -> str:
     return _png(fig)
 
 
+def bench_rows(r: dict) -> list[tuple[str, dict]]:
+    wf = r["walk_forward"]
+    same = "Buy and hold " + ", ".join(r["spec"]["tickers"])
+    rows = [("Strategy (walk-forward)", wf["summary"]), (same, wf["buy_hold"])]
+    if wf.get("spy") and r["spec"]["tickers"] != ["SPY"]:
+        rows.append(("Buy and hold SPY", wf["spy"]))
+    return rows
+
+
+def bench_html(r: dict) -> str:
+    out = ["<p><b>Against simply holding</b> (same walk-forward years, after costs)"]
+    if r.get("vs_holding", "").startswith("beat luck"):
+        out.append(" <span class='pill bad'>beat luck, did not beat holding</span>")
+    out.append("</p><div class='tablewrap'><table><tr><th></th><th>Gain per year</th><th>Sharpe</th><th>Worst drop</th>"
+               "<th>Profit factor</th><th>Years</th></tr>")
+    for name, x in bench_rows(r):
+        out.append(f"<tr><td>{_e(name)}</td><td>{x['cagr']:+.1%}</td><td>{x['sharpe']:.2f}</td><td>{x['max_drawdown']:.0%}</td>"
+                   f"<td>{x['profit_factor']:.2f}</td><td>{x['years']}</td></tr>")
+    out.append("</table></div>")
+    return "".join(out)
+
+
+def bench_words(r: dict) -> str:
+    parts = [f"{name}: {x['cagr']:+.1%}/yr, Sharpe {x['sharpe']:.2f}, worst drop {x['max_drawdown']:.0%}" for name, x in bench_rows(r)]
+    label = " **Beat luck, did not beat holding.**" if r.get("vs_holding", "").startswith("beat luck") else ""
+    return "; ".join(parts) + "." + label
+
+
 # --- words --------------------------------------------------------------------------------------------
 def _e(x) -> str:
     return html.escape(str(x))
@@ -129,7 +157,7 @@ def gate_rows(r: dict) -> list[tuple[str, str, str]]:
 
 
 def verdict_class(r: dict) -> str:
-    return "good" if r["verdict"].startswith("passed") else ("muted" if r["verdict"] == "not run" else "bad")
+    return "muted" if r.get("held") else "good" if r["verdict"].startswith("passed") else ("muted" if r["verdict"] == "not run" else "bad")
 
 
 CSS = """
@@ -170,7 +198,8 @@ def dashboard(settings: dict, night: dict) -> Path:
     results = sorted(gates.all_results(settings), key=lambda r: r["time"], reverse=True)
     fam = gates.family_count(settings)
     tested = [r for r in results if r["verdict"] != "not run"]
-    passed = [r for r in tested if r["verdict"].startswith("passed")]
+    passed = [r for r in tested if r["verdict"] == "passed all 4 gates"]
+    held = [r for r in tested if r.get("held")]
     p = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
          f"<title>Strategy factory</title><style>{CSS}</style></head><body><main>",
          "<h1>Strategy factory</h1>",
@@ -180,6 +209,11 @@ def dashboard(settings: dict, night: dict) -> Path:
                  "page works. They say nothing about real strategies.</div>")
     for a in night["paper"]["alerts"]:
         p.append(f"<div class='alert'><b>Alert:</b> {_e(a)}</div>")
+    for r in held:
+        p.append(f"<div class='banner'><b>Held for the testing lead:</b> {_e(r['spec']['title'])}. {_e(r['reason'])}</div>")
+    for r in results:
+        if r.get("gate_config_changed"):
+            p.append(f"<div class='banner'><b>{_e(r['id'])}:</b> {_e(r['gate_config_changed'])}</div>")
     p.append("<div class='tiles'>"
              f"<div class='tile'><b>{len(night['ran'])}</b><span>tested in the last run</span></div>"
              f"<div class='tile'><b>{len(tested)}</b><span>strategies tested so far</span></div>"
@@ -200,7 +234,9 @@ def dashboard(settings: dict, night: dict) -> Path:
     p.append("</table></div>")
 
     ps = night["paper"]["strategies"]
-    p.append("<h2>Paper trading and risk limits</h2><div class='card'>")
+    p.append("<h2>Paper stage and risk limits</h2><div class='card'>"
+             "<p class='sub'>The paper stage is an implementation check: do the nightly signals and fills behave the way the "
+             "backtest assumed? Two weeks is far too short to say anything about whether the edge is real; the four gates did that.</p>")
     if night["paper"]["killed"]:
         p.append("<p class='bad'>Kill switch is ON (runs/factory/KILL exists): every target is cash.</p>")
     if ps:
@@ -217,7 +253,7 @@ def dashboard(settings: dict, night: dict) -> Path:
     p.append(f"<p class='sub'>Limits: each strategy gets {rk['sleeve_pct']:.0%} of ${rk['account']:,.0f}; a bad day may cost at most "
              f"{rk['max_risk_per_trade']:.1%} of the account per position; at most {rk['max_open_positions']} positions; "
              f"a {rk['max_daily_loss']:.0%} daily loss trips the kill switch; a strategy that falls below the walk-forward's "
-             f"{rk['drift_percentile']}th percentile is stopped. Path: paper ({rk['paper_days']} days) → match → live small → full size, "
+             f"{rk['drift_percentile']}th percentile is stopped. Path: paper ({rk['paper_days']} days, implementation check) → match → live small → full size, "
              "each step your decision.</p></div>")
 
     p.append("<h2>Details</h2>")
@@ -256,12 +292,7 @@ def dashboard(settings: dict, night: dict) -> Path:
                 charts.append(hist_chart(r["gates"]["g4"], "Gate 4: real walk-forward vs luck"))
             p.append("<div class='charts'>" + "".join(f"<img src='{c}' alt='chart'>" for c in charts) + "</div>")
             if "walk_forward" in r:
-                s, b = r["walk_forward"]["summary"], r["walk_forward"]["buy_hold"]
-                p.append("<details><summary>Walk-forward numbers</summary><div class='tablewrap'><table><tr><th></th><th>Sharpe</th><th>Gain per year</th>"
-                         "<th>Worst drop</th><th>Profit factor</th><th>Years</th></tr>"
-                         f"<tr><td>Strategy</td><td>{s['sharpe']:.2f}</td><td>{s['cagr']:+.1%}</td><td>{s['max_drawdown']:.0%}</td><td>{s['profit_factor']:.2f}</td><td>{s['years']}</td></tr>"
-                         f"<tr><td>Buy and hold</td><td>{b['sharpe']:.2f}</td><td>{b['cagr']:+.1%}</td><td>{b['max_drawdown']:.0%}</td><td>{b['profit_factor']:.2f}</td><td>{b['years']}</td></tr>"
-                         "</table></div></details>")
+                p.append(bench_html(r))
         p.append("</div>")
     p.append(GLOSSARY + "</main></body></html>")
     path = registry.folder(settings) / "dashboard.html"
@@ -284,10 +315,12 @@ def decision(settings: dict, night: dict, results: list[dict]) -> str:
     if match:
         return (f"**{match[0]['title']}** finished paper trading and matches its walk-forward test ({match[0]['note']}). "
                 f"Decide whether to trade it live at small size. If yes: `python -m analyst factory stage {match[0]['id']} live_small`.")
-    new = [r for r in results if r["id"] in night["ran"] and r["verdict"].startswith("passed")]
+    new = [r for r in results if r["id"] in night["ran"] and r["verdict"] == "passed all 4 gates"]
     if new:
-        return (f"**{new[0]['spec']['title']}** passed all four gates and starts paper trading tonight. Decide whether you "
+        return (f"**{new[0]['spec']['title']}** passed all four gates and starts the paper stage tonight. Decide whether you "
                 "agree with its idea before it gets further; nothing is traded for real yet.")
+    if any(r.get("held") and r["id"] in night["ran"] for r in results):
+        return "Nothing needs a decision today: a pass is waiting for the testing lead's review before it counts."
     if night["notes"]:
         return "A spec file changed after it was tested (see notes). Decide: put the old version back, or give the new one a new id."
     if not night["waiting"] and not night["ran"]:
@@ -304,19 +337,23 @@ def brief(settings: dict, night: dict) -> Path:
              f"Prices to {night['data_date']}." + (" **Synthetic data: a dry run, not real results.**" if night.get("synthetic") else ""), ""]
     for a in night["paper"]["alerts"]:
         lines += [f"**ALERT:** {a}", ""]
-    surv = [r for r in ran if r["verdict"].startswith("passed")]
+    surv = [r for r in ran if r["verdict"] == "passed all 4 gates"]
+    held = [r for r in ran if r.get("held")]
     rej = [r for r in ran if r["verdict"].startswith("rejected")]
     skipped = [r for r in ran if r["verdict"] == "not run"]
     lines += ["## Survivors", ""]
-    lines += [f"- **{r['spec']['title']}** (`{r['id']}`): passed all 4 gates. Walk-forward Sharpe "
-              f"{r['walk_forward']['summary']['sharpe']:.2f} vs buy and hold {r['walk_forward']['buy_hold']['sharpe']:.2f}; "
-              f"luck test p = {r['gates']['g4']['p']:.4f} from {r['gates']['g4']['perms']} shuffles." for r in surv] or ["None."]
+    lines += [f"- **{r['spec']['title']}** (`{r['id']}`): passed all 4 gates; luck test p = {r['gates']['g4']['p']:.4f} "
+              f"from {r['gates']['g4']['perms']} shuffles. {bench_words(r)}" for r in surv] or ["None."]
+    if held:
+        lines += ["", "## Passed, but held for the testing lead (not counted yet)", ""]
+        lines += [f"- **{r['spec']['title']}** (`{r['id']}`): {r['reason']} {bench_words(r)}" for r in held]
     lines += ["", "## Rejections", ""]
-    lines += [f"- **{r['spec']['title']}** (`{r['id']}`): {r['verdict']}. {r['reason']}" for r in rej] or ["None."]
+    lines += [f"- **{r['spec']['title']}** (`{r['id']}`): {r['verdict']}. {r['reason']}"
+              + (f" Against holding: {bench_words(r)}" if "walk_forward" in r else "") for r in rej] or ["None."]
     if skipped:
         lines += ["", "## Could not run (no trial spent)", ""] + [f"- `{r['id']}`: {r['reason']}" for r in skipped]
     ps = night["paper"]["strategies"]
-    lines += ["", "## Paper trading", ""]
+    lines += ["", "## Paper stage (an implementation check, not proof of an edge)", ""]
     for s in ps:
         tg = ", ".join(f"{t} ${d:,.0f}" for t, d in s["targets"].items()) or "cash"
         lines.append(f"- **{s['title']}**: stage {s['stage']}, {s['days']} days, paper {s['paper_return']:+.2%}. "
@@ -328,11 +365,11 @@ def brief(settings: dict, night: dict) -> Path:
               f"- {len(night['waiting'])} spec(s) waiting: {', '.join(night['waiting']) or 'none'}.",
               f"- {fam} factory trial(s) so far; the next one needs p < {gates.sidak(fam + 1):.4f}."]
     lines += [f"- Note: {n}" for n in night["notes"]]
-    sc = night.get("size_check")
-    if sc:
-        lines.append(f"- Honesty check of the shuffle test ({sc['runs']} no-edge strategies on {sc['ticker']}): "
+    for t, sc in (night.get("size_check") or {}).items():
+        lines.append(f"- Honesty check of the shuffle test on {t} ({sc['runs']} no-edge strategies): "
                      f"{sc['below_0.05']:.0%} got p at or below 0.05 (about 5% expected), {sc['below_0.50']:.0%} at or "
-                     f"below 0.50 (about 50%)." + (" **Higher than expected; the testing lead should look.**" if sc.get("watch") else ""))
+                     f"below 0.50 (about 50%)." + (f" **Flagged: a pass on {t} is held for the testing lead.**" if sc.get("watch") else ""))
+    lines += [f"- **{r['id']}:** {r['gate_config_changed']}" for r in results if r.get("gate_config_changed") and r["id"] in night["ran"]]
     lines += ["", "## One decision for you", "", decision(settings, night, results), "",
               "Dashboard: `runs/factory/dashboard.html`", ""]
     folder = registry.folder(settings)

@@ -21,8 +21,6 @@ mkdir -p runs/factory
   git pull --ff-only || echo "git pull failed; running with the code already here"
   python -m analyst fetch
   python -m analyst fetch-macro || echo "macro fetch failed; VIX-based ideas will use what is on disk"
-  # once: honesty check of the shuffle test on this machine's real data (costs no trial, reported in the brief)
-  [[ -f runs/factory/size_check.json ]] || python -m analyst factory sizecheck
   python -m analyst factory nightly
 } 2>&1 | tee -a runs/factory/nightly.log
 if [[ $PUSH == 1 ]]; then

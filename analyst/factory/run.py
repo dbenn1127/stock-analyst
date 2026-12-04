@@ -3,7 +3,6 @@ dashboard and write the morning brief. Unattended-safe: it only runs specs that 
 written down in config/factory/, at most `max_new_per_night`, and never touches the holdout."""
 from __future__ import annotations
 
-import json
 from datetime import datetime
 
 from analyst.data.panel import load_panel
@@ -23,7 +22,8 @@ def queue(settings: dict) -> tuple[list[dict], list[str]]:
     return todo, notes
 
 
-def nightly(settings: dict, max_new: int | None = None, only: list[str] | None = None, seed: int | None = None) -> dict:
+def nightly(settings: dict, max_new: int | None = None, only: list[str] | None = None, seed: int | None = None,
+            size_checks: bool = True) -> dict:
     from analyst.factory import paper, report
 
     cfg = settings["factory"]
@@ -35,6 +35,13 @@ def nightly(settings: dict, max_new: int | None = None, only: list[str] | None =
     if only:
         todo = [s for s in todo if s["id"] in only]
     cap = cfg["max_new_per_night"] if max_new is None else max_new
+    # honesty check of the shuffle test, once per instrument the queued specs trade (no trial)
+    checks = gates.load_size_checks(settings)
+    ok = set(reg.loc[reg["ok"], "ticker"])
+    for t in dict.fromkeys(t for s in todo for t in (s.get("tickers") or [])):
+        if t in ok and (t not in checks or checks[t].get("gate_config") != gates.gate_config_hash(settings)):
+            if size_checks:
+                gates.size_check(settings, panel, ticker=t)
     tonight, waiting = todo[:cap], todo[cap:]
     ran = []
     for spec in tonight:
@@ -44,8 +51,7 @@ def nightly(settings: dict, max_new: int | None = None, only: list[str] | None =
     out = {"date": f"{datetime.now():%Y-%m-%d %H:%M}", "ran": [r["id"] for r in ran],
            "waiting": [s["id"] for s in waiting], "notes": notes, "paper": paper_state,
            "data_date": str(panel.dates[-1].date()), "synthetic": registry.is_synthetic(panel)}
-    check = registry.folder(settings) / "size_check.json"
-    out["size_check"] = json.loads(check.read_text()) if check.exists() else None
+    out["size_check"] = gates.load_size_checks(settings)
     report.dashboard(settings, out)
     report.brief(settings, out)
     return out

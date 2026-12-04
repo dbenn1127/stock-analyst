@@ -245,7 +245,9 @@ def _cmd_factory(s, a):
         reg = registry.refresh(s, panel, extra=[t for x in gates.load_specs(s) for t in (x.get("tickers") or [])])
         print(reg[["ticker", "ok", "first", "last", "problem"]].to_string(index=False))
     elif a.action == "sizecheck":
-        gates.size_check(s, load_panel(s, verbose=False), ticker=(a.ids or ["SPY"])[0], runs=a.runs, perms=a.perms)
+        panel = load_panel(s, verbose=False)
+        for t in a.ids or ["SPY"]:
+            gates.size_check(s, panel, ticker=t, runs=a.runs, perms=a.perms)
     elif a.action == "stage":
         if len(a.ids) != 2:
             raise SystemExit("usage: python -m analyst factory stage <id> <paper|match|live_small|full_size|stopped>")
@@ -407,7 +409,7 @@ def main(argv=None) -> None:
 
     p = sub.add_parser("factory", help="strategy factory: timing ideas through 4 gates (see analyst/factory)")
     p.add_argument("action", choices=["nightly", "status", "registry", "rules", "sizecheck", "stage"])
-    p.add_argument("ids", nargs="*", help="nightly: only these spec ids; sizecheck: ticker; stage: <id> <stage>")
+    p.add_argument("ids", nargs="*", help="nightly: only these spec ids; sizecheck: tickers; stage: <id> <stage>")
     p.add_argument("--max", type=int, help="nightly: most new specs to run (default factory.max_new_per_night)")
     p.add_argument("--runs", type=int, default=100, help="sizecheck: no-edge strategies to test")
     p.add_argument("--perms", type=int, default=99, help="sizecheck: shuffles per strategy")

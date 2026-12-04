@@ -42,10 +42,16 @@ code does every calculation.** No number on the dashboard or in the brief is typ
 - **A spec is frozen once tested.** To change it, copy it under a new id (a new trial).
 - **Results from the walk-forward never choose between strategies.** Each one passes or fails
   against thresholds fixed beforehand.
-- **Size check.** `python -m analyst factory sizecheck` runs gate 2 on random-entry strategies
-  that have no edge by construction. About 5% of them should get p below 0.05. `factory.sh`
-  runs it once on your real data before the first night and the brief reports it. The strict
-  version (many separate no-edge histories) is a unit test.
+- **Size check.** Gate 2 is run on random-entry strategies that have no edge by construction;
+  about 5% of them should get p below 0.05. The nightly run does this once for every
+  instrument the queued specs trade and the brief reports it. If it is flagged for an
+  instrument, a 4-gate pass there is **held for the testing lead** and does not start paper
+  trading. The strict version (many separate no-edge histories) is a unit test.
+- **Gate settings are frozen.** Thresholds, costs and windows are hashed into every trial row
+  (`gate_config`); a change between trials is flagged in the brief.
+- **Beating luck is not beating holding.** Every walk-forward result is shown next to buy and
+  hold of the same instrument and of SPY (gain per year, Sharpe, worst drop). A strategy that
+  trails both on return and Sharpe is labelled "beat luck, did not beat holding".
 
 How a history is shuffled: single days are re-ordered (overnight gaps and the day's shape
 separately), and each day is rescaled to the usual size of moves where it lands. So calm and
@@ -59,7 +65,7 @@ a factory pass is supporting evidence only; the testing ledger's risk-tool rules
 
 | Stage | What happens | Who moves it on |
 |---|---|---|
-| PAPER | Nightly target logged in `runs/factory/paper/` for 10 trading days | automatic |
+| PAPER | Nightly target logged in `runs/factory/paper/` for 10 trading days. An implementation check: do live signals and fills match what the backtest assumed? Ten days say nothing about whether the edge is real | automatic |
 | MATCH | Paper result is inside the range the walk-forward saw for 10-day stretches | automatic |
 | LIVE SMALL | You place the orders from the brief at a fraction of the planned size | you: `python -m analyst factory stage <id> live_small` |
 | FULL SIZE | Only after weeks of clean results that keep matching | you: `... stage <id> full_size` |

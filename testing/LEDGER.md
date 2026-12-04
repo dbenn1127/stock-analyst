@@ -52,8 +52,10 @@ test). Rules frozen before its first real-data run:
   in a spec. A 20-day block shuffle was tried first and rejected: a planted 1-day momentum
   pattern was invisible to it (`tests/test_factory.py`). The shuffle mode is part of the spec;
   block mode only if the spec names it before the run. Running both is two trials.
-- **Size check** (`python -m analyst factory sizecheck`, no trial): gate 2 on random-entry
-  rules on real SPY history. About 5% of p-values should be at or below 0.05. It is
+- **Size check** (`python -m analyst factory sizecheck TICKER...`, no trial; run automatically
+  once per instrument the queued specs trade): gate 2 on random-entry rules on that
+  instrument's real history. If it is flagged or missing for an instrument, a 4-gate pass there
+  is reported as "held for the testing lead" and starts no paper trading. About 5% of p-values should be at or below 0.05. It is
   reported in the brief and flagged when high, but does not block: the runs share one history,
   so a history with long trends gives random holds extra lucky and unlucky results. The strict
   check, on many independent no-edge (GARCH, fat-tailed) histories with a real price rule swept
@@ -67,6 +69,11 @@ test). Rules frozen before its first real-data run:
   average, can beat this null partly from that link. For sleeves A, A2 and B a factory pass is
   supporting evidence only; the risk-tool judgment (Sharpe gap vs SPY, drawdown, worst month)
   stays the verdict.
+- **Gate settings frozen:** thresholds, cost, windows and shuffle mode are hashed into each
+  trial row and results file (`gate_config`); a change from the previous trial is flagged.
+- **Benchmarks:** walk-forward results are shown next to buy and hold of the same instrument
+  and of SPY. Trailing both on return and Sharpe is labelled "beat luck, did not beat holding".
+- **Paper stage** (10 days) is an implementation check only; it says nothing about edge.
 - **Holdout:** never read by the factory. **At most 3 new specs a night,** each written down
   in `config/factory/` beforehand. A tested spec is frozen; a changed one needs a new id.
 - A factory pass leads to paper trading, not to money. See `config/factory/README.md`.

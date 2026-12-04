@@ -108,7 +108,7 @@ class FakePanel:
     version = "test"
 
 
-def _run(tmp_path, bars, spec, monkeypatch, **cfg):
+def _run(tmp_path, bars, spec, monkeypatch, size_ok=True, **cfg):
     from analyst.config import load_settings
     from analyst.factory import registry
 
@@ -119,6 +119,9 @@ def _run(tmp_path, bars, spec, monkeypatch, **cfg):
     reg = pd.DataFrame({"ticker": spec["tickers"], "ok": True, "problem": ""})
     panel = FakePanel()
     panel.dates = bars.dates
+    if size_ok is not None:   # the honesty check's result for this instrument
+        (registry.folder(settings) / "size_check.json").write_text(
+            __import__("json").dumps({t: {"watch": not size_ok} for t in spec["tickers"]}))
     return settings, gates.run_spec(settings, panel, spec, reg, seed=1)
 
 
@@ -137,6 +140,34 @@ def test_planted_momentum_passes_all_gates_and_is_logged(tmp_path, monkeypatch):
     # the next spec is trial 2 with a stricter bar
     _, res2 = _run(tmp_path, bars, dict(SPEC, id="t2"), monkeypatch, cost_bps=1)
     assert res2["family"]["trial"] == 2 and res2["family"]["sidak_bar"] < 0.0254
+    assert "gate_config_changed" not in res2 and res2["gate_config"] == res["gate_config"]
+    assert res["vs_holding"] == "ahead of holding on return or Sharpe"
+    # changing a gate setting between trials is flagged
+    _, res3 = _run(tmp_path, bars, dict(SPEC, id="t3"), monkeypatch, cost_bps=2)
+    assert "gate settings changed" in res3["gate_config_changed"]
+
+
+def test_a_pass_on_a_flagged_instrument_is_held(tmp_path, monkeypatch):
+    bars = make_bars(n=2600, ar=0.25, drift=0.0, seed=5)
+    for size_ok in (False, None):          # flagged, or never checked
+        settings, res = _run(tmp_path / str(size_ok), bars, SPEC, monkeypatch, size_ok=size_ok, cost_bps=1)
+        assert res["verdict"] == "passed all 4 gates (held for the testing lead)" and res["held"] == ["T0"]
+        from analyst.factory import paper
+
+        class P(FakePanel):
+            dates = bars.dates
+        assert paper.update(settings, P())["strategies"] == []     # no paper trading while held
+
+
+def test_beating_luck_is_not_beating_holding(tmp_path, monkeypatch):
+    # strong uptrend plus weak planted momentum: the timing rule may pass, but holding earns more
+    bars = make_bars(n=2600, ar=0.25, drift=0.004, seed=5)
+    _, res = _run(tmp_path, bars, SPEC, monkeypatch, cost_bps=1)
+    if "walk_forward" in res:
+        wf = res["walk_forward"]
+        trails = wf["summary"]["cagr"] < wf["buy_hold"]["cagr"] and wf["summary"]["sharpe"] < wf["buy_hold"]["sharpe"]
+        assert (res["vs_holding"] == "beat luck, did not beat holding") == trails
+    assert "walk_forward" in res
 
 
 def test_a_random_walk_is_rejected(tmp_path, monkeypatch):

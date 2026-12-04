@@ -37,6 +37,24 @@ def load_specs(settings: dict) -> list[dict]:
     return out
 
 
+# every setting that can change a verdict; frozen with each trial (testing lead, 2026-12-04)
+GATE_KEYS = ("warmup_days", "train_years", "step_days", "cost_bps", "min_sharpe", "min_positive_share",
+             "min_plateau_ratio", "is_perms", "is_alpha", "wf_perms", "wf_alpha_1y", "wf_alpha_2y", "perms_per_bar",
+             "max_perms", "shuffle", "block_days", "wf_min_sharpe", "wf_min_profit_factor")
+
+
+def gate_config_hash(settings: dict) -> str:
+    return store.stable_hash({k: settings["factory"][k] for k in GATE_KEYS})[:8]
+
+
+def previous_gate_config(settings: dict) -> str | None:
+    p = registry.folder(settings) / "trials.csv"
+    if not p.exists():
+        return None
+    t = pd.read_csv(p, dtype=str)
+    return t["gate_config"].iloc[-1] if len(t) and "gate_config" in t else None
+
+
 def spec_hash(spec: dict) -> str:
     return store.stable_hash({k: spec.get(k) for k in SPEC_FIELDS})[:10]
 
@@ -139,6 +157,12 @@ def run_spec(settings: dict, panel, spec: dict, reg: pd.DataFrame, seed: int = 0
         return res
     fam = family_count(settings) + 1
     bar = sidak(fam)
+    res["gate_config"] = gate_config_hash(settings)
+    prev = previous_gate_config(settings)
+    if prev and prev != res["gate_config"]:
+        res["gate_config_changed"] = (f"The gate settings changed since the previous trial ({prev} -> {res['gate_config']}). "
+                                      "Thresholds, costs and windows are meant to stay frozen; the testing lead should confirm.")
+        print("WARNING:", res["gate_config_changed"], flush=True)
     combos, shape, names = engine.expand_grid(spec["grid"], spec.get("fixed"))
     cost = float(cfg["cost_bps"])
     res["windows"] = {"data_start": str(bars.dates[0].date()), "dev": [str(bars.dates[warm].date()), str(bars.dates[dev_end - 1].date())],
@@ -195,9 +219,14 @@ def run_spec(settings: dict, panel, spec: dict, reg: pd.DataFrame, seed: int = 0
     bh_oos = engine.next_open_returns(bars)[dev_end:oos_end].mean(axis=1)
     sb = engine.summary(bh_oos)
     g3_pass = s["sharpe"] > cfg["wf_min_sharpe"] and s["profit_factor"] > cfg["wf_min_profit_factor"]
+    spy = _spy_summary(settings, panel, hstart, bars.dates[dev_end:oos_end])
+    trails = [b for b in (sb, spy) if b and s["cagr"] < b["cagr"] and s["sharpe"] < b["sharpe"]]
+    n_bench = 1 + (spy is not None)
+    res["vs_holding"] = ("beat luck, did not beat holding" if len(trails) == n_bench else
+                         "ahead of holding on return or Sharpe")
     eq_dates = bars.dates[dev_end:oos_end]
     weekly = slice(None, None, 5)
-    res["walk_forward"] = {"summary": s, "buy_hold": sb,
+    res["walk_forward"] = {"summary": s, "buy_hold": sb, "spy": spy,
                            "dates": [str(d.date()) for d in eq_dates[weekly]],
                            "equity": [round(float(x), 4) for x in np.cumsum(oos)[weekly]],
                            "buy_hold_equity": [round(float(x), 4) for x in np.cumsum(bh_oos)[weekly]],
@@ -221,8 +250,29 @@ def run_spec(settings: dict, panel, spec: dict, reg: pd.DataFrame, seed: int = 0
     if not g4["pass"]:
         return _finish(settings, res, "rejected at gate 4", _perm_words(g4, "walk-forward years"), log, t0)
     res["final_setting"] = {k: combos[picks[-1][1]][k] for k in names}
+    checks = load_size_checks(settings)
+    flagged = [t for t in spec["tickers"] if checks.get(t, {}).get("watch", True)]
+    if flagged:
+        res["held"] = flagged
+        return _finish(settings, res, "passed all 4 gates (held for the testing lead)",
+                       f"the honesty check of the shuffle test was flagged or missing for {', '.join(flagged)}, so this "
+                       f"pass is not counted until the testing lead has looked. No paper trading yet.", log, t0)
+    tail = " It beat luck but did not beat simply holding; see the benchmark table." if res["vs_holding"].startswith("beat luck") else ""
     return _finish(settings, res, "passed all 4 gates",
-                   "ready for 2 weeks of paper trading; nothing is traded for real without your decision", log, t0)
+                   "starts the 2-week paper stage (an implementation check); nothing is traded for real without your "
+                   "decision." + tail, log, t0)
+
+
+def _spy_summary(settings: dict, panel, hstart, dates) -> dict | None:
+    """Buy and hold SPY over the same walk-forward days (same next-open convention)."""
+    try:
+        b = registry.load_bars(settings, panel, ["SPY"], end=hstart)
+    except Exception:
+        return None
+    r = pd.Series(engine.next_open_returns(b)[:, 0], index=b.dates).reindex(dates)
+    if r.isna().mean() > 0.02:
+        return None
+    return engine.summary(r.fillna(0.0).to_numpy())
 
 
 def _g1_words(pc: dict, cfg: dict, ok: bool) -> str:
@@ -275,10 +325,11 @@ def _log(settings: dict, res: dict) -> None:
         "bar": round(res["family"]["sidak_bar"], 5), "gates_passed": passed, "gates_total": 4,
         "features": res["spec"]["rule"], "data_version": res["data_version"], "code_hash": res["code_hash"],
         "feature_code": res["spec_hash"], "note": res["reason"][:300],
-        "metrics": json.dumps({k: cells[k] for k in cells})})
+        "metrics": json.dumps({**cells, "gate_config": res["gate_config"], "vs_holding": res.get("vs_holding", "")})})
     trials = registry.folder(settings) / "trials.csv"
     row = pd.DataFrame([{"time": res["time"], "trial": res["family"]["trial"], "id": res["id"],
-                         "spec_hash": res["spec_hash"], "sidak_bar": res["family"]["sidak_bar"], **cells,
+                         "spec_hash": res["spec_hash"], "gate_config": res["gate_config"],
+                         "sidak_bar": res["family"]["sidak_bar"], **cells,
                          "verdict": res["verdict"], "reason": res["reason"]}])
     row.to_csv(trials, mode="a", header=not trials.exists(), index=False)
 
@@ -326,5 +377,14 @@ def size_check(settings: dict, panel, ticker: str = "SPY", runs: int = 100, perm
              "may simply have long trends that random holds catch by luck)." if out["watch"] else "Looks honest.")
     print(f"Size check on {ticker}: {out['below_0.05']:.0%} of p-values at or below 0.05 (honest test: about 5%), "
           f"{out['below_0.10']:.0%} at or below 0.10, {out['below_0.50']:.0%} at or below 0.50 (about 50%). {words}")
-    (registry.folder(settings) / "size_check.json").write_text(json.dumps(out, indent=1))
+    out["gate_config"] = gate_config_hash(settings)
+    checks = load_size_checks(settings)
+    checks[ticker] = out
+    (registry.folder(settings) / "size_check.json").write_text(json.dumps(checks, indent=1))
     return out
+
+
+def load_size_checks(settings: dict) -> dict:
+    """Size-check results by ticker (runs/factory/size_check.json)."""
+    p = registry.folder(settings) / "size_check.json"
+    return json.loads(p.read_text()) if p.exists() else {}
