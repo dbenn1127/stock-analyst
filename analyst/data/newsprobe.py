@@ -41,7 +41,7 @@ def pick_tickers(settings: dict, n: int = 10) -> tuple[list[str], list[str]]:
         else pd.Series(True, index=panel.tickers)
     end = panel.dates[-1]
     df = pd.DataFrame({"adv": med, "last": last, "stock": is_stock}).dropna(subset=["adv", "last"])
-    df = df[df["stock"]]
+    df = df[df["stock"] & ~df.index.astype(str).str.contains("_")]  # renamed reused symbols (X_old) aren't EODHD codes
     current = df[df["last"] >= end - pd.Timedelta(days=10)].nlargest(n, "adv").index.tolist()
     gone = df[(df["last"] < end - pd.Timedelta(days=250)) & (df["last"].dt.year.between(2010, 2023))]
     gone = gone.sort_values("adv", ascending=False)
@@ -90,13 +90,22 @@ def run(settings: dict, tickers: list[str] | None = None, max_pages: int = 3) ->
         groups = {**{t: "current" for t in current}, **{t: "delisted" for t in gone}}
     session = requests.Session()
     limiter = http.RateLimiter(min(cfg["requests_per_minute"], 300))
-    counts, coverage, senti = {}, {}, {}
+    counts, coverage, senti, failed = {}, {}, {}, {}
     for i, t in enumerate(groups, 1):
         print(f"  {i}/{len(groups)} {t} ({groups[t]})")
-        per = {y: _news_year(session, cfg, key, limiter, t, y, max_pages) for y in YEARS}
+        try:
+            per = {y: _news_year(session, cfg, key, limiter, t, y, max_pages) for y in YEARS}
+            sen = _sentiments(session, cfg, key, limiter, t)
+        except http.RequestFailed as e:  # one bad symbol shouldn't stop the probe
+            print(f"    skipped: {e}")
+            failed[t] = str(e)[:150]
+            continue
         counts[t] = {y: f"{v['articles']}{'+' if v['capped'] else ''}" for y, v in per.items()}
         coverage[t] = {y: (v["with_sentiment"] / v["articles"] if v["articles"] else np.nan) for y, v in per.items()}
-        senti[t] = _sentiments(session, cfg, key, limiter, t)
+        senti[t] = sen
+    groups = {t: g for t, g in groups.items() if t not in failed}
+    if not groups:
+        raise SystemExit("Every ticker failed; see the messages above.")
     idx = pd.Index(list(groups), name="ticker")
     group = pd.Series(groups).reindex(idx)
     count_t = pd.DataFrame(counts).T.reindex(idx)
@@ -115,6 +124,8 @@ def run(settings: dict, tickers: list[str] | None = None, max_pages: int = 3) ->
     lines = ["# EODHD news depth (R7-1, diagnostic)", "",
              f"{len(groups)} tickers, news per calendar year {YEARS[0]}-{YEARS[-1]}. A '+' means the count hit "
              f"the {max_pages * 1000:,}-article cap. Not a test; nothing is logged.", "",
+             *([f"Skipped (EODHD refused the symbol): " + "; ".join(f"{t}: {m}" for t, m in failed.items()), ""]
+               if failed else []),
              "## Summary", "", md_table(summary.reset_index().set_index("ticker"), {
                  "share with sentiment": "{:.0%}".format}), "",
              "## Median articles per ticker, by group", "", md_table(by_group), "",
