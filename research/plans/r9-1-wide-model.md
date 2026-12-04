@@ -292,3 +292,29 @@ The count check printed counts only. The buy bar stayed at the 98th percentile b
 **Why the faster turnover does not change the before-cost figure.** At every check, every holding that is kept is in its bucket's top fifth at that moment (or still above the bar), and test 41 measured exactly that: how the top fifth on a given day does over the next 21 days. So the expected gain before costs does not depend on how long names stay. Only the cost line moves.
 
 **What Derek should know.** He asked to trade less. This design does about 10 buys and 10 sells every 21 trading days, and a typical holding lasts about two months. One in five exits happens only because the stock dropped out of the ranked group (usually by falling below the trading-volume line), not because its score fell. A slower book, for example one that keeps a name until it falls well out of the top fifth, would be a new design with its own test, written up after this one has been read. It is not allowed as a change now.
+
+### Test 43 read against what was written (2026-12-04, about 5:05 PM Central)
+
+One logged run by Derek, 2012-01-03 to 2024-11-01, four start days, after costs. The testing lead's verdict is in testing/LEDGER.md; this is research's reading against its own written expectation.
+
+| Measure | Written beforehand | Result |
+| --- | --- | --- |
+| Stock part against the equal-weight universe, after costs | about +3.5% a year (formula +3.6% to +4.4%; wide range +1.5% to +5.5%) | **+4.29%** (4 of 4 start days; +3.41% after 2015) |
+| Whole book against its matched blend, after costs | about +1.9% a year (wide range +0.8% to +3.0%) | **+2.51%** (4 of 4; +2.28% after 2015) |
+| Costs as a share of the gain before costs | a fifth to a quarter | 17% |
+| Whole book against SPY | about level, within 1% a year | **-0.41%** (14.06% against 14.47%; ahead on 1 of 4 start days) |
+| Sharpe against SPY's | within 0.15 | 0.71 against 0.90, so 0.19 lower: **outside what I wrote** |
+| Beta | 1.0 to 1.05 | 1.09 to the universe: a little outside |
+| Names over the bar against the top fifth | +0.1% a period, "not shown" | +0.10% (SE 0.27%), not shown |
+
+- **Drop rules: none tripped.** The book beat its matched blend over the whole period and after 2015, and costs took 17% of the gain.
+- **SPY line: tripped.** The book trailed buy-and-hold SPY after costs, so by the ledger's rule 6 it is not recommended as a stand-alone book, and under the three-bucket plan it earns no first rung. The systematic bucket stays at 0%, all in SPY.
+- **Why it trailed.** The average stock in the universe earned 8.0% a year over these years and SPY earned 14.5%, because a handful of very large companies led the market. Picks that beat the average stock by about 4 points a year end up level with SPY.
+
+**Three things research did not expect or did not say clearly enough, stated now:**
+
+1. **The picks are riskier than the stocks they are compared with.** Against the universe the stock part was +34 points in 2020, -19 points in 2022 and -7 points in 2018. The book fell 31% in 2022 against SPY's 18%, and it was fullest (50 holdings) that year. The matched blend does not adjust for this extra risk. The model was tested against similar stocks inside volatility-and-sector groups; the book does not hold its picks in that balanced way, so it carries a tilt that test 41 had taken out.
+2. **Part of the +4.29% is the pool, not the picks.** The report's line "every ranked name, equal weight" earned 10.5% a year before costs, against 8.0% for the equal-weight universe the drop rules used. The stocks the model is allowed to pick from (the more heavily traded, SEC-matched half) did 2.5 points a year better than the whole universe on their own. Against its own pool the stock part earned about +2.4% a year before costs (12.95% against 10.51%), so roughly +1.8% after costs. My drop rules named the equal-weight universe as the yardstick, and they stand as written, but the fairer reading of what picking added is about 2 points a year, not 4.
+3. **The Sharpe gap was wider than I wrote** (0.19 against "within 0.15").
+
+**What does not change:** the model's pass (test 41) stands. No variant of this book is run. Any new use of the edge, for example in a pool of large companies, is a new design with its own expectation, drop rules and counted test, and it would be partly a reaction to the numbers above (the size gap and 2022), which research has now seen. The forward paper record can start; it costs no test.

@@ -31,7 +31,7 @@ The research lead had recommended 60/25/15, on the grounds that the systematic p
 ## Ladders (paper account)
 
 **Bucket 1, systematic (ceiling 50%)**
-- Now: 0% in active strategies. All in SPY.
+- Now: 0% in active strategies. All in SPY. **Update 2026-12-04:** the R9-1 book was tested (test 43). It beat its like-for-like blend by 2.5% a year after costs but trailed SPY by 0.4% a year, so by the next line it earns no stand-alone rung. The bucket stays at 0%, all in SPY. Its paper record can run.
 - R9-1 passes the delay check and the 20-stock book test is read without tripping a drop rule, **and the book does not trail SPY after costs** (the ledger's rule 6): the book gets **10%**. If the book trails SPY after costs it gets no stand-alone rung; it can enter only as a sleeve under the frozen rules in `r14-multi-strategy.md`.
 - Not flagged at its 12-period look: **20%**. Not flagged at 24 periods: **30%**.
 - Each further strategy that passes its test enters at 10% and climbs the same way.
