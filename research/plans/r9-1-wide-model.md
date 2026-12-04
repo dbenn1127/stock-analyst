@@ -186,3 +186,23 @@ Derek ran the delay check on real data: the same model with every input read one
 - **Against the rule written beforehand** (testing/LEDGER.md: below +0.19% suspends the pass): it is above the line, so the pass stands, no stronger than before. The testing lead gives the official reading.
 - **What it means in plain words:** losing a day cost about a tenth of the gain. That is what slow inputs (quarterly financials, insider windows of 21 and 63 days) should lose. An input that peeked at the future would have lost nearly everything. It does not prove there is no leak; it removes the most common kind.
 - **What it does not change:** the tested model is still the model. The delayed version is not a second model and is not used for G4.
+
+### How many stocks the book holds: expectation for each choice, written before Derek picks (2026-12-04, about 3:45 PM Central)
+
+Derek said he never required 20 holdings; 20 was the old paper account's default. The testing lead ruled that the count may be changed now, because no book result exists, and put the choice to Derek (50, 30 or 20). Conditions from that ruling: one count only, fixed before the build is frozen; the hold band stays three times the count (60, 90 or 150); no run at two counts and no table of results by count; everything else in the design above is unchanged. Wherever this plan says "top 20" and "top 60", read the chosen count and three times it.
+
+Research sees no reason in anything written before the result why the count has to be 20. The plan said 20 only because the account had 20 slots. More holdings sit closer to what test 41 actually measured, which was the top fifth (about 290 stocks at a time).
+
+The expectation for each count, so that whichever Derek picks, the number was written before the run:
+
+| Holdings | Before costs, against the universe | After costs, against the universe | Against SPY, after costs | Drift from luck alone (testing lead's figures) | t if the expectation is exactly right |
+| --- | --- | --- | --- | --- | --- |
+| 20 | 5% to 6% a year | about +3% (range +1% to +5%) | about level (−2% to +2%) | about 8.4% a year | about 1.3 |
+| 30 | 5% to 5.75% | about +2.75% (range +1% to +4.5%) | about level (−2% to +2%) | about 7.2% | about 1.4 |
+| 50 | 4.75% to 5.5% | about +2.5% (range +1% to +4%) | about level (−2% to +1.5%) | about 5.9% | about 1.5 |
+
+- **Why the expected gain shrinks a little with more names:** the first expectation assumed the very top of the ranking does a little better than the top fifth as a whole. With 50 names less of that extra is kept. How much extra the very top really earns is not known; test 41 did not measure it.
+- **Costs** are a share of what is traded, so they are about the same at any count: 6 to 8 turns a year at 0.25%, about 1.5% to 2% a year.
+- **What more names buy:** a steadier result. The chance that a book with a real +2.5% to +3% edge still trips drop rule 1 by bad luck over 13 years is roughly 10% at 20 names and 7% at 50.
+- **The price:** more orders at each rebalance and smaller positions. On the paper account that is about $7,700 a position at 50 names; on a first real slice of 10% of capital it would be about $770.
+- **Unchanged:** the three drop rules, beta of 1.0 to 1.1, holding time of 30 to 40 trading days, a Sharpe 0.1 to 0.3 below SPY's (the gap should be at the small end with 50 names), and the reading that G4 shows economics and proves nothing.
