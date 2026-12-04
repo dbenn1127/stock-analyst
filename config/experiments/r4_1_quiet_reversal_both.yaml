@@ -1,0 +1,23 @@
+# Research idea R4-1 on R1-1: the 8-K filing flag AND the volume-and-gap news guess together.
+# Needs:  python -m analyst fetch-filings   (once, about 20-30 min)
+# Run:    python -m analyst run config/experiments/r4_1_quiet_reversal_8k.yaml
+# Compare with r1_1_quiet_reversal.yaml (proxy only) and r4_1_quiet_reversal_8k.yaml (8-K only).
+
+name: r4_1_quiet_reversal_both
+type: setup
+idea_id: R4-1
+hypothesis: Quiet sector-relative losers with neither an 8-K nor a news-like gap or volume spike in the drop window beat the market over 10 days.
+
+conditions:
+  - feature: rel_strength:window=5@rank   # 5-day return minus the sector's: bottom 10% of the universe
+    op: "<"
+    value: 0.1
+  - feature: abnormal_volume              # ordinary volume
+    op: between
+    value: [0.7, 1.6]
+  - feature: filing_8k                    # no 8-K knowable in the last 5 trading days or the day before
+    op: "=="
+    value: 0
+  - feature: news_proxy                   # and no gap above 2 ATR or 3x volume day in the window
+    op: "=="
+    value: 0

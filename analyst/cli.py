@@ -4,6 +4,7 @@
     fetch-macro           get FRED macro series
     fetch-reference       label tickers as stock / ETF / leveraged / inverse
     fetch-sectors         sector labels for stocks (free, from SEC EDGAR)
+    fetch-filings         8-K filing dates and items for stocks (free, from SEC EDGAR)
     build                 rebuild the panel from raw files
     indicators            list every indicator and its parameters
     screen SPEC...        test indicators one at a time (decile spread, IC)
@@ -79,6 +80,12 @@ def _cmd_fetch_reference(s, a):
 def _cmd_fetch_sectors(s, a):
     from analyst.data import sectors
     sectors.fetch(s)
+    _rebuild_if_prices(s)
+
+
+def _cmd_fetch_filings(s, a):
+    from analyst.data import filings
+    filings.fetch(s)
     _rebuild_if_prices(s)
 
 
@@ -190,6 +197,8 @@ def main(argv=None) -> None:
     p.set_defaults(fn=_cmd_fetch_reference)
     sub.add_parser("fetch-sectors", help="sector labels for stocks, free from SEC EDGAR"
                    ).set_defaults(fn=_cmd_fetch_sectors)
+    sub.add_parser("fetch-filings", help="8-K filing dates and items, free from SEC EDGAR"
+                   ).set_defaults(fn=_cmd_fetch_filings)
     sub.add_parser("build", help="rebuild the panel").set_defaults(fn=_cmd_build)
     sub.add_parser("indicators", help="list indicators").set_defaults(fn=_cmd_indicators)
 

@@ -117,6 +117,31 @@ def news_proxy(p, window=5, gap_atr=2.0, volume_x=3.0):
     return seen.where(atr.notna() & vol.notna().rolling(window, min_periods=1).max().astype(bool))
 
 
+@indicator(family="event")
+def filing_8k(p, window=5, before=1, earnings=0):
+    """1 if an 8-K became knowable in the last `window` days or the `before` days ahead of them,
+    else 0 (also 0 for stocks EDGAR has no company id for). earnings=1 counts only Item 2.02.
+    Needs `python -m analyst fetch-filings` (synthetic data: all 0)."""
+    from analyst.data.filings import knowable_table, load_8k
+
+    found = load_8k(p.settings)
+    if found is None and p.settings.get("source") != "synthetic":
+        raise SystemExit("filing_8k needs 8-K data: run `python -m analyst fetch-filings` first.")
+    events, _ = knowable_table(p.dates, p.tickers, found, "2.02" if earnings else None)
+    seen = pd.DataFrame(events, index=p.dates, columns=p.tickers).rolling(window + before, min_periods=1).sum()
+    return (seen > 0).astype("float32").where(p.close.notna())
+
+
+@indicator(family="event")
+def filing_coverage(p):
+    """1 for stocks whose 8-K filings were looked up on EDGAR (listed today), 0 for the rest."""
+    from analyst.data.filings import knowable_table, load_8k
+
+    _, covered = knowable_table(p.dates[:1], p.tickers, load_8k(p.settings))
+    out = pd.DataFrame(np.broadcast_to(covered.astype("float32"), p.close.shape), index=p.dates, columns=p.tickers)
+    return out.where(p.close.notna())
+
+
 @indicator(family="liquidity")
 def amihud(p, window=20):
     """Average absolute return per million dollars traded (higher = less liquid)."""

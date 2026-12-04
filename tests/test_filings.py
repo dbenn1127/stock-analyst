@@ -1,0 +1,79 @@
+"""8-K filings: when each one becomes knowable, and how the fetch reads EDGAR's files."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from analyst.data import filings
+from analyst.indicators import library
+
+
+def _fake(panel, rows):
+    t = panel.tickers[0]
+    df = pd.DataFrame([{"cik": 1, "accession": f"a{i}", "form": form, "filing_date": acc[:10], "accepted": acc,
+                        "items": items, "ticker": t} for i, (form, acc, items) in enumerate(rows)])
+    marker = pd.DataFrame([{"cik": 1, "accession": "", "form": "covered", "filing_date": "", "accepted": "",
+                            "items": "", "ticker": t}])
+    return pd.concat([df, marker], ignore_index=True), t
+
+
+def test_after_the_close_counts_the_next_trading_day(panel):
+    d = panel.dates
+    day = d[300]
+    rows = [("8-K", f"{day.date()}T15:59:00.000Z", "8.01"),        # before the close: that day
+            ("8-K", f"{d[310].date()}T16:00:00.000Z", "2.02,9.01"),  # at the close: next day
+            ("10-Q", f"{d[320].date()}T10:00:00.000Z", ""),          # not an 8-K
+            ("8-K/A", "1990-01-02T10:00:00.000Z", "")]               # before the data starts: dropped
+    f, t = _fake(panel, rows)
+    events, covered = filings.knowable_table(d, panel.tickers, f)
+    j = 0
+    assert covered[j] and not covered[1:].any()
+    assert events[300, j] == 1 and events[311, j] == 1 and events[310, j] == 0
+    assert events.sum() == 2
+    earn, _ = filings.knowable_table(d, panel.tickers, f, "2.02")
+    assert earn.sum() == 1 and earn[311, j] == 1
+
+
+def test_flag_covers_the_window_and_the_day_before(panel, monkeypatch):
+    d = panel.dates
+    f, t = _fake(panel, [("8-K", f"{d[300].date()}T09:00:00.000Z", "8.01")])
+    monkeypatch.setattr(filings, "load_8k", lambda settings: f)
+    flag = library.filing_8k(panel, window=5, before=1)[t]
+    live = flag.iloc[295:310].to_numpy()
+    # knowable on day 300: flagged on days 300..305 (window 5 + 1 day before), not before 300
+    assert np.nan_to_num(live[:5]).sum() == 0
+    assert (flag.iloc[300:306].dropna() == 1).all() and flag.iloc[306:310].dropna().eq(0).all()
+    other = library.filing_8k(panel)[panel.tickers[1]]
+    assert other.dropna().eq(0).all()  # not covered: reads as no 8-K known
+
+
+def test_fetch_reads_recent_and_older_pages(settings, monkeypatch, tmp_path):
+    from analyst import store
+    s = {**settings, "data_dir": str(tmp_path), "sec": {"user_agent": "Test test@example.com"}}
+    store.save(pd.DataFrame({"ticker": ["AAA", "BBB"], "type": ["stock", "stock"]}),
+               tmp_path / "raw" / "reference" / "assets")
+    recent = {"accessionNumber": ["1", "2"], "filingDate": ["2020-01-02", "2020-01-03"],
+              "acceptanceDateTime": ["2020-01-02T17:00:00.000Z", "2020-01-03T08:00:00.000Z"],
+              "form": ["8-K", "4"], "items": ["2.02", ""]}
+    older = {"accessionNumber": ["0"], "filingDate": ["2010-05-05"], "acceptanceDateTime": ["2010-05-05T12:00:00.000Z"],
+             "form": ["8-K"], "items": ["5.02"]}
+
+    class R:
+        def __init__(self, data):
+            self.status_code, self._d, self.url, self.text = 200, data, "", ""
+
+        def json(self):
+            return self._d
+
+    def fake_get(session, url, **kw):
+        if url == filings.TICKERS_URL:
+            return R({"0": {"cik_str": 7, "ticker": "AAA", "title": "A"}})
+        if url.endswith("page1.json"):
+            return R(older)
+        return R({"filings": {"recent": recent, "files": [{"name": "page1.json", "filingTo": "2015-01-01"}]}})
+
+    monkeypatch.setattr(filings.http, "get", fake_get)
+    out = filings.fetch(s)
+    got = out[out["form"].isin(filings.FORMS)]
+    assert sorted(got["accession"]) == ["0", "1"] and set(got["ticker"]) == {"AAA"}
+    assert set(out.loc[out["form"] == "covered", "ticker"]) == {"AAA"}

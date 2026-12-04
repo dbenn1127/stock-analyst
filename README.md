@@ -11,7 +11,7 @@ Requires Python 3.11 or newer.
 ```bash
 pip install -r requirements.txt       # pyarrow is optional but makes storage faster
 python -m analyst fetch --source synthetic   # fake market: 400 stocks + 15 ETFs, 2014-2026, works offline
-python -m pytest                      # 64 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
+python -m pytest                      # 72 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
 ```
 
 ## The loop
@@ -201,6 +201,7 @@ Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan
    python -m analyst fetch-reference   # ticker list: active and delisted stocks and ETFs (4 calls)
    python -m analyst fetch             # full history per ticker, then daily updates
    python -m analyst fetch-sectors     # sector labels, about 15 minutes
+   python -m analyst fetch-filings     # 8-K filing dates and items (optional; for filing_8k), about 20-30 minutes
    ```
 
 **How `fetch` works**
@@ -217,6 +218,7 @@ Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan
 - **Reused symbols:** when a ticker was reused by a newer company, only the current company's history is downloaded. For example, BBBY is the former Overstock, not the retailer that went bankrupt in 2023. `fetch-reference` reports how many symbols this affects.
 - **Memory:** with the full 2005–2026 history, expect peaks of roughly 5–7 GB during screens and backtests. On a machine with 8 GB, set `panel: start_date: "2010-01-01"` or raise `min_dollar_volume` in `config/settings.yaml`, then run `python -m analyst build`. Both make every table smaller. Keep `n_jobs: 1` for sweeps on a smaller machine.
 - **Partial days:** downloads stop at yesterday, and the panel leaves out any trailing day that only a few tickers have prices for.
+- **8-K filings** (`fetch-filings`) give the `filing_8k` indicator: 1 if an 8-K became knowable in the last few days (accepted at or after 4 pm Eastern counts the next trading day; `earnings=1` keeps only Item 2.02). Like sectors, filings are matched through the SEC's current ticker list, so delisted companies have none and read as 0; `filing_coverage` marks which stocks were looked up. Rerun it to add new filings; each rerun changes the data version, so cached features recompute once.
 - Sector labels come from SEC industry codes mapped to 11 sectors. That's approximate, and delisted companies stay unlabelled.
 - ETFs are in the universe by default. Leveraged and inverse funds are labelled from their names and can be switched off with `include_leveraged: false` or `include_inverse: false`. To fix any label, add it to `config/asset_overrides.yaml`:
 
