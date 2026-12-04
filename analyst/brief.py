@@ -75,6 +75,13 @@ def build(settings: dict, experiment: str | None = None, top_n: int | None = Non
     clear_memo()
     gc.collect()
 
+    news_now = None  # R7-4 shadow column: shown only, never used to pick or trade
+    try:
+        from analyst.features import feature
+        tone = feature(panel, "news_tone").iloc[-1]
+        news_now = tone if tone.notna().any() else None
+    except SystemExit:
+        news_now = None
     brake = _cfg(settings)["brake"]
     stress = bool(brake.get("enabled", True) and _stress(panel, brake)[-1])
     notes = macro.market_check(panel, stress, brake)
@@ -84,7 +91,7 @@ def build(settings: dict, experiment: str | None = None, top_n: int | None = Non
         "settings": settings, "exp": exp, "exp_path": exp_path, "version": ver, "today": today,
         "panel": panel, "labels": labels, "scores": scores, "top_n": top_n, "new_log": new_log,
         "log": log, "sim": sim, "card": card, "notes": notes, "stress": stress, "rate_beta": rate_beta,
-        "validation": validation(settings, exp),
+        "validation": validation(settings, exp), "news": news_now,
     }
     page = render(ctx)
     out = Path(settings["runs_dir"]) / "briefs"
@@ -271,9 +278,11 @@ def _picks_section(ctx) -> str:
                      _cell(_pct(r["prob"], 0, sign=False), r["prob"]),
                      _cell(_delta(r["ev"], 2), r["ev"]), _cell(_delta(r.get("x:ret:window=20"), 1), r.get("x:ret:window=20")),
                      _cell(_pct(r.get("x:atr_pct"), 1, sign=False), r.get("x:atr_pct"))]
-                    + ([_cell(_delta(rb[int(r["tj"])] * 0.25, 1), rb[int(r["tj"])] * 0.25)] if rb is not None else []))
+                    + ([_cell(_delta(rb[int(r["tj"])] * 0.25, 1), rb[int(r["tj"])] * 0.25)] if rb is not None else [])
+                    + ([_news_cell(ctx["news"].get(r["ticker"]))] if ctx.get("news") is not None else []))
     headers = ["#", "Ticker", "Name", "Sector", "Price", "Conviction", "P(beat)", "Exp. vs mkt",
-               "Last 20d", "ATR"] + (["10y +0.25"] if rb is not None else [])
+               "Last 20d", "ATR"] + (["10y +0.25"] if rb is not None else []) \
+        + (["News (shadow)"] if ctx.get("news") is not None else [])
     table = _table(headers, rows, numeric=set(range(len(headers))) - {1, 2, 3, 5})
     note = ("Logged for the record just now." if ctx["new_log"] else "Already logged earlier for this date; unchanged.")
     return (f'<section id="picks"><h2>Today\'s picks</h2>'
@@ -284,6 +293,13 @@ def _picks_section(ctx) -> str:
             f'share of price. "10y +0.25" is how the stock has typically moved when the 10-year yield rose a '
             f'quarter point, from the past year of daily data. Hover a ticker for the indicator values behind it. '
             f'{_e(note)}</p>{table}</section>')
+
+
+def _news_cell(v) -> dict:
+    if v is None or not _num(v):
+        return _cell("–", -9)
+    return _cell(f'<span data-tip="Average direction x surprise of the last 21 days of news, read by Claude. '
+                 f'Shadow only: not used for picks until its trial is read.">{v:+.2f}</span>', float(v))
 
 
 def _portfolio_section(ctx) -> str:

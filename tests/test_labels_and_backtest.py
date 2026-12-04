@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import pandas as pd
 
 from analyst import experiments, runlog
@@ -139,3 +140,19 @@ def test_conviction_base_rate_comes_from_the_calibration_window(panel, settings,
     for f in folds_info:
         rows = pred[pd.DatetimeIndex(pred["date"]).year == int(f["test"])]
         assert np.allclose(rows["base_rate"].to_numpy(), f["cal_base_rate"])
+
+
+def test_book_for_logs_economics_without_a_new_test(settings, tmp_path):
+    exp = tmp_path / "score.yaml"
+    exp.write_text("name: sc\ntype: score\nfeature: 'ret:window=20'\nplan: {buy_rank: 10, rebalance_days: 10}\n")
+    res = experiments.run(settings, str(exp))
+    before = runlog.tests_so_far(settings)
+    assert res.test_no == before
+    out = experiments.run_portfolio(settings, str(exp), book_for=res.test_no)
+    assert out[0].kind == "book" and out[0].test_no == res.test_no
+    assert out[0].metrics["offsets"] == [0, 2, 5, 8]  # R12-3: four start days across a 10-day cycle
+    assert out[0].metrics["offset_cagr_worst"] <= out[0].metrics["cagr"] <= out[0].metrics["offset_cagr_best"] + 0.01
+    assert "Each start day on its own" in out[0].tables
+    assert runlog.tests_so_far(settings) == before
+    with pytest.raises(SystemExit):
+        experiments.run_portfolio(settings, str(exp), book_for=before + 5)

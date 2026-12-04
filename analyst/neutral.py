@@ -19,6 +19,11 @@ flag such as avoid_list) minus the liquid-half average, raw. Signals that are a 
 the avoid list, are measured raw on purpose: neutralizing volatility would remove the thing
 being tested.
 
+`--matched` (research R8-1) measures a 0/1 flag against look-alikes: each flagged name's
+return minus the average of its volatility x sector bucket, averaged over the flagged names.
+A period with fewer than 15 flagged names counts as zero exposure (spread 0), and the share
+of such periods is reported.
+
 Not logged unless --log is given; then it counts as a test (kind "neutral").
 """
 from __future__ import annotations
@@ -29,6 +34,7 @@ import numpy as np
 import pandas as pd
 
 MIN_BUCKET = 20
+MIN_MATCHED = 15  # --matched: fewer flagged names than this in a period counts as zero exposure
 VOL_BUCKETS = 5
 
 
@@ -113,6 +119,19 @@ def neutral_row(values: np.ndarray, x: np.ndarray, bucket: np.ndarray) -> tuple[
     return (total / weight if weight else np.nan), top
 
 
+def matched_row(flag: np.ndarray, x: np.ndarray, bucket: np.ndarray) -> tuple[float, int]:
+    """(average of flagged names' return minus their bucket average, number of flagged names)."""
+    ok = (bucket >= 0) & np.isfinite(x)
+    if not ok.any() or not np.isfinite(flag[ok]).any():  # no data for the flag yet: not a zero period
+        return np.nan, 0
+    means = pd.Series(x[ok]).groupby(bucket[ok]).mean()
+    chosen = ok & (np.nan_to_num(flag) > 0.5)
+    n = int(chosen.sum())
+    if n < MIN_MATCHED:
+        return 0.0, n
+    return float((x[chosen] - means.reindex(bucket[chosen]).to_numpy()).mean()), n
+
+
 def raw_row(values: np.ndarray, x: np.ndarray, liquid: np.ndarray, select: bool = False) -> float:
     ok = liquid & np.isfinite(values) & np.isfinite(x)
     if ok.sum() < 5 * MIN_BUCKET:
@@ -134,7 +153,7 @@ def period_dates(panel, hstart, horizon: int, start: str = "2008-01-01") -> np.n
 
 
 def measure(panel, labels, signal: pd.DataFrame, idx: np.ndarray, sign: float = 1.0,
-            select: bool = False) -> pd.DataFrame:
+            select: bool = False, matched: bool = False) -> pd.DataFrame:
     uni = panel.universe.to_numpy()
     adv = panel.avg_dollar_volume.to_numpy()
     R = panel.ret.to_numpy()
@@ -147,8 +166,14 @@ def measure(panel, labels, signal: pd.DataFrame, idx: np.ndarray, sign: float = 
         liquid = liquid_half(adv[di], uni[di])
         if liquid.sum() < 5 * MIN_BUCKET:
             continue
-        vals = S[di].astype(float) * (1 if select else sign)
-        raw = raw_row(vals, X[di], liquid, select)
+        vals = S[di].astype(float) * (1 if select or matched else sign)
+        raw = raw_row(vals, X[di], liquid, select or matched)
+        if matched:
+            bucket = buckets_row(liquid, realized_vol(R, di), sectors)
+            spread, n = matched_row(S[di].astype(float), X[di], bucket)
+            rows.append({"date": panel.dates[di], "raw": raw, "neutral": spread, "momentum_rank": np.nan,
+                         "names": int(liquid.sum()), "flagged": n, "exposed": n >= MIN_MATCHED})
+            continue
         if select:
             rows.append({"date": panel.dates[di], "raw": raw, "neutral": np.nan, "momentum_rank": np.nan,
                          "names": int(liquid.sum())})
@@ -176,7 +201,8 @@ def stats(s: pd.Series) -> dict:
 
 
 def run(settings: dict, spec: str, sign: float = 1.0, horizon: int = 21, start: str = "2008-01-01",
-        select: bool = False, log: bool = False, note: str = "", se_only: bool = False) -> dict:
+        select: bool = False, log: bool = False, note: str = "", se_only: bool = False,
+        matched: bool = False) -> dict:
     from analyst import runlog
     from analyst.data.panel import load_panel
     from analyst.diagnostics import md_table, save_report
@@ -194,23 +220,45 @@ def run(settings: dict, spec: str, sign: float = 1.0, horizon: int = 21, start: 
     if isinstance(sig, pd.Series):
         raise SystemExit(f"{spec} is market-wide (same for every stock), so it can't rank stocks.")
     idx = period_dates(panel, hstart, horizon, start)
-    rows = measure(panel, labels, sig, idx, sign, select)
+    if matched and select:
+        raise SystemExit("Use --matched or --select, not both.")
+    rows = measure(panel, labels, sig, idx, sign, select, matched)
+    exposure = ""
+    if matched and len(rows):
+        rows = rows[rows["neutral"].notna()]  # periods before the flag's data starts are left out
+        f = rows["flagged"]
+        exposure = (f"- flagged names per period: median {f.median():.0f}, fewest {f.min()}, most {f.max()}\n"
+                    f"- periods with {MIN_MATCHED} or more flagged names (active): {rows['exposed'].mean():.0%} "
+                    f"({int(rows['exposed'].sum())} of {len(rows)}); the rest count as zero\n")
     if se_only:  # the noise level only, so a test can be sized without seeing its result
         if log:
             raise SystemExit("--se-only can't be logged as a test.")
         col = "raw" if select else "neutral"
         x = rows[col].dropna()
-        sd = float(x.std(ddof=1))
-        se = sd / np.sqrt(len(x))
-        text = (f"# Noise level only: {spec}\n\n{'Raw flagged-group' if select else 'Style-neutral'} spread per "
-                f"{horizon}-day period, before costs. Mean, t and p are hidden on purpose.\n\n"
-                f"- periods: {len(x)}\n- SD per period: {pct(sd)}\n- SE of the average: {pct(se)}\n"
-                f"- an edge of {pct(2.5 * se)} would show at t = 2.5, {pct(3.0 * se)} at t = 3.0\n")
+        zero_filled = ""
+        if matched and len(rows):  # headline: active periods only, as the expected edge assumes
+            zx = x
+            x = rows.loc[rows["exposed"], col].dropna()
+            zsd = float(zx.std(ddof=1))
+            zero_filled = (f"- zero-filled, all {len(zx)} periods (for reference): SD {pct(zsd)}, "
+                           f"SE {pct(zsd / np.sqrt(len(zx)))}\n")
+        sd = float(x.std(ddof=1)) if len(x) > 1 else np.nan
+        se = sd / np.sqrt(len(x)) if len(x) > 1 else np.nan
+        kind = "Bucket-matched flagged-group" if matched else "Raw flagged-group" if select else "Style-neutral"
+        text = (f"# Noise level only: {spec}\n\n{kind} spread per "
+                f"{horizon}-day period, before costs. Mean, t and p are hidden on purpose.\n\n" + exposure +
+                f"- periods{' (active only)' if matched else ''}: {len(x)}\n- SD per period: {pct(sd)}\n"
+                f"- SE of the average: {pct(se)}\n"
+                f"- an edge of {pct(2.5 * se)} would show at t = 2.5, {pct(3.0 * se)} at t = 3.0\n" + zero_filled)
         print(text)
-        return {"periods": len(x), "sd": sd, "se": se}
+        out = {"periods": len(x), "sd": sd, "se": se}
+        if matched and len(rows):
+            out |= {"flagged_median": float(rows["flagged"].median()), "zero_share": float((~rows["exposed"]).mean())}
+        return out
     neutral, raw = stats(rows["neutral"]), stats(rows["raw"])
     head = raw if select else neutral
-    what = "flagged names minus the liquid-half average (raw)" if select else "style-neutral top quintile"
+    what = ("flagged names minus their volatility x sector look-alikes" if matched else
+            "flagged names minus the liquid-half average (raw)" if select else "style-neutral top quintile")
     headline = (f"{spec}{' (sign -1)' if sign < 0 and not select else ''}: {what} {pct(head['mean'])} per "
                 f"{horizon} days before costs, SE {pct(head['se'])}, t = {head['t']:.2f} over {head['periods']} periods")
     table = pd.DataFrame({"neutral (style-matched)": neutral, "raw (vs liquid half)": raw}).T.rename_axis("spread")
@@ -221,7 +269,9 @@ def run(settings: dict, spec: str, sign: float = 1.0, horizon: int = 21, start: 
              f"{rows['date'].min().date()} to {rows['date'].max().date()}; before costs."
              + ("" if log else " Not counted as a test in the run log."), "",
              md_table(table, {"periods": "{:.0f}".format, "mean": pct, "se": pct, "t": "{:.2f}".format, "p": "{:.4f}".format}), ""]
-    if not select:
+    if matched:
+        lines += [exposure]
+    if not select and not matched:
         lines += [f"Momentum exposure of the neutral top quintile: average 12-1 month return rank "
                   f"{mom:.2f} (0.50 = none).", ""]
     lines += ["## By year (average spread per period)", "", md_table(years, {"neutral": pct, "raw": pct}), ""]
@@ -239,7 +289,7 @@ def run(settings: dict, spec: str, sign: float = 1.0, horizon: int = 21, start: 
         metrics["momentum_rank"] = mom
         res = Result("neutral", spec, headline, p, bar, test_no, gates, metrics,
                      {"Spreads": table, "By year": years}, [spec],
-                     {"type": "neutral", "feature": spec, "sign": sign, "horizon": horizon, "select": select})
+                     {"type": "neutral", "feature": spec, "sign": sign, "horizon": horizon, "select": select, "matched": matched})
         finish(settings, res, panel.version, note)
     else:
         save_report(settings, "neutral", spec.replace(":", "_").replace("=", "-").replace("@", "_"), text,

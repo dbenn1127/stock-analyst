@@ -1,0 +1,18 @@
+id: f001-rsi-dip-spy
+title: Buy short, sharp dips in SPY while it is in an uptrend
+idea: >
+  When SPY is above its 200-day average and has fallen hard for a few days (a very low
+  short-term RSI), buy at the next open and sell once it closes back above its 5-day average.
+  Otherwise sit in cash. Trades last a few days.
+edge: >
+  Short-term selling pressure in a healthy market tends to overshoot and then bounce.
+who_loses: >
+  Investors who sell into a dip because they must (margin calls, volatility-targeting funds
+  cutting exposure, stop-loss orders). They pay for immediacy; the buyer is paid for providing it.
+source: Connors and Alvarez, Short Term Trading Strategies That Work (2008); Alvarez Quant Trading blog
+rule: rsi_pullback
+tickers: [SPY]
+grid:
+  rsi_window: [2, 3, 4, 5, 6]
+  entry: [5, 10, 15, 20, 25, 30]
+fixed: {trend: 200, exit_ma: 5}

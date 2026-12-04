@@ -5,6 +5,13 @@
     fetch-reference       label tickers as stock / ETF / leveraged / inverse
     fetch-sectors         sector labels for stocks (free, from SEC EDGAR)
     fetch-filings         8-K filing dates and items for stocks (free, from SEC EDGAR)
+    fetch-insiders        officer and director open-market purchases (free, SEC insider data sets, 2006+)
+    morning               the cleared free diagnostics in one go, one report to paste (see morning.sh)
+    fetch-xbrl            company financials as first filed (free, SEC XBRL): profitability, accruals, shares
+    news ACTION           live news read by Claude, shadow only: fetch, score, collect, compare, compare-report
+    edgar-daily           tonight's Form 4 purchases and 8-Ks (with earnings press releases) from EDGAR
+    events ACTION         live fast-event log (news, 8-Ks, insider buys): update, report [--month YYYY-MM]
+    news-probe            how far back EODHD news goes, for current and delisted stocks (diagnostic)
     build                 rebuild the panel from raw files
     indicators            list every indicator and its parameters
     screen SPEC...        test indicators one at a time (decile spread, IC)
@@ -85,6 +92,53 @@ def _cmd_fetch_sectors(s, a):
     _rebuild_if_prices(s)
 
 
+def _cmd_fetch_insiders(s, a):
+    from analyst.data import insiders
+    insiders.fetch(s)
+    _rebuild_if_prices(s)
+
+
+def _cmd_morning(s, a):
+    from analyst import morning
+    morning.run(s)
+
+
+def _cmd_fetch_xbrl(s, a):
+    from analyst.data import xbrl
+    xbrl.fetch(s)
+    _rebuild_if_prices(s)
+    xbrl.coverage(s)
+
+
+def _cmd_news(s, a):
+    from analyst import news
+    if a.action == "fetch":
+        news.fetch(s, a.day, a.tickers)
+    elif a.action == "score":
+        news.score(s, a.max_usd if a.submit else None)
+    elif a.action == "collect":
+        news.collect(s)
+    elif a.action == "compare":
+        news.compare(s, a.n, a.max_usd if a.submit else None)
+    else:
+        news.compare_report(s)
+
+
+def _cmd_edgar_daily(s, a):
+    from analyst.data import edgar_daily
+    edgar_daily.fetch_day(s, a.day) if a.day else edgar_daily.fetch_recent(s)
+
+
+def _cmd_events(s, a):
+    from analyst import events
+    events.update(s) if a.action == "update" else events.report(s, a.month)
+
+
+def _cmd_news_probe(s, a):
+    from analyst.data import newsprobe
+    newsprobe.run(s, a.tickers, a.max_pages)
+
+
 def _cmd_fetch_filings(s, a):
     from analyst.data import filings
     filings.fetch(s)
@@ -127,7 +181,8 @@ def _cmd_sweep(s, a):
 
 def _cmd_portfolio(s, a):
     from analyst import experiments
-    experiments.run_portfolio(s, a.file, a.vary, a.note, holdout=a.holdout, force=a.force)
+    experiments.run_portfolio(s, a.file, a.vary, a.note, holdout=a.holdout, force=a.force, book_for=a.book_for,
+                                offsets=a.offsets)
 
 
 def _cmd_holdout(s, a):
@@ -155,14 +210,59 @@ def _cmd_costcheck(s, a):
     diagnostics.run_costcheck(s, a.file, a.top, a.window)
 
 
+def _cmd_listing_check(s, a):
+    from analyst.data import listingcheck
+    listingcheck.run(s)
+
+
+def _cmd_wide(s, a):
+    from analyst import wide
+    wide.run(s, se_only=a.se_only, log=a.log, note=a.note)
+
+
 def _cmd_neutral(s, a):
     from analyst import neutral
-    neutral.run(s, a.spec, a.sign, a.horizon, a.start, a.select, a.log, a.note, a.se_only)
+    neutral.run(s, a.spec, a.sign, a.horizon, a.start, a.select, a.log, a.note, a.se_only, a.matched)
 
 
 def _cmd_brief(s, a):
     from analyst import brief
     brief.build(s, a.experiment, a.top, force_log=a.force_log, open_browser=a.open, as_of=a.as_of)
+
+
+def _cmd_factory(s, a):
+    from analyst.data.panel import load_panel
+    from analyst.factory import gates, paper, registry, report, run
+    from analyst.factory.rules import RULES
+
+    if a.action == "nightly":
+        run.nightly(s, max_new=a.max, only=a.ids or None)
+    elif a.action == "rules":
+        for name, fn in RULES.items():
+            print(f"{name}\n    {' '.join((fn.__doc__ or '').split())}\n")
+    elif a.action == "status":
+        todo, notes = run.queue(s)
+        fam = gates.family_count(s)
+        print(f"{fam} factory trial(s) so far; the next needs p < {gates.sidak(fam + 1):.4f}")
+        for r in gates.all_results(s):
+            print(f"  {r['id']:28s} {r['verdict']}: {r['reason'][:110]}")
+        print(f"Queued: {', '.join(x['id'] for x in todo) or 'nothing'}")
+        for n in notes:
+            print("Note:", n)
+        print("Kill switch:", "ON" if paper.kill_path(s).exists() else "off")
+    elif a.action == "registry":
+        panel = load_panel(s, verbose=False)
+        reg = registry.refresh(s, panel, extra=[t for x in gates.load_specs(s) for t in (x.get("tickers") or [])])
+        print(reg[["ticker", "ok", "first", "last", "problem"]].to_string(index=False))
+    elif a.action == "sizecheck":
+        panel = load_panel(s, verbose=False)
+        for t in a.ids or ["SPY"]:
+            gates.size_check(s, panel, ticker=t, runs=a.runs, perms=a.perms)
+    elif a.action == "stage":
+        if len(a.ids) != 2:
+            raise SystemExit("usage: python -m analyst factory stage <id> <paper|match|live_small|full_size|stopped>")
+        paper.set_stage(s, a.ids[0], a.ids[1])
+        print(f"{a.ids[0]} is now at stage {a.ids[1]}")
 
 
 def _cmd_log(s, a):
@@ -211,6 +311,31 @@ def main(argv=None) -> None:
                    ).set_defaults(fn=_cmd_fetch_sectors)
     sub.add_parser("fetch-filings", help="8-K filing dates and items, free from SEC EDGAR"
                    ).set_defaults(fn=_cmd_fetch_filings)
+    sub.add_parser("fetch-insiders", help="insider purchases from the SEC's quarterly Form 4 data sets (about 1-2 GB)"
+                   ).set_defaults(fn=_cmd_fetch_insiders)
+    sub.add_parser("morning", help="cleared free diagnostics in one go (news probe, SEC data, R8-1 SE only)"
+                   ).set_defaults(fn=_cmd_morning)
+    sub.add_parser("fetch-xbrl", help="company financials from SEC XBRL, point in time (about 1-1.5 GB)"
+                   ).set_defaults(fn=_cmd_fetch_xbrl)
+    p = sub.add_parser("news", help="live news read by Claude (R7-4, shadow only)")
+    p.add_argument("action", choices=["fetch", "score", "collect", "compare", "compare-report"])
+    p.add_argument("--day", help="fetch: the date to fetch up to (default today)")
+    p.add_argument("--tickers", nargs="*", help="fetch: these tickers instead of the liquid half")
+    p.add_argument("--submit", action="store_true", help="score/compare: actually send the batch (spends money)")
+    p.add_argument("--max-usd", type=float, default=1.0, help="score/compare: refuse to send above this estimate")
+    p.add_argument("--n", type=int, default=500, help="compare: articles to score with both models")
+    p.set_defaults(fn=_cmd_news)
+    p = sub.add_parser("edgar-daily", help="tonight's Form 4s and 8-Ks from EDGAR, with acceptance times (R10-1)")
+    p.add_argument("--day", help="YYYY-MM-DD (default: today and any missed weekday in the last week)")
+    p.set_defaults(fn=_cmd_edgar_daily)
+    p = sub.add_parser("events", help="live fast-event log (R10-1): update nightly, report monthly")
+    p.add_argument("action", choices=["update", "report"])
+    p.add_argument("--month", help="report: events up to this month, YYYY-MM")
+    p.set_defaults(fn=_cmd_events)
+    p = sub.add_parser("news-probe", help="how far back EODHD news goes (R7-1 diagnostic, about 1,800 API calls)")
+    p.add_argument("--tickers", nargs="*", help="tickers to probe (default: 10 current and 10 delisted, most traded)")
+    p.add_argument("--max-pages", type=int, default=3, help="pages of 1,000 articles per ticker-year")
+    p.set_defaults(fn=_cmd_news_probe)
     sub.add_parser("build", help="rebuild the panel").set_defaults(fn=_cmd_build)
     sub.add_parser("indicators", help="list indicators").set_defaults(fn=_cmd_indicators)
 
@@ -235,6 +360,10 @@ def main(argv=None) -> None:
     p.add_argument("--vary", nargs="+", help="e.g. max_positions=10,20,30 brake.enabled=true,false")
     p.add_argument("--holdout", action="store_true", help="run on the locked holdout years (one look)")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--book-for", type=int, metavar="TEST",
+                   help="log as the economics (G4) of test TEST, kind book, not counted as a new test")
+    p.add_argument("--offsets", type=int, default=4,
+                   help="with --book-for and rebalance_days > 1: average this many start days across the cycle (R12-3)")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_portfolio)
 
@@ -273,9 +402,20 @@ def main(argv=None) -> None:
     p.add_argument("--start", default="2008-01-01")
     p.add_argument("--select", action="store_true", help="measure names with signal > 0.5 vs the liquid half, raw")
     p.add_argument("--log", action="store_true", help="count it as a test in the run log")
+    p.add_argument("--matched", action="store_true",
+                   help="flagged names (signal > 0.5) vs their volatility x sector look-alikes (R8-1)")
     p.add_argument("--se-only", action="store_true", help="print only the noise level (periods, SD, SE); hide the result")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_neutral)
+
+    p = sub.add_parser("listing-check", help="universe members that don't look like US listings (free diagnostic)")
+    p.set_defaults(fn=_cmd_listing_check)
+
+    p = sub.add_parser("wide", help="R9-1: one tree model on insider, filing, financial and price information")
+    p.add_argument("--se-only", action="store_true", help="print only the noise level (periods, SD, SE); hide the result")
+    p.add_argument("--log", action="store_true", help="run the one test and count it in the run log")
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=_cmd_wide)
 
     p = sub.add_parser("brief", help="tonight's brief as an HTML page")
     p.add_argument("--experiment", help="model experiment whose picks to use (default: brief.experiment in settings)")
@@ -286,9 +426,17 @@ def main(argv=None) -> None:
     p.add_argument("--as-of", help="build the brief for an earlier date using only data up to then (YYYY-MM-DD)")
     p.set_defaults(fn=_cmd_brief)
 
+    p = sub.add_parser("factory", help="strategy factory: timing ideas through 4 gates (see analyst/factory)")
+    p.add_argument("action", choices=["nightly", "status", "registry", "rules", "sizecheck", "stage"])
+    p.add_argument("ids", nargs="*", help="nightly: only these spec ids; sizecheck: tickers; stage: <id> <stage>")
+    p.add_argument("--max", type=int, help="nightly: most new specs to run (default factory.max_new_per_night)")
+    p.add_argument("--runs", type=int, default=100, help="sizecheck: no-edge strategies to test")
+    p.add_argument("--perms", type=int, default=99, help="sizecheck: shuffles per strategy")
+    p.set_defaults(fn=_cmd_factory)
+
     p = sub.add_parser("log", help="show the experiment log")
     p.add_argument("--last", type=int, default=25)
-    p.add_argument("--kind", choices=["screen", "setup", "model", "portfolio", "holdout"])
+    p.add_argument("--kind", choices=["screen", "setup", "model", "portfolio", "neutral", "book", "holdout", "factory"])
     p.set_defaults(fn=_cmd_log)
 
     sub.add_parser("clear-cache", help="delete cached features and labels").set_defaults(fn=_cmd_clear_cache)

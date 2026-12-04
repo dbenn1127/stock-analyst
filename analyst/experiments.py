@@ -513,13 +513,18 @@ def _risk_md(sim) -> list[str]:
 
 
 def run_portfolio(settings: dict, path: str, vary: list[str] | None = None, note: str = "",
-                  holdout: bool = False, force: bool = False) -> list[Result]:
+                  holdout: bool = False, force: bool = False, book_for: int | None = None,
+                  offsets: int = 4) -> list[Result]:
     from analyst import portfolio
     from analyst.portfolio import money
 
     exp = load_experiment(path)
     if exp["type"] not in ("model", "score"):
         raise SystemExit("portfolio needs a model or score experiment (it trades on conviction scores).")
+    if book_for is not None and (holdout or vary):
+        raise SystemExit("--book-for logs one test's economics: no --holdout, no --vary.")
+    if book_for is not None and not 0 < book_for <= runlog.tests_so_far(settings):
+        raise SystemExit(f"--book-for {book_for}: no such test in the run log yet (log the G1 test first).")
     if holdout:
         looks = runlog.holdout_looks(settings)
         if looks and not force:
@@ -532,9 +537,13 @@ def run_portfolio(settings: dict, path: str, vary: list[str] | None = None, note
     plan = portfolio.plan_overrides(exp)
     results = []
     for ov in variants:
-        sim = portfolio.simulate(panel, labels, pred, settings, {**plan, **ov})
+        by_offset = None
+        if book_for is not None and offsets > 1:  # R12-3: average staggered start days, logged as one book
+            sim, by_offset = portfolio.staggered(panel, labels, pred, settings, {**plan, **ov}, offsets)
+        else:
+            sim = portfolio.simulate(panel, labels, pred, settings, {**plan, **ov})
         m = sim.metrics
-        test_no = 0 if holdout else runlog.tests_so_far(settings) + 1
+        test_no = 0 if holdout else book_for or runlog.tests_so_far(settings) + 1
         bar = settings["gates"]["alpha"] if holdout else sidak_alpha(settings["gates"]["alpha"], test_no)
         gates = portfolio.gates(m, settings, bar, bool(exp.get("hypothesis")))
         label = ", ".join(f"{k}={v}" for k, v in ov.items())
@@ -543,14 +552,20 @@ def run_portfolio(settings: dict, path: str, vary: list[str] | None = None, note
                     f"({m['start']} to {m['end']}): {m['cagr']:.1%}/yr vs market {m['bench_cagr']:.1%}; "
                     f"Sharpe {m['sharpe']:.2f} vs {m['bench_sharpe']:.2f}; worst drawdown "
                     f"{m['max_drawdown']:.1%} vs {m['bench_max_drawdown']:.1%}")
-        tables = {}
+        if np.isfinite(m.get("spy_cagr", np.nan)):
+            headline += f"; SPY buy and hold {m['spy_cagr']:.1%}/yr, Sharpe {m['spy_sharpe']:.2f}"
+        tables = {"Benchmarks": portfolio.benchmark_table(m, settings["portfolio"]["starting_equity"])}
+        if by_offset is not None:
+            headline += (f"; average of {len(by_offset)} staggered start days (best {m['offset_cagr_best']:.1%}/yr, "
+                         f"worst {m['offset_cagr_worst']:.1%}/yr)")
+            tables["Each start day on its own"] = by_offset.round(4)
         if len(sim.holdings):
             tables["Holdings on the last day"] = sim.holdings.set_index("ticker")
         if len(sim.trades):
             tables["Last 15 trades"] = sim.trades.tail(15).set_index("date")
             exits = sim.trades[sim.trades["side"] == "sell"].groupby("reason")["pnl"].agg(["count", "sum", "mean"])
             tables["Exits by reason ($)"] = exits.round(0)
-        res = Result("holdout" if holdout else "portfolio", name, headline, m["p"], bar, test_no, gates,
+        res = Result("holdout" if holdout else "book" if book_for else "portfolio", name, headline, m["p"], bar, test_no, gates,
                      {k: v for k, v in m.items() if k != "regimes"}, tables, pred.attrs["features"],
                      {**exp, "portfolio_overrides": {**plan, **ov}, "portfolio_settings": sim.params})
 

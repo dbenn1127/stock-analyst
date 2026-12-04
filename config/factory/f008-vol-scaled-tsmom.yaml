@@ -1,0 +1,21 @@
+id: f008-vol-scaled-tsmom
+title: Hold assets that have risen over the past year, with calmer assets getting more money
+idea: >
+  Across US stocks, foreign stocks, Treasury bonds, gold and real estate, hold each one whose
+  return over the lookback is positive. Size them so each carries about the same risk: bonds
+  get a bigger slice than stocks or gold. Slices of assets that are falling sit in cash.
+edge: >
+  The same slow trends as f004, measured by past return instead of a moving average, plus
+  equal-risk sizing so one jumpy asset doesn't dominate the result.
+who_loses: >
+  The same slow or forced holders as f004: fixed-weight rebalancers and investors anchored on
+  old prices. This is a second version of the trend idea and counts as its own trial.
+source: >
+  Moskowitz, Ooi and Pedersen (2012) Time Series Momentum; the volatility-scaled momentum
+  rule on openvibes.si/quant-math; Carver (2015) Systematic Trading.
+rule: tsmom_volscaled
+tickers: [SPY, EFA, IEF, GLD, VNQ]
+grid:
+  lookback: [126, 189, 252, 315]
+  vol_window: [20, 40, 60]
+fixed: {}

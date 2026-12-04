@@ -169,3 +169,18 @@ def test_score_experiment_trades_the_feature_as_is(panel, settings, tmp_path):
     day = p[p["di"] == p["di"].iloc[0]]
     assert day["conviction"].max() == 100 and day.loc[day["ev"].idxmax(), "conviction"] == 100
     assert p.attrs["kind"] == "score"
+
+
+def test_second_benchmark_is_buy_and_hold_after_one_round_trip(panel, settings, pred):
+    from analyst.portfolio import benchmark_table
+    labels = compute_labels(panel)
+    sim = simulate(panel, labels, pred, settings, {"second_benchmark": "XSMKT"})
+    d, eq0 = sim.daily, settings["portfolio"]["starting_equity"]
+    px = panel.close["XSMKT"].reindex(d.index).ffill()
+    growth = px / px[px.first_valid_index()]
+    implied_cost = (1 - d["spy"] / (growth * eq0)).dropna()
+    assert implied_cost.between(0, 0.02).all() and implied_cost.std() < 1e-6
+    t = benchmark_table(sim.metrics, eq0)
+    assert list(t.index) == ["Strategy", "Equal-weight universe", "XSMKT buy and hold"]
+    assert np.isfinite(t.to_numpy(dtype=float)).all()
+    assert simulate(panel, labels, pred, settings).daily["spy"].isna().all()  # no SPY in synthetic data

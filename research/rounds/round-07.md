@@ -42,3 +42,10 @@ Reminder: the EODHD API key stays in `~/.bashrc`; nothing here needs it in a pro
 ## Queue for round 8
 
 Depends on R6-2's SE-only result. If it's too noisy: Fama-MacBeth slopes, momentum de-duplication, and non-momentum components (XBRL quality, insider, news from this round).
+
+## Update 2026-12-04: probe result and Derek's decision
+
+- **R7-1 result:** EODHD's news archive is essentially empty before 2020–21 (AAPL: 12 articles in 2008–2018, thousands a year from 2021) and thin for delisted names (median 6 articles in 2019–2024). R7-2 and R7-3 fail the coverage gate and are parked.
+- **Derek's decision:** news goes live, not into a backtest. **R7-4:** an LLM (Claude Haiku 5.5) reads each day's articles with company names hidden and scores direction, surprise, type and horizon. Scores are stored append-only and run as a shadow column for a pre-registered forward trial. Live scoring also avoids the LLM's hindsight problem. It's cheap (about $5–20 a month) but slow to prove: about 3–4 years at the expected size. Plan: `research/plans/r7-4-llm-news-scoring.md`.
+- **Deep text that can be backtested:** SEC filings. R7-5 (Lazy Prices, 10-K/10-Q language changes) and R7-6 (LLM-read 8-K press releases) become R9-1 features.
+- Intraday news stays a later phase.

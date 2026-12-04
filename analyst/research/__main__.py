@@ -16,8 +16,9 @@ import pandas as pd
 
 ROOT = Path("research")
 WEIGHTS = {"evidence": 25, "fit": 20, "cost": 20, "data": 15, "mechanism": 10, "novelty": 10}
-STATUSES = {"backlog", "building", "testing", "passed", "killed", "inconclusive", "parked", "dropped"}
-ORDER = ["testing", "building", "backlog", "parked", "passed", "inconclusive", "killed", "dropped"]
+STATUSES = {"backlog", "live", "building", "testing", "passed", "killed", "inconclusive", "parked", "dropped"}
+SPEEDS = {"immediate", "mixed", "days", "weeks", "months", "none"}
+ORDER = ["testing", "building", "live", "backlog", "parked", "passed", "inconclusive", "killed", "dropped"]
 
 
 def score(df: pd.DataFrame) -> pd.Series:
@@ -58,7 +59,7 @@ def status(root=ROOT, show_all=False) -> pd.DataFrame:
         ideas = ideas[~ideas.status.isin(["dropped"])]
     ideas["_o"] = ideas.status.map({s: i for i, s in enumerate(ORDER)})
     ideas = ideas.sort_values(["_o", "score"], ascending=[True, False])
-    return ideas[["id", "score", "band", "detectable", "exp_t", "status", "title", "expected_net_pct", "next_step"]]
+    return ideas[["id", "score", "band", "detectable", "exp_t", "status", "speed", "title", "expected_net_pct", "next_step"]]
 
 
 def check(root=ROOT) -> list[str]:
@@ -71,9 +72,14 @@ def check(root=ROOT) -> list[str]:
     for i, s in zip(ideas.id, ideas.status):
         if s not in STATUSES:
             errs.append(f"ideas.csv {i}: unknown status '{s}'")
+    for i, v in zip(ideas.id, ideas.speed):
+        if v not in SPEEDS:
+            errs.append(f"ideas.csv {i}: speed must be one of {sorted(SPEEDS)}")
+    for i in ideas.id[(ideas.speed == "immediate") & ideas.status.isin(["backlog", "building", "testing"])]:
+        errs.append(f"ideas.csv {i}: immediate-move ideas go to live paper tests (status live), not backtests")
     for i in ideas.id[ideas.id.duplicated()]:
         errs.append(f"ideas.csv: duplicate id {i}")
-    for i in ideas.id[(ideas.kill_rule == "") & ideas.status.isin(["building", "testing"])]:
+    for i in ideas.id[(ideas.kill_rule == "") & ideas.status.isin(["building", "testing", "live"])]:
         errs.append(f"ideas.csv {i}: write a kill rule before building or testing")
     for col in ("key", "url"):
         for v in papers[col][papers[col].duplicated()]:

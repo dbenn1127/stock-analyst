@@ -1,0 +1,121 @@
+"""One command for the morning: the free diagnostics the testing lead has cleared, in order,
+stopping at the first error, with one combined report to paste back.
+
+    ./morning.sh                    # git pull, then this
+    python -m analyst morning       # this alone
+
+Steps (none spends a test: nothing is logged, no run, portfolio or holdout):
+1. listing check: universe members on non-US exchanges or in non-USD currencies, 4 API calls, 2-5 min
+2. insiders: re-read the downloaded SEC files once to store officer/director roles (5-15 min, no
+   download), then the count of purchases dropped for impossible transaction dates
+3. 8-Ks: fetched once more so delisted and renamed companies are covered too (matched through the
+   symbols on insider filings; 15-30 min at 8 requests a second), then the acceptance hours in
+   Eastern time
+4. XBRL: re-read the downloaded SEC file once for the R9-1 fields (equity, net income, ROE,
+   leverage, earnings surprise), 15-30 min, no download; then the coverage table
+5. neutral insider_cluster:min_insiders=1 --matched --se-only: the R8-1b noise level, mean hidden,
+   5-10 min. Purchases are matched by SEC company id, so delisted and renamed names are covered
+6. wide --se-only: the R9-1 model's noise level, mean hidden. The first run computes about 38
+   features (30-60 min); later runs read the cache
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import sys
+import time
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+
+class _Tee(io.TextIOBase):
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, text):
+        for s in self.streams:
+            s.write(text)
+        return len(text)
+
+    def flush(self):
+        for s in self.streams:
+            s.flush()
+
+
+def _steps(settings: dict) -> list[tuple[str, callable]]:
+    from analyst import neutral, wide
+    from analyst.data import filings, insiders, listingcheck, xbrl
+
+    def need_filings():
+        f = filings.load_8k(settings)
+        current = set(xbrl.sec_current_map(settings)) if f is not None else set()
+        covered = set(f.loc[f["form"] == "covered", "ticker"].astype(str)) if f is not None else set()
+        if f is None or not (covered - current):  # only today's companies so far: add delisted ones
+            print("Fetching 8-Ks for delisted and renamed companies too (matched through insider-filing symbols)...")
+            f = filings.fetch(settings)
+        else:
+            filings._report(f, {}, None)
+        return {"filings": len(f)}
+
+    def insider_dates():
+        raw = insiders.store.load(insiders._path(settings))
+        if raw is None or "officer" not in raw:  # roles were added for R9-1: one re-read of the stored zips
+            print("Re-reading the SEC insider files to store officer/director roles (no new download for "
+                  "quarters already on disk)...")
+            return {"purchases": len(insiders.fetch(settings))}
+        bad = insiders.bad_dates(raw)
+        kept = raw[~bad]
+        print(f"Stored purchases: {len(raw):,}. Dropped at load for impossible transaction dates (after the "
+              f"filing date, or more than 2 years before it): {int(bad.sum()):,} ({bad.mean():.2%}).")
+        print(f"Transaction dates now run {kept['trans_date'].min():%Y-%m} to {kept['trans_date'].max():%Y-%m}; "
+              f"filing dates {kept['filing_date'].min():%Y-%m} to {kept['filing_date'].max():%Y-%m}.")
+        return {"dropped": int(bad.sum())}
+
+    def need_xbrl():
+        facts = xbrl.load(settings)
+        if facts is not None and set(xbrl.FIELDS_V2) <= set(facts["field"].unique()):
+            print("Already downloaded, with the R9-1 fields; skipped.")
+            return {"skipped": True}
+        del facts
+        return xbrl.fetch(settings), xbrl.coverage(settings)
+
+    return [("Listing check (non-US names in the universe)", lambda: listingcheck.run(settings)),
+            ("Insider roles and transaction dates", insider_dates),
+            ("8-K filings incl. delisted companies, Eastern time", need_filings),
+            ("SEC XBRL financials (re-read once for the R9-1 fields)", need_xbrl),
+            ("R8-1b noise level (SE only)",
+             lambda: neutral.run(settings, "insider_cluster:min_insiders=1", horizon=21, se_only=True, matched=True)),
+            ("R9-1 wide model noise level (SE only)", lambda: wide.run(settings, se_only=True))]
+
+
+def run(settings: dict) -> Path:
+    folder = Path(settings["runs_dir"]) / "morning"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{datetime.now():%Y%m%d-%H%M}.md"
+    lines = [f"# Morning run {datetime.now():%Y-%m-%d %H:%M}", ""]
+    summary = []
+    ok = True
+    for name, step in _steps(settings):
+        print(f"\n=== {name} ===", flush=True)
+        buf = io.StringIO()
+        t0 = time.time()
+        try:
+            with contextlib.redirect_stdout(_Tee(sys.stdout, buf)):
+                step()
+            mins = (time.time() - t0) / 60
+            summary.append(f"- {name}: done in {mins:.0f} min")
+        except (Exception, SystemExit) as e:  # stop at the first error, but keep what ran
+            ok = False
+            msg = str(e) if isinstance(e, SystemExit) else traceback.format_exc(limit=3)
+            buf.write(f"\nERROR: {msg}\n")
+            summary.append(f"- {name}: FAILED ({str(e)[:200]})")
+        lines += [f"## {name}", "", "```", buf.getvalue().strip()[-20000:], "```", ""]
+        path.write_text("\n".join(lines))
+        if not ok:
+            break
+    lines[2:2] = ["## Summary", "", *summary, "", "Stopped at the first error." if not ok else "All steps finished.", ""]
+    path.write_text("\n".join(lines))
+    print("\n" + "\n".join(summary))
+    print(f"\nPaste this file back: {path}")
+    return path

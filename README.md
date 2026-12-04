@@ -51,6 +51,13 @@ python -m analyst portfolio config/experiments/baseline.yaml --holdout
 
 `python -m analyst indicators` lists every indicator and its parameters.
 
+## Strategy factory (nightly)
+
+A second, automated loop for timing strategies on ETFs: written-down ideas go through a
+parameter sweep with a plateau check, two shuffle (permutation) tests and a walk-forward, then
+paper trading. One command, safe to leave running: `./factory.sh`. Details, the promotion path
+and the risk limits are in `config/factory/README.md`.
+
 ## Why it's fast
 
 - **Cached features.** Each feature is cached under a key built from its own source code, its parameters and the data version. If you edit one indicator, only that one is recomputed. If nothing changed, everything loads from disk.
@@ -234,6 +241,34 @@ Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan
   ```
 
 - The Massive downloader is still available (`source: massive`). It's free, but only goes back 2 years.
+
+## Morning run
+
+`./morning.sh` pulls the latest code and runs the free diagnostics the testing lead has cleared, stopping at the first error, then prints the path of one combined report to paste back. Nothing in it spends a test. To keep a laptop awake while it runs: `systemd-inhibit --what=sleep:idle --why="morning run" ./morning.sh`. Today it runs:
+
+1. the listing check (`listing-check`: universe members on non-US exchanges or in another currency, plus stocks whose numbers don't fit a US label, such as a foreign listing the vendor files under NYSE; 4 API calls). Confirmed names go in `config/universe_exclusions.yaml` and never enter the universe
+2. the insider files re-read once to store officer/director roles (no new download), and the count of purchases dropped for impossible dates
+3. the 8-Ks fetched once more so delisted and renamed companies are covered too (15-30 min), then the acceptance hours in New York time
+4. the XBRL file re-read once for the R9-1 fields (no new download), then a coverage table by year
+5. the R8-1b noise level (`neutral insider_cluster:min_insiders=1 --matched --se-only`)
+6. the R9-1 model's noise level (`wide --se-only`); the first run computes about 38 features (30-60 min), later runs read the cache
+
+R9-1 (`analyst/wide.py`, plan in `research/plans/r9-1-wide-model.md`) is one gradient-boosted tree model on insider buying, 8-K filings, company financials and price context, with every setting frozen. `python -m analyst wide --se-only` prints only how noisy its out-of-sample result is (the average is hidden); `wide --log` is the test and counts as two in the run log (the model and the plain composite it's compared with), so run it only when the testing lead clears it. Before fitting, it checks each data family's coverage for names that later delisted against names that survived, and leaves a family out if the delisted coverage is under 80% of the survivors' in any training year. Indicators from XBRL: `gross_profitability`, `accruals`, `asset_growth`, `share_issuance`, `market_cap`, `turnover`, `book_to_market`, `earnings_yield`, `roe`, `leverage`, `sue` (earnings surprise against the same quarter a year before). From insider filings: `insider_cluster`, `insider_buyers`, `insider_buy_size`, `insider_days_since`, `insider_officer_share`. From 8-Ks: `filing_8k`, `days_to_earnings`.
+
+Related pieces:
+- `type: score` experiments trade one feature as it is (conviction = the day's percentile), with no fitted model. Example: `config/experiments/r6_2_composite.yaml`.
+- `plan: rebalance_days: 21` trades only every 21 days; stops still act daily.
+- `portfolio FILE --book-for N` logs a test's economics (kind "book") under test N without counting a new test.
+- `neutral SPEC --matched` measures a 0/1 flag against look-alikes in the same volatility x sector bucket; periods with fewer than 15 flagged names count as zero.
+
+## Nightly live run (shadow only)
+
+`./nightly.sh` after the close: prices, then live news read by Claude (R7-4) and the fast-event log (R10-1). Nothing in it trades or spends a test.
+- `news fetch` pulls the day's EODHD articles for the liquid half (about 20,000 of the 100,000 daily calls). `news score` prints a cost estimate only; it sends the Claude Haiku batch only with `--submit --max-usd X` (in the script: `NEWS_MAX_USD=1.00 ./nightly.sh`). `news collect` stores the scores the next night. Company names are replaced by "Company A" before scoring, and scores are stored append-only with the model and prompt version.
+- The brief shows a "News (shadow)" column once scores exist. It is never used to pick or trade until its pre-registered trial is read (research/plans/r7-4-llm-news-scoring.md).
+- `edgar-daily` reads tonight's Form 4s and 8-Ks straight from EDGAR with their acceptance times (and catches up on any missed weekday). Earnings 8-Ks keep their press release, which `news score` sends to Claude with the same prompt as news.
+- `events update` logs each news item, 8-K and insider buy with its real time, forward from the first run only, and fills in market-adjusted returns up to our next-open fill and 1, 5 and 21 days after it. `events report --month YYYY-MM` is the monthly summary by event type.
+- Keys: `ANTHROPIC_API_KEY` in ~/.bashrc, or `ant auth login`; install the SDK with `pip install -e ".[news]"`.
 
 ## Research group
 

@@ -74,10 +74,30 @@ When a test's confidence range includes both zero and the expected edge, record 
 
 ## Statuses in `ideas.csv`
 
-`backlog` (scored, not built) → `building` → `testing` → `passed` or `killed`. `parked` means waiting on data or on another idea. `dropped` means rejected at review, never built. Killed and dropped ideas stay in the file forever, with the reason, so the group doesn't rediscover them.
+`backlog` (scored, not built) → `building` → `testing` → `passed` or `killed`. `parked` means waiting on data or on another idea. `dropped` means rejected at review, never built. Killed and dropped ideas stay in the file forever, with the reason, so the group doesn't rediscover them. `live` means the idea is judged only by a forward paper test (see the speed rule).
+
+## The speed rule (Derek, 2026-12-04)
+
+Every idea gets a `speed`: how soon after the information appears most of the price move happens. Values: `immediate` (within about a day), `days`, `weeks`, `months`, `mixed` (a fast reaction plus a slower drift), or `none` (exits, audits, probes).
+
+- **`immediate` ideas are not backtested.** Our system decides after the close and buys at the next open, so most of a fast move is gone before we can trade it. Historical news timestamps are also often wrong or backfilled, which flatters backtests. These ideas get status `live`: events are logged nightly with their real timestamps, and the log measures how much of the move happens before and after our next-open fill (R10-1). After 6 months of events, an event type that still moves after the open gets one pre-registered paper trial. The log also tells us whether an intraday version would be worth building later.
+- **`mixed` ideas** split: the slow drift after the next open can be backtested where the data is deep enough; the fast part goes to the live log.
+- **`days`, `weeks`, `months`** are backtested as before. `python -m analyst.research check` refuses an `immediate` idea in backlog, building or testing.
 
 ## Rules that protect the results
 
 - Every variant tested counts as a trial for the multiple-testing bar, including the ones that fail and quick checks run in any tool.
 - The holdout years are opened once, only after an idea passes everything else.
 - An idea's expected return and kill rule are written before its first test and never edited afterwards. If you change your mind, add a new idea row.
+
+## Sources to scan (Derek's list, 2026-12-04)
+
+| Source | What it's good for | Expect |
+|---|---|---|
+| SSRN (ssrn.com) and arXiv q-fin (arxiv.org/archive/q-fin) | Academic papers, free | The main source; check sample, liquid stocks, costs, out-of-sample |
+| Concretum Group (concretumgroup.com/papers) | Practitioner papers, many intraday (ORB, intraday momentum, VWAP) | Mostly the intraday or live bucket under the speed rule |
+| Quantocracy (quantocracy.com) | Daily aggregator of quant blogs | Discovery of new authors |
+| QuantConnect research (quantconnect.com/research) | Community replications of papers | Useful as a second opinion; usually no cost model |
+| Alvarez Quant Trading, Ernie Chan, Robot Wealth, Unger Academy | Tested short-term equity, mean reversion and futures ideas | Mostly price-only; round 8 rule applies |
+
+Blog backtests are treated like unrefereed working papers: halve the result, and require costs and a period after the idea was written down.

@@ -3,8 +3,11 @@ cache/
 runs/*/
 !runs/log.csv
 !runs/holdout.json
+!runs/factory/
+runs/factory/nightly.log
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 .env
+runs/factory/dashboard.html

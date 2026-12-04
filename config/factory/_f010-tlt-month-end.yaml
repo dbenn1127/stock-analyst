@@ -1,0 +1,23 @@
+# Waiting on a new rule `month_end` in analyst/factory/rules.py. Remove the leading underscore to queue it.
+id: f010-tlt-month-end
+title: Hold long-term Treasury bonds (TLT) only over the last few trading days of each month
+idea: >
+  Buy TLT a few trading days before month-end and sell on the last trading day (or a day or
+  two into the new month). Cash for the rest of the month. About 12 short trades a year.
+edge: >
+  Bond index funds, pension funds and balanced funds must buy longer bonds around month-end:
+  bond indexes lengthen on the last day of the month, and stock/bond funds rebalance. That
+  predictable buying has pushed Treasury prices up in the last days of the month.
+who_loses: >
+  Index-tracking and liability-matching bond buyers, who must trade at month-end to match
+  their benchmark and accept paying a little more for it.
+source: >
+  Hartley and Schwarz (2019) Predictable End-of-Month Treasury Returns; practitioner tests on TLT
+  2002-2025 (Robot Wealth; Beyond Passive, April 2026: last 5 days, Sharpe near 1 on those
+  days, but a flat stretch in 2023-2024). Idea R16-1.
+rule: month_end
+tickers: [TLT]
+grid:
+  last_days: [3, 4, 5, 6, 7]
+  first_days: [0, 1, 2]
+fixed: {}

@@ -18,7 +18,8 @@ import pandas as pd
 
 COLUMNS = ["run_id", "time", "kind", "name", "test_no", "headline", "p_value", "bar",
            "gates_passed", "gates_total", "features", "data_version", "code_hash", "feature_code", "note", "metrics"]
-TEST_KINDS = ("screen", "setup", "model", "portfolio", "neutral", "book")
+TEST_KINDS = ("screen", "setup", "model", "portfolio", "neutral")
+# kind "book": a test's economics (G4), logged with that test's number; it doesn't count as a new test
 
 
 def _runs(settings: dict) -> Path:

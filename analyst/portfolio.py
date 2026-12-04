@@ -64,7 +64,7 @@ def _cfg(settings: dict, overrides: dict | None = None) -> dict:
     return cfg
 
 
-PLAN_KEYS = {"hold_days", "hold_rank", "band_exit", "buy_rank", "veto", "rebalance_days", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
+PLAN_KEYS = {"hold_days", "hold_rank", "band_exit", "buy_rank", "veto", "rebalance_days", "rebalance_offset", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
              "extend_if_high", "exit_conviction", "min_conviction"}
 
 
@@ -80,6 +80,7 @@ def plan_overrides(exp: dict) -> dict:
           veto: [avoid_list]          # never buy a name whose indicator reads 1 that day
           hold_days: 20               # time limit, a backstop when band_exit is on
           rebalance_days: 21          # trade only every 21 trading days (stops still act daily)
+          rebalance_offset: 5         # first trade 5 days into the cycle (book results average several offsets)
 
     Order of precedence: settings.yaml, then the plan, then --vary / --set on the command line.
     """
@@ -134,6 +135,7 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
         raise SystemExit("band_exit needs hold_rank (e.g. 60 for 20 slots).")
     buy_rank = cfg.get("buy_rank")
     every = int(cfg.get("rebalance_days") or 1)
+    offset = int(cfg.get("rebalance_offset") or 0) % every
     first_day = None
     vetoes = cfg.get("veto") or []
     if isinstance(vetoes, str):
@@ -263,7 +265,7 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
         order = np.lexsort((-cev, -cconv))
         rank_today = {j: r for r, j in enumerate(cj[order], start=1)} if hold_rank else {}
         first_day = d if first_day is None else first_day
-        rebalance = (d - first_day) % every == 0  # between rebalances only stops act
+        rebalance = (d - first_day) % every == offset  # between rebalances only stops act
         exits = {}
         for j, h in book.items():
             conv_now = today.get(j, 0.0)
@@ -348,9 +350,60 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
     holdings = _holdings_table(book, Cf, d, daily["equity"].iloc[-1], dates)
     bench = _benchmark(panel, cfg, daily.index)
     daily["benchmark"] = bench / bench.iloc[0] * equity0
+    daily["spy"] = _buy_and_hold(panel, labels, cfg, daily.index, equity0)
     risk_now, alerts, breaches = _risk(panel, cfg, daily, book, Cf, d, beta, R)
     metrics = _metrics(daily, trades, panel, labels)
+    metrics["spy_name"] = cfg.get("second_benchmark", "SPY")
     return SimResult(daily, trades, holdings, risk_now, alerts, metrics, cfg, breaches, orders)
+
+
+def offsets_for(every: int, n: int) -> list[int]:
+    """`n` starting days spread evenly across a rebalance cycle of `every` days (fewer if the cycle is short)."""
+    return sorted({round(k * every / n) for k in range(n)}) if every > 1 else [0]
+
+
+def staggered(panel, labels, pred, settings: dict, overrides: dict | None = None, n: int = 4):
+    """Research R12-3: one book split into equal tranches that rebalance on days spread evenly across
+    the cycle, so a result doesn't hang on which day the calendar happened to start. Returns the
+    combined result (each tranche a 1/k share of the money) and a table of each offset on its own."""
+    overrides = dict(overrides or {})
+    every = int(_cfg(settings, overrides).get("rebalance_days") or 1)
+    offs = offsets_for(every, n)
+    sims = [simulate(panel, labels, pred, settings, {**overrides, "rebalance_offset": o}) for o in offs]
+    if len(sims) == 1:
+        return sims[0], None
+    k = len(sims)
+    idx = sims[0].daily.index
+    num = [c for c in sims[0].daily.columns if c not in ("benchmark", "spy") and pd.api.types.is_numeric_dtype(sims[0].daily[c])]
+    daily = sum(s.daily[num].reindex(idx) for s in sims) / k
+    for c in ("equity", "cash"):
+        daily[c] = sum(s.daily[c].reindex(idx) for s in sims) / k  # k tranches of 1/k of the money each
+    daily["drawdown"] = daily["equity"] / daily["equity"].cummax() - 1
+    daily["stress"] = sims[0].daily["stress"].reindex(idx)
+    daily["benchmark"] = sims[0].daily["benchmark"]
+    daily["spy"] = sims[0].daily["spy"]
+    tr = []
+    for o, s in zip(offs, sims):
+        if len(s.trades):
+            t = s.trades.copy()
+            for c in ("value", "cost", "pnl", "shares"):
+                if c in t:
+                    t[c] = t[c] / k
+            t["offset"] = o
+            tr.append(t)
+    trades = pd.concat(tr, ignore_index=True).sort_values("date", kind="stable") if tr else sims[0].trades
+    metrics = _metrics(daily, trades, panel, labels)
+    by_offset = pd.DataFrame([{"offset (days)": o, "per yr": s.metrics["cagr"], "Sharpe": s.metrics["sharpe"],
+                               "max DD": s.metrics["max_drawdown"], "p": s.metrics["p"]}
+                              for o, s in zip(offs, sims)]).set_index("offset (days)")
+    metrics["offsets"] = offs
+    metrics["spy_name"] = sims[0].metrics.get("spy_name", "SPY")
+    metrics["offset_cagr_best"] = float(by_offset["per yr"].max())
+    metrics["offset_cagr_worst"] = float(by_offset["per yr"].min())
+    first = sims[0]
+    params = {**first.params, "rebalance_offset": offs}
+    return SimResult(daily, trades, first.holdings, first.risk_now, first.alerts, metrics, params,
+                     first.breaches, first.orders), by_offset
 
 
 def _orders_table(sells, buys, book, tickers, Cf, C, d, sectors, conv_today: dict) -> pd.DataFrame:
@@ -388,6 +441,34 @@ def _benchmark(panel, cfg: dict, idx: pd.DatetimeIndex) -> pd.Series:
     if name != "universe" and name in panel.close.columns:
         return panel.close[name].reindex(idx).ffill()
     return panel.market_index.reindex(idx)
+
+
+def _buy_and_hold(panel, labels, cfg: dict, idx: pd.DatetimeIndex, equity0: float) -> pd.Series:
+    """The always-on second benchmark: buy `second_benchmark` (default SPY) on the first day and hold,
+    dividends reinvested (adjusted close), after one round trip of trading cost. Blank if not in the data."""
+    name = cfg.get("second_benchmark", "SPY")
+    if not name or name not in panel.close.columns:
+        return pd.Series(np.nan, index=idx)
+    px = panel.close[name].reindex(idx).ffill()
+    first = px.first_valid_index()
+    if first is None:
+        return pd.Series(np.nan, index=idx)
+    cost = 0.0
+    if name in labels.cost.columns:
+        c = labels.cost[name].reindex(idx).ffill().bfill().get(first, np.nan)
+        cost = float(c) if np.isfinite(c) else 0.0
+    return px / px[first] * equity0 * (1 - cost)
+
+
+def benchmark_table(m: dict, equity0: float) -> pd.DataFrame:
+    """Strategy, equal-weight universe and buy-and-hold SPY side by side."""
+    rows = [("Strategy", m.get("cagr"), m.get("sharpe"), m.get("max_drawdown"), m.get("final_equity")),
+            ("Equal-weight universe", m.get("bench_cagr"), m.get("bench_sharpe"), m.get("bench_max_drawdown"),
+             m.get("bench_final")),
+            (f"{m.get('spy_name', 'SPY')} buy and hold", m.get("spy_cagr"), m.get("spy_sharpe"),
+             m.get("spy_max_drawdown"), m.get("spy_final"))]
+    t = pd.DataFrame(rows, columns=["", "per yr", "Sharpe", "max DD", f"${equity0:,.0f} became"]).set_index("")
+    return t.round({"per yr": 4, "Sharpe": 2, "max DD": 4, f"${equity0:,.0f} became": 0})
 
 
 def _holdings_table(book, Cf, d, equity, dates) -> pd.DataFrame:
@@ -460,6 +541,8 @@ def _metrics(daily: pd.DataFrame, trades: pd.DataFrame, panel, labels) -> dict:
                 "max_drawdown": float((eq / eq.cummax() - 1).min()), "bench_max_drawdown": np.nan,
                 "p": np.nan, "regimes": {}}
     years = len(r) / 252
+    extra = {"bench_final": float(bm.iloc[-1])}
+    sp = daily["spy"].dropna() if "spy" in daily else pd.Series(dtype=float)
     cagr = lambda s: (s.iloc[-1] / s.iloc[0]) ** (1 / years) - 1 if years > 0 else np.nan  # noqa: E731
     sharpe = lambda x: x.mean() / x.std() * np.sqrt(252) if x.std() > 0 else np.nan  # noqa: E731
     dd = lambda s: float((s / s.cummax() - 1).min())  # noqa: E731
@@ -487,6 +570,9 @@ def _metrics(daily: pd.DataFrame, trades: pd.DataFrame, panel, labels) -> dict:
         "avg_days_held": float(sells["days_held"].mean()) if len(sells) else np.nan,
         "stress_days": float(daily["stress"].mean()),
         "regimes": {k: float(v * 252) for k, v in reg["mean"].items()},
+        **extra,
+        **({"spy_cagr": cagr(sp), "spy_sharpe": sharpe(sp.pct_change().dropna()), "spy_max_drawdown": dd(sp),
+            "spy_final": float(sp.iloc[-1])} if len(sp) > 5 else {}),
     }
 
 
@@ -520,7 +606,10 @@ def charts(sim: SimResult, path) -> None:
     d = sim.daily
     fig, ax = plt.subplots(3, 1, figsize=(10, 9), sharex=True, gridspec_kw={"height_ratios": [3, 1.3, 1.3]})
     ax[0].plot(d.index, d["equity"], label="Portfolio", color="#2f6fd6", lw=1.6)
-    ax[0].plot(d.index, d["benchmark"], label="Market", color="#8a8f98", lw=1.2)
+    ax[0].plot(d.index, d["benchmark"], label="Equal-weight universe", color="#8a8f98", lw=1.2)
+    if "spy" in d and d["spy"].notna().any():
+        ax[0].plot(d.index, d["spy"], label=f"{sim.params.get('second_benchmark', 'SPY')} buy and hold",
+                   color="#c98a2b", lw=1.0)
     ax[0].set_ylabel("Account value ($)")
     ax[0].legend(frameon=False, loc="upper left")
     ax[0].yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"${v / 1000:,.0f}k"))

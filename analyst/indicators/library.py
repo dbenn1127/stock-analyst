@@ -133,6 +133,27 @@ def filing_8k(p, window=5, before=1, earnings=0):
 
 
 @indicator(family="event")
+def insider_cluster(p, window=21, min_insiders=2):
+    """1 if at least `min_insiders` distinct officers or directors made non-routine open-market
+    purchases ($10k+) that became knowable in the last `window` trading days (research R8-1).
+    Purchases are matched to tickers by the issuer's SEC company id, so delisted and renamed
+    listings are covered.
+    Blank before 2009: the routine test needs 3 years of history and the SEC data starts in 2006.
+    Needs `python -m analyst fetch-insiders` (synthetic data: all 0)."""
+    from analyst.data import insiders
+
+    buys = insiders.load(p.settings)
+    if buys is None and p.settings.get("source") != "synthetic":
+        raise SystemExit("insider_cluster needs the SEC insider data: run `python -m analyst fetch-insiders` first.")
+    count = insiders.knowable_buyers(p.dates, p.tickers, p.close.to_numpy(), buys, window,
+                                     insiders.company_columns(p))
+    out = pd.DataFrame((count >= min_insiders).astype("float32"), index=p.dates, columns=p.tickers)
+    out = out.where(p.close.notna())
+    out.loc[out.index < pd.Timestamp("2009-01-01")] = np.nan
+    return out
+
+
+@indicator(family="event")
 def filing_coverage(p):
     """1 for stocks whose 8-K filings were looked up on EDGAR (listed today), 0 for the rest."""
     from analyst.data.filings import knowable_table, load_8k
@@ -287,11 +308,337 @@ def composite_parts(p) -> list[tuple[str, np.ndarray, np.ndarray | None]]:
     return out
 
 
+# --- company financials (SEC XBRL, research R8-2) ------------------------------------------------
+def _xbrl(p, field, carry=True):
+    from analyst.data import xbrl
+
+    facts, ciks = xbrl.load_for_panel(p)
+    if facts is None:
+        if p.settings.get("source") != "synthetic":
+            raise SystemExit("This indicator needs SEC XBRL data: run `python -m analyst fetch-xbrl` first.")
+        return pd.DataFrame(np.nan, index=p.dates, columns=p.tickers, dtype="float32")
+    if field in xbrl.FIELDS_V2 and not (facts["field"] == field).any():
+        raise SystemExit(f"The stored XBRL data predates `{field}`: run `python -m analyst fetch-xbrl` again "
+                         "(it re-reads the downloaded file, no new download).")
+    return xbrl.field_frame(p, facts, field, ciks, carry).where(p.close.notna())
+
+
+def _shares_today_basis(p):
+    from analyst.data import xbrl
+
+    known = _xbrl(p, "shares", carry=False)
+    adj = known * xbrl.split_factor(p)  # on the day each count became known
+    return adj.ffill(limit=xbrl.STALE_DAYS).where(p.close.notna())
+
+
+@indicator(family="fundamental")
+def gross_profitability(p):
+    """(Revenue - cost of revenue) over assets, trailing 4 quarters, as first filed (Novy-Marx 2013)."""
+    return _xbrl(p, "gross_profit_ratio")
+
+
+@indicator(family="fundamental")
+def accruals(p):
+    """(Net income - operating cash flow) over average assets, trailing 4 quarters (Sloan 1996)."""
+    return _xbrl(p, "accruals")
+
+
+@indicator(family="fundamental")
+def asset_growth(p):
+    """Assets over assets a year earlier, minus 1, as first filed (Cooper, Gulen & Schill 2008)."""
+    return _xbrl(p, "asset_growth")
+
+
+@indicator(family="fundamental")
+def share_issuance(p, days=252):
+    """log of split-adjusted shares outstanding now over `days` trading days earlier (Pontiff & Woodgate 2008)."""
+    sh = _shares_today_basis(p)
+    return np.log(sh / sh.shift(days))
+
+
+@indicator(family="fundamental")
+def market_cap(p):
+    """Shares outstanding (latest filing, adjusted for later splits) x the price as it traded."""
+    from analyst.data import xbrl
+
+    sh = _shares_today_basis(p)
+    raw = p.close_raw if p.close_raw is not None else p.close
+    return sh / xbrl.split_factor(p) * raw
+
+
+@indicator(family="fundamental")
+def turnover(p, window=21):
+    """Average daily share volume over `window` days / shares outstanding (both split-adjusted)."""
+    sh = _shares_today_basis(p)
+    return p.volume.rolling(window, min_periods=int(window * 0.66)).mean() / sh
+
+
+@indicator(family="fundamental")
+def book_to_market(p):
+    """Stockholders' equity (latest filing) over market cap. Negative equity stays negative (R13-1)."""
+    return _xbrl(p, "equity") / market_cap(p)
+
+
+@indicator(family="fundamental")
+def earnings_yield(p):
+    """Net income over the trailing 4 quarters, over market cap: the inverse of P/E, so losses rank low (R13-1)."""
+    return _xbrl(p, "net_income_ttm") / market_cap(p)
+
+
+@indicator(family="fundamental")
+def roe(p):
+    """Trailing-4-quarter net income over stockholders' equity, positive equity only (R13-2)."""
+    return _xbrl(p, "roe")
+
+
+@indicator(family="fundamental")
+def leverage(p):
+    """Total liabilities over total assets, as first filed (R13-2)."""
+    return _xbrl(p, "leverage")
+
+
+@indicator(family="fundamental")
+def sue(p):
+    """Seasonal earnings surprise: quarterly EPS minus the same quarter a year before, over the
+    standard deviation of that change in the 8 quarters before; knowable at the filing (R13-3)."""
+    return _xbrl(p, "sue")
+
+
+# --- insider purchases beyond the cluster flag (R9-1 inputs) -------------------------------------
+def _insider_buys(p):
+    from analyst.data import insiders
+
+    buys = insiders.load(p.settings)
+    if buys is None and p.settings.get("source") != "synthetic":
+        raise SystemExit("This indicator needs the SEC insider data: run `python -m analyst fetch-insiders` first.")
+    return buys
+
+
+def _insider_frame(p, values: np.ndarray) -> pd.DataFrame:
+    out = pd.DataFrame(values, index=p.dates, columns=p.tickers).where(p.close.notna())
+    out.loc[out.index < pd.Timestamp("2009-01-01")] = np.nan  # the routine rule needs 3 years of history
+    return out
+
+
+@indicator(family="event")
+def insider_buyers(p, window=21):
+    """Number of distinct officers or directors with a non-routine open-market purchase that became
+    knowable in the last `window` trading days (0 when none). Blank before 2009."""
+    from analyst.data import insiders
+
+    return _insider_frame(p, insiders.knowable_buyers(p.dates, p.tickers, p.close.to_numpy(), _insider_buys(p), window,
+                                                         insiders.company_columns(p)))
+
+
+@indicator(family="event")
+def insider_buy_size(p, window=21):
+    """Dollars of non-routine insider purchases knowable in the last `window` days, over the stock's
+    average daily dollar volume (0 when none). Blank before 2009."""
+    from analyst.data import insiders
+
+    dollars = insiders.buy_dollars(p.dates, p.tickers, p.close.to_numpy(), _insider_buys(p), window,
+                                   insiders.company_columns(p))
+    adv = p.avg_dollar_volume.to_numpy()
+    with np.errstate(all="ignore"):
+        return _insider_frame(p, np.where(adv > 0, dollars / adv, np.nan).astype("float32"))
+
+
+@indicator(family="event")
+def insider_days_since(p, cap=252):
+    """Trading days since the latest non-routine insider purchase became knowable; blank when there
+    was none in the last `cap` days (the trees read blank as "no recent buying")."""
+    from analyst.data import insiders
+
+    return _insider_frame(p, insiders.days_since_buy(p.dates, p.tickers, p.close.to_numpy(), _insider_buys(p), cap,
+                                                        insiders.company_columns(p)))
+
+
+@indicator(family="event")
+def insider_officer_share(p, window=63):
+    """Share of the non-routine purchases knowable in the last `window` days that were made by
+    officers (the rest by directors). Blank with no purchases, or before `fetch-insiders` is rerun
+    to store roles."""
+    from analyst.data import insiders
+
+    return _insider_frame(p, insiders.officer_share(p.dates, p.tickers, p.close.to_numpy(), _insider_buys(p), window,
+                                                       insiders.company_columns(p)))
+
+
+@indicator(family="event")
+def days_to_earnings(p, cap=126):
+    """Trading days until the expected next earnings report: the same report a year ago (an 8-K with
+    Item 2.02) plus 252 trading days. 0 on the expected day; blank when none is expected within
+    `cap` days or the company's 8-Ks weren't looked up. Uses only filings already knowable."""
+    from analyst.data.filings import knowable_table, load_8k
+
+    found = load_8k(p.settings)
+    if found is None and p.settings.get("source") != "synthetic":
+        raise SystemExit("days_to_earnings needs 8-K data: run `python -m analyst fetch-filings` first.")
+    events, covered = knowable_table(p.dates, p.tickers, found, "2.02")
+    n, m = events.shape
+    nxt = np.full((n, m), 10 ** 9, dtype=np.int32)
+    if n > 252:
+        hit = events[:n - 252] > 0  # an earnings day d expects the next at d + 252
+        rows = np.arange(252, n, dtype=np.int32)[:, None]
+        nxt[252:] = np.where(hit, rows, np.int32(10 ** 9))
+    nxt = np.minimum.accumulate(nxt[::-1], axis=0)[::-1]  # the next expected day at or after each day
+    gap = (nxt - np.arange(n, dtype=np.int32)[:, None]).astype("float32")
+    gap[(gap > cap) | ~covered[None, :]] = np.nan
+    return pd.DataFrame(gap, index=p.dates, columns=p.tickers).where(p.close.notna())
+
+
+# --- price context for R9-1 ---------------------------------------------------------------------
+@indicator(family="momentum")
+def momentum_12_1(p):
+    """Return from 252 to 21 trading days ago (12 months, skipping the latest month)."""
+    return p.close.shift(21) / p.close.shift(252) - 1
+
+
+@indicator(family="trend")
+def near_high(p, window=252):
+    """Close over the highest close of the last `window` days (1 = at the 52-week high)."""
+    return p.close / p.close.rolling(window, min_periods=int(window * 0.8)).max()
+
+
+# --- live news read by Claude (research R7-4, shadow only) --------------------------------------
+def _news(p, value):
+    from analyst import news
+
+    t = news.daily_table(p, value)
+    return pd.DataFrame(np.nan, index=p.dates, columns=p.tickers, dtype="float32") if t is None else t
+
+
+@indicator(family="news")
+def news_tone(p, window=21):
+    """Average of direction x surprise over articles in the last `window` days (blank with no news).
+    Live only: scores exist from the first night of `news score`."""
+    n = _news(p, "count").rolling(window, min_periods=1).sum()
+    return (_news(p, "tone").rolling(window, min_periods=1).sum() / n.where(n > 0)).where(p.close.notna())
+
+
+@indicator(family="news")
+def news_material(p, window=21, base=63):
+    """Articles with new information in the last `window` days over the stock's own `base`-day pace."""
+    m = _news(p, "material")
+    recent = m.rolling(window, min_periods=1).sum()
+    normal = m.rolling(base, min_periods=window).sum() * window / base
+    return (recent / normal.where(normal > 0)).where(p.close.notna())
+
+
+@indicator(family="news")
+def news_long_horizon(p, window=21):
+    """Share of the last `window` days' articles whose effect plays out over months."""
+    n = _news(p, "count").rolling(window, min_periods=1).sum()
+    return (_news(p, "months").rolling(window, min_periods=1).sum() / n.where(n > 0)).where(p.close.notna())
+
+
+# --- dividends (research R12-4, context for R9-1) -------------------------------------------------
+def dividend_days(close_raw: pd.DataFrame, close: pd.DataFrame, lo=2e-4, hi=0.2) -> pd.DataFrame:
+    """True on ex-dividend days, read from the adjustment factor (raw close / adjusted close): on an
+    ex-date it drops by about dividend / price. Drops under `lo` are rounding; over `hi` are splits."""
+    q = (close_raw / close).ffill()
+    step = q / q.shift(1)
+    return (step < 1 - lo) & (step > 1 - hi)
+
+
+@indicator(family="fundamental")
+def paid_dividend(p, window=252):
+    """1 if the stock went ex-dividend in the last `window` trading days, else 0 (point-in-time by
+    ex-date; needs raw closes, so blank on data without them). Use raw as context."""
+    if p.close_raw is None:
+        return pd.DataFrame(np.nan, index=p.dates, columns=p.tickers)
+    ex = dividend_days(p.close_raw, p.close).astype("float32")
+    seen = p.close.notna().astype("float32").rolling(window, min_periods=1).sum()
+    out = (ex.rolling(window, min_periods=1).max() > 0).astype("float32")
+    return out.where(p.close.notna() & (seen >= min(window, 63)))
+
+
+# --- sector bubble signs (research R11-7, Greenwood, Shleifer & You 2019; for R9-1, used raw) -----
+def _sector_weights(p):
+    """Previous day's market cap (XBRL) as weights; 252-day average dollar volume where there's no
+    XBRL data yet (`fetch-xbrl` not run, or synthetic data)."""
+    try:
+        w = market_cap(p)
+    except SystemExit:
+        w = None
+    if w is None or not w.notna().to_numpy().any():
+        w = p.dollar_volume.rolling(252, min_periods=126).mean()
+    return w.where(p.universe).shift(1)
+
+
+def _sector_series(p, values=None):
+    """Per sector: (weighted daily return series, or the sector median of `values`), broadcast to members."""
+    sectors = p.assets["sector"].reindex(p.tickers) if p.assets is not None else pd.Series(index=p.tickers)
+    out = pd.DataFrame(np.nan, index=p.dates, columns=p.tickers, dtype="float64")
+    w = _sector_weights(p) if values is None else None
+    r = p.ret.where(p.universe)
+    for name in sectors.dropna().unique():
+        cols = (sectors == name).to_numpy()
+        if values is None:
+            ww = w.loc[:, cols].where(r.loc[:, cols].notna())
+            series = (r.loc[:, cols] * ww).sum(axis=1, min_count=1) / ww.sum(axis=1, min_count=1)
+        else:
+            series = values.loc[:, cols].where(p.universe.loc[:, cols]).median(axis=1)
+        out.loc[:, cols] = np.repeat(series.to_numpy()[:, None], cols.sum(), axis=1)
+    return out
+
+
+def _weighted_universe_ret(p):
+    w = _sector_weights(p)
+    r = p.ret.where(p.universe)
+    w = w.where(r.notna())
+    return (r * w).sum(axis=1, min_count=1) / w.sum(axis=1, min_count=1)
+
+
+@indicator(family="sector")
+def sector_runup(p, window=504):
+    """The stock's sector's value-weighted return over `window` days minus the universe's (two years:
+    the bubble screen of Greenwood, Shleifer & You). Same for every stock in a sector: use raw."""
+    sec = (1 + _sector_series(p).fillna(0)).cumprod()
+    mkt = (1 + _weighted_universe_ret(p).fillna(0)).cumprod()
+    rel = sec / sec.shift(window) - 1
+    return rel.sub(mkt / mkt.shift(window) - 1, axis=0).where(p.close.notna())
+
+
+@indicator(family="sector")
+def sector_acceleration(p, window=126):
+    """The sector's last `window`-day value-weighted return minus the `window` days before that."""
+    sec = (1 + _sector_series(p).fillna(0)).cumprod()
+    last = sec / sec.shift(window) - 1
+    return (last - last.shift(window)).where(p.close.notna())
+
+
+@indicator(family="sector")
+def sector_vol_change(p, window=63, lag=252):
+    """The sector's `window`-day volatility (value-weighted daily returns) minus its level `lag` days earlier."""
+    vol = _sector_series(p).rolling(window, min_periods=int(window * 0.66)).std()
+    return (vol - vol.shift(lag)).where(p.close.notna())
+
+
+@indicator(family="sector")
+def sector_issuance(p):
+    """Sector median of net share issuance (XBRL, last 12 months): a bubble sign when firms rush to sell stock."""
+    return _sector_series(p, share_issuance(p)).where(p.close.notna())
+
+
 # --- market-wide context --------------------------------------------------------------
 @indicator(family="market")
 def market_trend(p, window=200):
     """Equal-weight market index over its moving average, minus 1."""
     return p.market_index / p.market_index.rolling(window, min_periods=window).mean() - 1
+
+
+@indicator(family="market")
+def market_return(p, window=21):
+    """Equal-weight universe return over `window` days (21, 63, 252 = 1, 3, 12 months). Same for
+    every stock on a date: use raw, not ranked (research R11-2, for R9-1)."""
+    return p.market_index / p.market_index.shift(window) - 1
+
+
+@indicator(family="market")
+def market_vol(p, window=21):
+    """Standard deviation of the equal-weight universe's daily return over `window` days (raw, R11-2)."""
+    return p.market_ret.rolling(window, min_periods=int(window * 0.66)).std()
 
 
 @indicator(family="market")

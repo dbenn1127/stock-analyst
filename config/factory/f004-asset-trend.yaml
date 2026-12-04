@@ -1,0 +1,25 @@
+id: f004-asset-trend
+title: Hold each of five big asset classes only while it is above its long-term average
+idea: >
+  Split the sleeve equally across US stocks (SPY), foreign stocks (EFA), Treasury bonds (IEF),
+  gold (GLD) and real estate (VNQ). Hold each one only while its price is above its long-term
+  moving average; that slice sits in cash otherwise. Trades are rare (a few per asset per year).
+edge: >
+  Big asset classes trend: bear markets unfold over many months because the forces behind them
+  (recessions, rate cycles, deleveraging) are slow. Stepping out below the average has cut the
+  deep drawdowns while keeping most of the gains. Expect a smaller worst drop more than a higher
+  return. This is sleeve B in research/plans/r14-multi-strategy.md.
+who_loses: >
+  Investors who must add to falling assets or hold through them: pension funds rebalancing back
+  to fixed weights, target-date funds, and holders anchored on old prices who sell too slowly.
+source: >
+  Faber (2007) A Quantitative Approach to Tactical Asset Allocation; Moskowitz, Ooi and Pedersen
+  (2012) Time Series Momentum; Harvey, Rattray and van Hemert (2021) Strategic Risk Management ch. 1 and 4;
+  Concretum Group (2026) GTAA update. Idea R12-2.
+priority: 10                 # run first: this is sleeve B of the portfolio plan
+rule: trend_ma
+tickers: [SPY, EFA, IEF, GLD, VNQ]
+grid:
+  lookback: [100, 150, 200, 250, 300]
+  band: [0.0, 0.01, 0.02]
+fixed: {}
