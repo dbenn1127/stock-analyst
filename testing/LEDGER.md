@@ -578,9 +578,11 @@ error next to scoring them at zero, and the count bounds it.
 
 `python -m analyst wide --log` is cleared when A to F hold on one run.
 
-### 2026-12-04 · Sleeve A2 (covered calls) will be judged on PBP (set before anything was seen)
-Research couldn't get the Cboe covered-call index history. Agreed instead, before any A2 number
-has been looked at:
+### 2026-12-04 · Sleeve A2 (covered calls): judging on PBP is PROPOSED, WAITING FOR DEREK
+Research couldn't get the Cboe covered-call index history and has asked Derek to choose: judge A2
+on PBP, keep the Cboe index rule and wait, or drop the sleeve. Nothing about PBP against SPY is
+to be printed until he answers. If he picks PBP, these are the terms, written before any A2
+number has been looked at:
 - The judge is PBP (Invesco S&P 500 BuyWrite ETF), a fund Derek could hold, with fees already in
   its prices. The Cboe index is not used for the verdict even if it turns up later, so there is
   no second source to pick from.
