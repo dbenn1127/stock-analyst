@@ -1053,3 +1053,48 @@ taken off both the sleeve and SPY for the Sharpe only. Yearly return, drawdown a
 are unchanged. This makes the rule a little harder for a lower-volatility sleeve (about 0.03 to
 0.04 on the gap by my arithmetic from typical volatilities, not from A2's data). Only this
 version is printed. Asked of development; A2 runs after I have checked that change.
+
+### 2026-12-04 · Count check for the R9-1 book (free, counts only) · THE BUY BAR STAYS AT THE 98TH PERCENTILE, NOW FROZEN
+Derek ran `wide --book-counts` once (code 2621acc's rules, data version 030bd9924f60, the same as
+test 41; forecasts reproduce test 41's periods with correlation 1.0000). No return, price or dollar
+figure was printed and nothing was logged.
+
+**The reset rule, applied as written.** At the 98th percentile the median holdings are 27 (not
+under 10) and a name over the bar went unbought for want of a slot at 14% of checks (not over
+half). The bar stays at 98. It is frozen; nothing else in the book may change before the run.
+
+| bar | median holdings | cap binds | median over the bar | median buys | median sells |
+| --- | --- | --- | --- | --- | --- |
+| 95 | 49 | 69% | 61 | 15 | 14 |
+| 96 | 48 | 49% | 47 | 14 | 13 |
+| 97 | 40 | 29% | 33 | 12 | 11 |
+| **98** | **27** | **14%** | **20** | **7** | **8** |
+| 99 | 14 | 5% | 8 | 3 | 4 |
+| 99.5 | 7 | 3% | 4 | 1 | 2 |
+
+**What the counts say about the frozen book (98th percentile).**
+- Holdings float as Derek wanted: yearly medians run from 15 (2023) to 50 (2022), never empty
+  after the first weeks, at the cap of 50 for much of 2012 and 2022 (cap binding at 42% and 65%
+  of checks in those years, under 30% in every other year).
+- It trades more than "low turnover" suggests. One book makes about 10 buys and 10 sells at each
+  monthly check (averages 9.7 to 10.5 by start day; medians 7 and 8). Of about 6,000 holdings
+  that ended, 4,601 left their bucket's top fifth (median 42 trading days from the buy decision),
+  1,220 dropped out of the ranked set (median 21), 132 stopped trading (median 23; mostly
+  takeovers by the look of it, 1 in distress), 83 reached the 273-day limit, 1 data break. The
+  reason is in the forecasts: only 47% of the top fifth is still there one check later, 37% after
+  three, 24% after thirteen.
+- My arithmetic from these counts, not a result: 10 buys of 2% each is about 20% of the book a
+  month, about 2.4 times the book a year, or about 4.4 times a year per dollar that is in stocks.
+  At the roughly 0.25% round trip assumed earlier that is about 1.1% a year per dollar in stocks.
+  The run measures the real figure.
+- The long-hold rule mostly does not bind. This is a consequence of the frozen design, recorded
+  so nobody is surprised. A slower-trading book would be a different design and a new test,
+  after this one is read.
+
+**Sleeve A2 row count (same command, free).** BXM is daily for the whole window: 4,757 of SPY's
+4,760 trading days from 2006-01-03 to 2024-11-29 have a value (missing 2018-12-03, 2019-07-05,
+2020-10-16; those days are skipped for both series). PUT is daily from 2007-01-03 with no gaps.
+The data fits the rule as written. A2 still waits on the Sharpe-above-cash change.
+
+**Next:** development's reporting-only fix to the book, my check that it touches no trading
+rule, then Derek's one logged run (test 43).
