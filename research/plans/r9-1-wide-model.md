@@ -58,3 +58,14 @@ Price context also includes the market state: index 1-, 3- and 12-month return a
 Also added before any run (R11-7, round 11): sector bubble signs `sector_runup` (504 days), `sector_acceleration` (126), `sector_vol_change` (63, lag 252) and `sector_issuance`. They have one value per sector per date and are passed raw.
 
 Also added before any run (round 13): value (`book_to_market`, `earnings_yield`), quality extras (`roe`, `leverage`) and `sue` (seasonal EPS surprise), all from XBRL by filed date and ranked within the day. A simple equal-weight rank composite of the fundamental and momentum features (R13-6) is reported beside R9-1 as a description, not as a separate trial.
+
+## Build choices confirmed, 2026-12-04 (before any real-data run; build 9264d70)
+
+- Rows start 2009-01-01 (insider features are blank earlier), so the first out-of-sample year is 2012. That gives roughly 150 non-overlapping 21-day periods before the holdout.
+- 38 features. Financial and price features are ranked within the day's liquid half. Flags, counts, day counts, market, sector and dividend values go in raw.
+- No news family (no archive before 2021). Live news scores join later under the plan's 3-year rule.
+- `leverage` = total liabilities ÷ assets. `sue` = EPS change vs the same quarter a year earlier ÷ the SD of that change over the prior 8 quarters (at least 4), capped at ±10.
+- `days_to_earnings` = last year's Item 2.02 date + 252 trading days, blank beyond 126.
+- A feature with no values in a fold's training years is left out of that fold.
+- R13-6 benchmark = equal-weight average of ten signed ranks (+gross profitability, −accruals, −asset growth, −share issuance, +book-to-market, +earnings yield, +ROE, −leverage, +SUE, +12-1 momentum). A name with fewer than 4 of them gets the neutral rank and stays in the cross-section (it isn't dropped).
+- The cost-aware portfolio layer (G4) is built only if G1 clears.
