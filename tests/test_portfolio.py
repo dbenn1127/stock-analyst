@@ -144,3 +144,28 @@ def test_veto_and_buy_rank(panel, settings, pred):
     p["rank"] = p.groupby("di").cumcount() + 1
     rank = {(int(di), t): r for di, t, r in zip(p["di"], p["ticker"].astype(str), p["rank"])}
     assert all(rank[(pos[pd.Timestamp(b["date"])] - 1, b["ticker"])] <= 10 for _, b in buys.iterrows())
+
+
+def test_rebalance_days_trades_only_on_schedule(panel, settings, pred):
+    labels = compute_labels(panel)
+    sim = simulate(panel, labels, pred, settings, {"rebalance_days": 21, "hold_rank": 40, "band_exit": True,
+                                                   "stop_atr": None})
+    pos = {d: i for i, d in enumerate(panel.dates)}
+    first = int(pred["di"].min())
+    t = sim.trades[sim.trades["reason"] != "data break"]
+    decided = np.array([pos[pd.Timestamp(d)] - 1 for d in t["date"]])
+    assert len(decided) and ((decided - first) % 21 == 0).all()
+
+
+def test_score_experiment_trades_the_feature_as_is(panel, settings, tmp_path):
+    from analyst.features import feature
+    f = tmp_path / "s.yaml"
+    f.write_text("name: s\ntype: score\nfeature: ret:window=20\nplan: {buy_rank: 5}\n")
+    exp = load_experiment(f)
+    labels = compute_labels(panel)
+    p = walk_forward(panel, labels, runlog.holdout_start(settings, panel.dates), exp)
+    raw = feature(panel, "ret:window=20").to_numpy()
+    assert np.allclose(p["ev"], raw[p["di"], p["tj"]], rtol=1e-5)
+    day = p[p["di"] == p["di"].iloc[0]]
+    assert day["conviction"].max() == 100 and day.loc[day["ev"].idxmax(), "conviction"] == 100
+    assert p.attrs["kind"] == "score"

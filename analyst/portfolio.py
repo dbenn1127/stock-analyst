@@ -64,7 +64,7 @@ def _cfg(settings: dict, overrides: dict | None = None) -> dict:
     return cfg
 
 
-PLAN_KEYS = {"hold_days", "hold_rank", "band_exit", "buy_rank", "veto", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
+PLAN_KEYS = {"hold_days", "hold_rank", "band_exit", "buy_rank", "veto", "rebalance_days", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
              "extend_if_high", "exit_conviction", "min_conviction"}
 
 
@@ -79,6 +79,7 @@ def plan_overrides(exp: dict) -> dict:
           buy_rank: 20                # only buy names ranked in the day's top 20
           veto: [avoid_list]          # never buy a name whose indicator reads 1 that day
           hold_days: 20               # time limit, a backstop when band_exit is on
+          rebalance_days: 21          # trade only every 21 trading days (stops still act daily)
 
     Order of precedence: settings.yaml, then the plan, then --vary / --set on the command line.
     """
@@ -132,6 +133,8 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
     if cfg.get("band_exit") and not hold_rank:
         raise SystemExit("band_exit needs hold_rank (e.g. 60 for 20 slots).")
     buy_rank = cfg.get("buy_rank")
+    every = int(cfg.get("rebalance_days") or 1)
+    first_day = None
     vetoes = cfg.get("veto") or []
     if isinstance(vetoes, str):
         vetoes = [vetoes]
@@ -259,12 +262,16 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
         today = dict(zip(cj, cconv))
         order = np.lexsort((-cev, -cconv))
         rank_today = {j: r for r, j in enumerate(cj[order], start=1)} if hold_rank else {}
+        first_day = d if first_day is None else first_day
+        rebalance = (d - first_day) % every == 0  # between rebalances only stops act
         exits = {}
         for j, h in book.items():
             conv_now = today.get(j, 0.0)
             held = d - h.entry_di
             if stop_live[d] and np.isfinite(C[d, j]) and C[d, j] <= h.stop:
                 exits[j] = "stop"
+            elif not rebalance:
+                continue
             elif band_exit and rank_today.get(j, np.inf) > hold_rank:
                 exits[j] = "left the hold band"  # the reason to own it is gone
             elif held >= hold_days and not (cfg.get("extend_if_high", True) and conv_now >= conv_cfg["high"]):
@@ -274,7 +281,7 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
 
         cands = [(cj[i], cconv[i]) for r, i in enumerate(order, start=1)
                  if cconv[i] >= cfg["min_conviction"] and cj[i] not in book and np.isfinite(C[d, cj[i]])
-                 and (buy_rank is None or r <= buy_rank) and (veto is None or not veto[d, cj[i]])]
+                 and (buy_rank is None or r <= buy_rank) and (veto is None or not veto[d, cj[i]])] if rebalance else []
         free = max_pos - (len(book) - len(exits))
         chosen = cands[:max(0, free)]
         rest = cands[max(0, free):]

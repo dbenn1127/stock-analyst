@@ -1,0 +1,25 @@
+# Research R6-2 (test 40 after the 2026-12-04 amendment): the frozen composite, traded as it is.
+# Component list, signs and equal weights are frozen in research/rounds/round-06.md; changing any
+# of them is a new idea and a new trial. No model is fitted (type: score), so no fold can flip a sign.
+#
+# G1 is the style-neutral spread:   python -m analyst neutral composite_r6_2   (--se-only first)
+# G4 is this book, after costs:     python -m analyst portfolio config/experiments/r6_2_composite.yaml
+# Needs a 21-day label: set labels.horizon: 21 in config/settings.yaml before the portfolio run.
+
+name: r6_2_composite
+type: score
+idea_id: R6-2
+hypothesis: Six weak, published signals averaged inside style buckets add up to a detectable buy-side edge of about +0.25% per 21 days before costs.
+
+feature: composite_r6_2
+
+plan:
+  buy_rank: 20                     # buy only from the day's top 20 scores
+  hold_rank: 60                    # keep while in the top 60 (3x the 20 slots)
+  band_exit: true
+  hold_days: 42                    # backstop: 2x the 21-day label
+  extend_if_high: false
+  stop: {kind: none}
+  swap_margin: 15
+  # rebalance_days: 21            # open question for research: trade monthly instead of checking the band daily
+  veto: [avoid_list]               # R6-1: never buy the liquid half's most volatile, lottery-like or hottest names

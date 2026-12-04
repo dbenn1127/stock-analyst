@@ -51,6 +51,10 @@ def load_experiment(path: str | Path) -> dict:
         raise SystemExit(f"{path}: a model experiment needs a `features` list.")
     if exp["type"] == "setup" and not exp.get("conditions"):
         raise SystemExit(f"{path}: a setup experiment needs a `conditions` list.")
+    if exp["type"] == "score":
+        if not exp.get("feature"):
+            raise SystemExit(f"{path}: a score experiment needs a `feature` (the score to trade, higher = buy).")
+        parse_spec(exp["feature"])
     for f in exp.get("features", []):
         parse_spec(f)  # fail fast on typos
     for c in exp.get("conditions", []):
@@ -191,10 +195,53 @@ def _evaluate_picks(panel, exp, date, excess, cost, picks, horizon, test_no, pro
 
 
 # --- model --------------------------------------------------------------------------------
+def score_predictions(panel, labels, hstart, exp: dict, holdout: bool = False) -> pd.DataFrame:
+    """A pre-registered score traded as it is, with no model fitted (experiment `type: score`).
+
+    Same test days as the walk-forward of a model. Conviction is the score's percentile among the
+    day's scored names x 100, and ev is the score itself, so the portfolio buys the highest scores.
+    Nothing is learned from the data, so no fold can flip the score's sign."""
+    from analyst.conviction import tiers
+
+    s = panel.settings
+    spec = parse_spec(exp["feature"])
+    dev, hold = date_windows(panel, labels, hstart)
+    if holdout:
+        test_dates = panel.dates[hold.to_numpy()]
+    else:
+        dev_dates = panel.dates[dev.to_numpy()]
+        test_dates = pd.DatetimeIndex(np.concatenate(
+            [t for _, t in folds(dev_dates, panel.dates, labels.horizon, s["backtest"]["first_test_year_after"])]
+            or [np.array([], dtype="datetime64[ns]")]))
+    if not len(test_dates):
+        raise SystemExit("Not enough history for a walk-forward test. Fetch more data or lower first_test_year_after.")
+    mask = pd.Series(panel.dates.isin(test_dates), index=panel.dates)
+    ds = build_dataset(panel, [spec], labels, mask)
+    score = ds.X[spec.id].to_numpy(dtype="float64")
+    ok = np.isfinite(score)
+    date = ds.date[ok]
+    score = score[ok]
+    pctile = pd.Series(score).groupby(date).rank(pct=True).to_numpy()
+    f32 = lambda a: np.asarray(a, dtype="float32")  # noqa: E731
+    n = int(ok.sum())
+    pred = pd.DataFrame({
+        "date": date, "di": ds.di[ok], "tj": ds.tj[ok], "excess": ds.excess[ok], "cost": ds.cost[ok],
+        "score": f32(score), "prob": f32(pctile), "ev": f32(score), "agreement": np.ones(n, dtype="float32"),
+        "uncertainty": np.zeros(n, dtype="float32"), "conviction": f32(pctile * 100),
+        "base_rate": np.float32(0.5)})
+    del ds
+    pred["ticker"] = pd.Categorical.from_codes(pred["tj"].to_numpy(), categories=panel.tickers)
+    pred["tier"] = pd.Categorical(tiers(pred["conviction"].to_numpy(), s))
+    pred.attrs.update({"kind": "score", "target": "none", "features": [spec.id], "folds": []})
+    return pred
+
+
 def walk_forward(panel, labels, hstart, exp: dict, holdout: bool = False) -> pd.DataFrame:
     """Out-of-sample predictions for every test day: one row per stock per day."""
     from analyst.conviction import tiers
 
+    if exp.get("type") == "score":
+        return score_predictions(panel, labels, hstart, exp, holdout)
     s = panel.settings
     h = labels.horizon
     specs = [parse_spec(f) for f in exp["features"]]
@@ -471,8 +518,8 @@ def run_portfolio(settings: dict, path: str, vary: list[str] | None = None, note
     from analyst.portfolio import money
 
     exp = load_experiment(path)
-    if exp["type"] != "model":
-        raise SystemExit("portfolio needs a model experiment (it trades on conviction scores).")
+    if exp["type"] not in ("model", "score"):
+        raise SystemExit("portfolio needs a model or score experiment (it trades on conviction scores).")
     if holdout:
         looks = runlog.holdout_looks(settings)
         if looks and not force:
@@ -559,7 +606,7 @@ def run(settings: dict, path: str, note: str = "") -> Result:
     exp = load_experiment(path)
     panel, labels, hstart = _context(settings)
     test_no = runlog.tests_so_far(settings) + 1
-    runner = run_model if exp["type"] == "model" else run_setup
+    runner = run_setup if exp["type"] == "setup" else run_model
     res = runner(panel, labels, hstart, exp, test_no)
     finish(settings, res, panel.version, note)
     return res
@@ -576,7 +623,7 @@ def holdout(settings: dict, path: str, force: bool = False, note: str = "") -> R
         return None
     exp = load_experiment(path)
     panel, labels, hstart = _context(settings)
-    runner = run_model if exp["type"] == "model" else run_setup
+    runner = run_setup if exp["type"] == "setup" else run_model
     res = runner(panel, labels, hstart, exp, test_no=0, holdout=True)
     run_id = finish(settings, res, panel.version, note or ("forced extra look" if looks else ""))
     runlog.record_look(settings, run_id, exp["name"])

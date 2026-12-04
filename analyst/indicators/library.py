@@ -252,8 +252,8 @@ def composite_parts(p) -> list[tuple[str, np.ndarray, np.ndarray | None]]:
        liquid half by turnover; turnover proxy = 21-day over 252-day average volume, because the
        data has no shares outstanding). Other names score the middle of their bucket.
     2. smooth path: minus information discreteness over the same days, where
-       ID = sign(return) x (share of down days - share of up days)
-    3. price over the 52-week high
+       ID = sign(the stock's own return) x (share of down days - share of up days)
+    3. price over the 52-week high (highest daily close over 252 days)
     4. minus the sector-relative 5-day return (short-term reversal)
     5. minus MAX, the largest daily return in 21 days
     6. calm volume shock: in the last 5 days, a day whose dollar volume was in the top 10% of its
@@ -270,9 +270,10 @@ def composite_parts(p) -> list[tuple[str, np.ndarray, np.ndarray | None]]:
     past = r.shift(3)
     up = (past > 0).astype("float32").where(past.notna()).rolling(21, min_periods=15).mean()
     down = (past < 0).astype("float32").where(past.notna()).rolling(21, min_periods=15).mean()
-    out.append(("smoothness", f32(-(np.sign(mom) * (down - up))), None))
-    del past, up, down, mom
-    high = p.high.rolling(252, min_periods=200).max()
+    raw = p.close.shift(3) / p.close.shift(24) - 1  # the stock's own return over the same days
+    out.append(("smoothness", f32(-(np.sign(raw) * (down - up))), None))
+    del past, up, down, mom, raw
+    high = p.close.rolling(252, min_periods=200).max()
     out.append(("near_52w_high", f32(p.close / high), None))
     del high
     out.append(("reversal_5d", f32(-rel_strength(p, window=5)), None))
