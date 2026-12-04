@@ -5,6 +5,7 @@
     fetch-reference       label tickers as stock / ETF / leveraged / inverse
     fetch-sectors         sector labels for stocks (free, from SEC EDGAR)
     fetch-filings         8-K filing dates and items for stocks (free, from SEC EDGAR)
+    news-probe            how far back EODHD news goes, for current and delisted stocks (diagnostic)
     build                 rebuild the panel from raw files
     indicators            list every indicator and its parameters
     screen SPEC...        test indicators one at a time (decile spread, IC)
@@ -83,6 +84,11 @@ def _cmd_fetch_sectors(s, a):
     from analyst.data import sectors
     sectors.fetch(s)
     _rebuild_if_prices(s)
+
+
+def _cmd_news_probe(s, a):
+    from analyst.data import newsprobe
+    newsprobe.run(s, a.tickers, a.max_pages)
 
 
 def _cmd_fetch_filings(s, a):
@@ -211,6 +217,10 @@ def main(argv=None) -> None:
                    ).set_defaults(fn=_cmd_fetch_sectors)
     sub.add_parser("fetch-filings", help="8-K filing dates and items, free from SEC EDGAR"
                    ).set_defaults(fn=_cmd_fetch_filings)
+    p = sub.add_parser("news-probe", help="how far back EODHD news goes (R7-1 diagnostic, about 1,800 API calls)")
+    p.add_argument("--tickers", nargs="*", help="tickers to probe (default: 10 current and 10 delisted, most traded)")
+    p.add_argument("--max-pages", type=int, default=3, help="pages of 1,000 articles per ticker-year")
+    p.set_defaults(fn=_cmd_news_probe)
     sub.add_parser("build", help="rebuild the panel").set_defaults(fn=_cmd_build)
     sub.add_parser("indicators", help="list indicators").set_defaults(fn=_cmd_indicators)
 
