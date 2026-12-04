@@ -1,0 +1,21 @@
+id: f005-sector-rotation
+title: Hold the strongest US stock sectors of the last 3 to 12 months
+idea: >
+  Each day rank the nine original SPDR sector funds by their return over the lookback. Hold the
+  top few, equally weighted, but only those whose own return is positive; the rest sits in cash.
+edge: >
+  Industry news is absorbed slowly, so sectors that have led tend to keep leading for some
+  months (industry momentum). The positive-return filter adds a market brake in bear markets.
+  Honest prior: since 2005 this has beaten luck more easily than it has beaten simply holding SPY.
+who_loses: >
+  Investors who under-react to industry-wide news and rotate late, and index holders who own
+  every sector at market weight regardless of trend.
+source: >
+  Moskowitz and Grinblatt (1999) Do Industries Explain Momentum?; Zarattini and Antonacci (2024)
+  A Century of Profitable Industry Trends. Idea R12-2.
+rule: rotation
+tickers: [XLK, XLF, XLE, XLV, XLI, XLY, XLP, XLU, XLB]
+grid:
+  lookback: [63, 126, 189, 252]
+  top: [2, 3, 4]
+fixed: {}
