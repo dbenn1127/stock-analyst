@@ -1,0 +1,17 @@
+id: f003-breakout-gold
+title: Buy gold (GLD) on new highs, sell on a pullback low
+idea: >
+  Buy GLD when it closes at its highest level of the last N days. Sell when it falls to its
+  lowest level of a shorter window. Otherwise cash. Trades last weeks to months.
+edge: >
+  Commodities and gold have trended: big moves are driven by slow shifts (real rates, central
+  bank buying, inflation scares) that take months to play out.
+who_loses: >
+  Hedgers and central banks that trade for reasons other than profit, and investors who anchor
+  on old prices and sell new highs too early.
+source: Trend-following literature (Hurst, Ooi and Pedersen 2017, A Century of Evidence on Trend-Following Investing)
+rule: breakout
+tickers: [GLD]
+grid:
+  lookback: [20, 40, 60, 90, 120, 180, 250]
+  exit_frac: [0.25, 0.5, 0.75]

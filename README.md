@@ -51,6 +51,13 @@ python -m analyst portfolio config/experiments/baseline.yaml --holdout
 
 `python -m analyst indicators` lists every indicator and its parameters.
 
+## Strategy factory (nightly)
+
+A second, automated loop for timing strategies on ETFs: written-down ideas go through a
+parameter sweep with a plateau check, two shuffle (permutation) tests and a walk-forward, then
+paper trading. One command, safe to leave running: `./factory.sh`. Details, the promotion path
+and the risk limits are in `config/factory/README.md`.
+
 ## Why it's fast
 
 - **Cached features.** Each feature is cached under a key built from its own source code, its parameters and the data version. If you edit one indicator, only that one is recomputed. If nothing changed, everything loads from disk.

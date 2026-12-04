@@ -31,6 +31,53 @@ This file is the human-readable judgement on top of it.
 Every further test lowers the bar a little: test 50 needs p < 0.00103, test 100 needs p < 0.00051.
 Spend tests on ideas research scored highest, one pre-registered version each.
 
+## Factory family (timing strategies, agreed 2026-12-04)
+
+`analyst/factory` tests hold-or-cash and small-rotation strategies on single ETFs through four
+gates (sweep with plateau check, in-sample shuffle test, walk-forward, walk-forward shuffle
+test). Rules frozen before its first real-data run:
+
+- **Own family.** Rows have kind `factory` in `runs/log.csv`. They do not change the alpha
+  family's count or bar above. Gate results are in the row's headline and in
+  `runs/factory/trials.csv` (columns g1 to g4).
+- **Every spec that enters gate 1 is one trial.** The sweep is the search, so it is counted
+  whether or not the spec gets further. The bar for trial n is 1 - 0.95^(1/n), and each
+  shuffle test has to beat the stricter of that bar and the article's threshold (1%; 5% for a
+  walk-forward under 2 years).
+- **The shuffle tests rerun the whole sweep and the same selection rule on every shuffled
+  history,** and compare the real selected result with that distribution.
+- **Shuffles: at least 3 / bar** (and at least 1,000 in-sample, 200 walk-forward). p is
+  reported with its count. A run stops early once it can no longer pass; its p is then a lower bound.
+- **Null: volatility-preserving single-day shuffle,** the same day order for every instrument
+  in a spec. A 20-day block shuffle was tried first and rejected: a planted 1-day momentum
+  pattern was invisible to it (`tests/test_factory.py`). The shuffle mode is part of the spec;
+  block mode only if the spec names it before the run. Running both is two trials.
+- **Size check** (`python -m analyst factory sizecheck TICKER...`, no trial; run automatically
+  once per instrument the queued specs trade): gate 2 on random-entry rules on that
+  instrument's real history. If it is flagged or missing for an instrument, a 4-gate pass there
+  is reported as "held for the testing lead" and starts no paper trading. About 5% of p-values should be at or below 0.05. It is
+  reported in the brief and flagged when high, but does not block: the runs share one history,
+  so a history with long trends gives random holds extra lucky and unlucky results. The strict
+  check, on many independent no-edge (GARCH, fat-tailed) histories with a real price rule swept
+  as gate 2 does, is a unit test: measured 3-4% at p <= 0.05 over 150 histories x 59 shuffles.
+- Fixed while building: the first version of the volatility rescaling shrank big days (each
+  day was in its own volatility estimate), which made shuffled histories too smooth and p too
+  small in falling markets (16% at p <= 0.05). Now each day is left out of its own estimate and
+  the shuffled history's overall bumpiness is matched to the real one.
+- **Known limitation.** The shuffle removes the link between falling prices and rising
+  volatility. A rule that goes to cash when volatility is high, or when price is below an
+  average, can beat this null partly from that link. For sleeves A, A2 and B a factory pass is
+  supporting evidence only; the risk-tool judgment (Sharpe gap vs SPY, drawdown, worst month)
+  stays the verdict.
+- **Gate settings frozen:** thresholds, cost, windows and shuffle mode are hashed into each
+  trial row and results file (`gate_config`); a change from the previous trial is flagged.
+- **Benchmarks:** walk-forward results are shown next to buy and hold of the same instrument
+  and of SPY. Trailing both on return and Sharpe is labelled "beat luck, did not beat holding".
+- **Paper stage** (10 days) is an implementation check only; it says nothing about edge.
+- **Holdout:** never read by the factory. **At most 3 new specs a night,** each written down
+  in `config/factory/` beforehand. A tested spec is frozen; a changed one needs a new id.
+- A factory pass leads to paper trading, not to money. See `config/factory/README.md`.
+
 ## Entries
 
 ### 2026-12-03 · Screens batch 1 and 2 (23 runs) · VOID, data bug
