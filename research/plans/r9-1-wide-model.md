@@ -1,0 +1,52 @@
+# Plan: R9-1, one model on many kinds of information
+
+Status: plan, not built. Written 2026-12-04 (overnight). Test only when at least two non-price feature families exist (R8-1 insider plus either news or XBRL). The settings below are frozen now so that building the model involves no tuning.
+
+## What it is, in plain words
+
+One gradient-boosted tree model (the project's `hgb` or `lightgbm` kind). It learns how many pieces of information *combine*, for example "insiders are buying AND the stock fell on no news AND the company is profitable", rather than adding signals one at a time. In the big machine-learning study, all of the gain over simple models came from those combinations ([Gu, Kelly & Xiu 2020](https://www.nber.org/papers/w25398.pdf)). It needs information that isn't in prices, because tests 36–40 found the price-only versions empty.
+
+## Target
+
+The stock's 21-day return from the next open minus its volatility × sector bucket average (the R6-0 standard), converted to a cross-sectional rank each day (0–1). Ranks keep a few extreme stocks from dominating.
+
+## Features (all point-in-time, all ranked within the day)
+
+| Family | Features | Source | Built? |
+|---|---|---|---|
+| Insider (R8-1) | Cluster flag; number of distinct non-routine buyers in the last 21 and 63 days; dollar size ÷ dollar volume; days since the last purchase; officer vs director | SEC Form 4 | Building |
+| Filings (R4-1) | 8-K in the last 5 and 21 days; Item 2.02 (earnings) in the last 5 and 21 days; days to the expected next earnings (same quarter last year + 365 days) | SEC 8-K index | Built |
+| News (R7-2) | 21-day article count ÷ its own 252-day average; average sentiment over 21 days; change in sentiment vs the prior 63 days | EODHD news | Gated on probe |
+| Fundamentals (R8-2) | Gross profitability; accruals; asset growth; share issuance over 12 months; market cap and turnover level (shares outstanding from XBRL) | SEC XBRL | Spec below |
+| Price context | 5-day and 21-day sector-relative return; 12-1 momentum; 63-day volatility; MAX; price ÷ 52-week high (from closes); relative volume | Prices | Built |
+
+Price features are included as context so the trees can condition on them, not as signals in their own right. A missing feature (no news, no XBRL yet) is left missing. Trees handle that natively, and "no news" is itself information.
+
+## Model settings (frozen, no search)
+
+- `hgb`: max depth 4, learning rate 0.05, 300 iterations, at least 2,000 rows per leaf, L2 0.1. These are the conservative settings the ML studies found robust; a large minimum leaf stops it fitting individual stocks.
+- Rows: one per stock every 5th trading day (overlapping 21-day labels make daily rows nearly duplicates). That also cuts memory by 5×, which matters on a 14 GB machine.
+- Walk-forward: expanding window, retrained each January, with a 21-trading-day purge and a 5-day embargo before each test year.
+- Training starts once at least 3 years of non-price features exist.
+- No feature selection after seeing results. Feature importance is reported only as a description.
+
+## Portfolio layer (cost-aware, simple version)
+
+This is the R5-2 exit with one cost rule, a light version of learning the portfolio with costs in mind ([Jensen, Kelly, Malamud & Pedersen](https://papers.ssrn.com/abstract=4187217)):
+
+- Buy the top 20 by forecast rank and hold while in the top 60, with a 42-day backstop.
+- Swap a holding only if the forecast gap between the candidate and the holding exceeds twice the round-trip cost, converted to forecast units from the training years' calibration of rank to return.
+- Apply the R6-1 avoid list as a filter.
+
+## Test (one trial)
+
+- **G1:** the neutral top-quintile spread per non-overlapping 21-day period, out of sample.
+- **Written down:** +0.30%, SE 0.08%, expected t ≈ 3.7.
+- **Kill if:** ≤ 0, or ≤ 0 after 2015.
+- **Inconclusive if:** the 90% range includes both 0 and +0.30%.
+- **G4:** the 20-stock book net of the cost model, with turnover, beta, and up-market and down-market results.
+- **The holdout:** the project's one look happens here, if G1–G4 pass, on the whole system: this model, the avoid list and the R5-2 exit.
+
+## Memory budget
+
+About 4,000 liquid-half names × 3,400 rows (every 5th day over 17 years) × 30 features × 4 bytes is roughly 1.6 GB, plus training overhead. That fits in 14 GB if features are built one family at a time and stored as float32 parquet.
