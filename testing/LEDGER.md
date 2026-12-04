@@ -731,3 +731,34 @@ Read against "How a result is judged":
 
 **R13-6.** Not promoted, as written beforehand. Its 2016-2020 years are negative; 2021-2024
 positive. It stays in reports as the benchmark the trees are compared with.
+
+### 2026-12-04 · Shape of the test 41 result (free, same run) · NOT CARRIED BY A FEW PERIODS
+Derek uploaded `periods.csv` and `composite_periods.csv` from the counted run. The files reproduce
+the report (R9-1 +0.390%, SE 0.092%, t 4.26; R13-6 +0.103%, t 1.36; 154 periods, 29 to 33 days
+apart). Read against the list written before I saw them. Description only; the verdict is unchanged.
+
+| | R9-1 spread per period |
+| --- | --- |
+| Periods above zero | 95 of 154 (62%) |
+| Median | +0.42% (the average is +0.39%, so a few big periods are not lifting it) |
+| Best 5 periods removed | +0.29%, t 3.6 |
+| Best 5 and worst 5 removed | +0.38%, t 5.3 |
+| Best 10 removed, nothing else | +0.23%, t 2.9 |
+| First half (Jan 2012 to May 2018) | +0.42%, SE 0.10% |
+| Second half (Jun 2018 to Oct 2024) | +0.36%, SE 0.15% |
+| R9-1 minus R13-6, period by period | +0.29%, SE 0.11%, t 2.7; the two move together only loosely (correlation 0.20) |
+| Worst 12 periods in a row | -0.59% a period, ending October 2022; 90% of 12-period stretches are above zero |
+
+What it says in plain words:
+- The result is broad. The typical period is as good as the average, and trimming both tails
+  leaves it unchanged.
+- The best single period is May 2020 at +5.99%, and four of the best eight are in 2020. The five
+  best periods make up 28% of the total. Without them the spread is +0.29%, still above zero by
+  3.6 times its noise. Removing only the best periods is a harsh one-sided cut.
+- Recent years are noisier, not weaker: the second half averages about the same with an SD of
+  1.3% a period against 0.9% in the first half. 2022 was a bad year throughout (three of the
+  eight worst periods), and 2023 had only 4 periods of 12 above zero.
+- The trees beat the simple composite by +0.29% a period. That gap was not a pre-registered test,
+  so it stays a description, at t 2.7.
+- Expect losing stretches when this is traded on paper: about 4 periods in 10 lose, and a full
+  year below zero has happened once in thirteen.
