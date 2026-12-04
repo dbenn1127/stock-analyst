@@ -418,3 +418,8 @@ again with the rules as written, nothing left out.
 **Earlier tests.** Tests 36-40 used the old dollar volume. They all failed and are not rerun. If
 the volume check shows the liquid half changed by more than a few percent of rows, tests 39 and
 40 get a note here saying so.
+
+**Fund-labelled lines with no ISIN (threshold set before the count is seen).** If more than 25
+such tickers were ever in the universe, all of them leave R9-1's rows by rule. At 25 or fewer,
+the testing lead reads the names and the foreign ones go in the exclusions file. Research wrote
+this exception into the plan the same day.
