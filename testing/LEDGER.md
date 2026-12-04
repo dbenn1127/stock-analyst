@@ -905,3 +905,79 @@ test 43, read by the rules in the entry above.
 1991) and the BXM index (from 2002) can be pulled on Derek's machine. That is the data Derek's
 rule for A2 needs. A2 is still unjudged; research and development prepare its run under the
 risk-tool rule as frozen.
+
+### 2026-12-04 · The R9-1 book is redesigned by Derek before any book result · SCORE BAR, FLOATING COUNT, LONG HOLDS
+Derek said he never required 20 holdings (it was the old paper-portfolio default), that he wants
+the count to move with how many stocks are good ("one month we have 10 and another we have 40"),
+and that he does not want many trades. On my card he chose "Score bar: 0 to 50 stocks". No book
+result exists and none of his reasons is a result, so this is the owner's design, made before
+the test. It replaces the top-20 / top-60 / 42-day book in the entry "How test 43 will be read",
+which was never built to completion or run. My backstop ruling applied to the plan as then
+written; it is overtaken, not reversed.
+
+**The design sent to research and development (research writes it into the plan with its
+expectation; nothing runs until then):**
+- Buy bar, set per test year before the year starts: the 98th percentile of that year's model's
+  forecasts on its own training rows. Every ranking-set name at or above it is bought when a slot
+  is free. At most 50 holdings, no minimum.
+- Equal positions of 2% of the book, no volatility scaling. Money not in stocks is held in SPY.
+- A holding is kept at a check if it is in the top fifth of its volatility x sector bucket (the
+  group G1 measured) or its forecast still clears that year's buy bar. It is sold when both fail,
+  or at the 13th check after the buy decision (273 trading days). Checked every 21 trading days;
+  four offsets as before. No cost-swap rule. When more names clear the bar than there are free
+  slots, the highest forecasts are bought first.
+- Avoid list blocks buys only. Sector cap 30% and the leveraged-fund cap stay. The stress brake
+  is left out: with idle money in SPY it no longer lowers market exposure. Fractional shares.
+
+**Why 98, the top fifth and 273.** 98 gives about 30 names over the bar in a typical month, the
+middle of what Derek described. The top fifth is the only group with a measured edge. The time
+limit is a pure backstop, set at the 13th check so that a taxable holding is never forced out a
+few days short of one year (research's point; a reason with no result in it). They are picked
+blind and get one try. Research would not move any of them and wrote the design into the plan
+(8b8eb53) with its expectation: the stock part about +3.5% a year over the universe after costs.
+
+**Count check first (free, no returns).** One command prints only counts on real data: names
+clearing the bar per rebalance, holdings, trades per month, how long names stay in the top fifth.
+It also prints the same counts for bars at the 95th, 96th, 97th, 99th and 99.5th percentiles.
+Written now, exact: if at the 98th percentile the median holdings are under 10, or the cap of 50
+binds at more than half the checks, the bar becomes whichever of those six percentiles has median
+holdings closest to 25 (ties to the higher); otherwise 98 stays. Applied once, from that one run,
+then frozen. Nothing else may be changed after the count check. Holdings are inflow times how
+long names stay, so with long holds the cap may bind often even when few names clear the bar at
+each check; the check exists to show that before a test is spent.
+
+**How the one run will be read (replaces the reading rules above where they differ).**
+- Headline: the four-offset average, net of costs. "Beats" still means the average and at least
+  three of four offsets.
+- Rule 6 is read on the whole book (stocks plus the SPY it parks in) against buy-and-hold SPY.
+- Research's drop rules (restated for this design, 8b8eb53) are read against a matched blend:
+  each day, the share in stocks times the equal-weight universe plus the rest times SPY. Dropped
+  if the four books together don't beat it after costs, or are at or below zero against it after
+  2015, or costs take more than half the gain before costs. The stock part per dollar invested
+  is shown as description.
+- Economics, not a significance pass. One run. No variants of the bar, the band or the limit.
+
+**What I told Derek, for the record.** The test showed the top fifth beats similar stocks on
+average. It did not show that the model knows when there are more good trades, so the floating
+count is an untested extra. Nothing measured shows the very top ranks earn more than the rest of
+the top group; I have not looked, because choosing the count after seeing which did best would
+inflate the result. Holding fewer stocks mainly raises the swings (noise about 8.4% a year at 20
+names, 7.2% at 30, 5.9% at 50, against a gross edge near 4.7%). The clearer gain is from trading
+less, at about 0.25% a round trip.
+
+**A hindsight channel found in the book simulator, to be fixed in this book.** `portfolio.py`
+sizes in whole shares at the adjusted open and skips a buy whose price is above its slot. A
+stock that later reverse-splits has an adjusted price inflated by the later factor, so with small
+slots the simulator cannot buy exactly the stocks that later collapse into reverse splits, while
+later winners are never blocked. Asked of development: fractional shares in this book, with a
+synthetic test. Tests 37, 38 and 40 ran with the channel at $19k slots; they failed and stand.
+
+**Added the same hour: "do the very top ranks earn more?" (Derek: "the best companies
+outperform").** No separate look before the test: it would preview the book and invite refitting.
+Instead the one logged book run also prints a description: the G1-style spread of the names at or
+above the buy bar next to the whole top fifth, and their period-by-period difference with its SE
+(offset 0, before costs, test 41's rows and buckets). It cannot be run on its own, it changes
+nothing in the book, and no design choice follows from it. Written now: I read it only as shown
+higher, shown lower, or not shown (two SEs of the difference). With about 30 names in the top
+group its SE is about 0.17% a period, so a true gap under about 0.35% will read "not shown";
+linear ranking would give about +0.09%. Derek was told to expect "not shown".
