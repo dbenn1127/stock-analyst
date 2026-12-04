@@ -1,6 +1,6 @@
 id,title,round,family,status,evidence,fit,cost,data,mechanism,novelty,expected_10d_pct,data_needed,strategy,kill_rule,next_step,result,notes
-R1-1,"Quiet sector-relative reversal, more when VIX is high",1,reversal,backlog,4,5,2,5,4,3,0.1,none,,"Edge only in bottom liquidity third, or gone without 2008/2020",evaluate rules version; then model with interactions in main backtest,,
-R1-2,Lottery / high-vol avoid list (veto),1,veto,backlog,3,4,5,5,4,2,0.05,none,,Veto removes good names as often as bad,test system with vs without veto,,Apply to every buy strategy
+R1-1,"Quiet sector-relative reversal, more when VIX is high",1,reversal,building,4,5,2,5,4,3,0.1,none,,"Edge only in bottom liquidity third, or gone without 2008/2020",dev building rules version (next spent test),,
+R1-2,Lottery / high-vol avoid list (veto),1,veto,backlog,3,4,5,5,4,2,0.05,none,,Veto removes good names as often as bad,dev builds after R1-1,,Apply to every buy strategy
 R1-3,Trade-realistic calibrated conviction + hysteresis,1,process,backlog,2,5,5,5,3,3,0.0,none,,No turnover cut with gross edge intact,measure real round-trip cost first,,No edge of its own; cuts costs
 R1-4,Heavily traded smooth winners with panic filter,1,momentum,backlog,4,3,3,5,3,2,0.08,none,,Long-only net negative in top liquidity third,evaluate,,
 R1-5,Earnings-date layer,1,event,parked,2,3,3,2,3,3,0.0,EODHD earnings calendar (paid tier),,Event split doesn't change reversal payoff,price the EODHD plan,,Mainly a filter for R1-1
@@ -8,14 +8,15 @@ R2-1,"High-volume return premium (calm price, heavy volume)",2,volume,backlog,3,
 R2-2,Insider purchase clusters (Form 4),2,event,backlog,3,3,4,2,4,4,0.2,"SEC EDGAR Form 4 XML (free, new downloader)",,Clusters in top two liquidity thirds don't beat universe over 10 and 21 days after 2010,build Form 4 downloader,,"Use filing date, never trade date"
 R2-3,Dividend-month premium,2,calendar,backlog,2,3,3,4,3,3,0.05,EODHD dividend history (check if stored),,No excess return in predicted months after 2005,check whether dividend dates are in the panel,,Feature idea
 R2-4,FINRA short-volume veto,2,veto,backlog,3,3,4,2,3,3,0.03,"FINRA Reg SHO daily files (free, new downloader)",,Vetoed names don't trail by at least a round trip after 2015,build FINRA downloader; add to lottery_veto,,Off-exchange short volume only
-R1-X1,Plain unconditioned reversal,1,reversal,dropped,1,4,1,5,3,1,0.0,none,,,,,~18 bps/mo after 2001; replaced by R1-1
+R1-X1,Plain unconditioned reversal,1,reversal,dropped,1,4,1,5,3,1,0.0,none,,,,"2026-12-04 screen: plain 5-day return -0.22% top-minus-bottom decile per 10d, below costs",~18 bps/mo after 2001; replaced by R1-1
 R1-X2,Standalone post-earnings drift,1,event,dropped,1,3,3,2,2,1,0.0,earnings,,,,,Dead above microcaps since 2006
 R1-X3,LLM headline scoring for 10-day holds,1,text,dropped,2,1,2,1,3,3,0.0,news feed,,,,,Priced in ~2 days
-R1-X4,Buying low-vol/low-beta as alpha,1,volatility,dropped,1,3,3,5,2,1,0.0,none,,,,,Edge is in avoiding the top bucket (R1-2)
+R1-X4,Buying low-vol/low-beta as alpha,1,volatility,dropped,1,3,3,5,2,1,0.0,none,,,,2026-12-04 testing: combo_v1 portfolio Sharpe gain came only from low beta; confirms drop,Edge is in avoiding the top bucket (R1-2)
 R2-X1,S&P 500 addition effect,2,event,dropped,1,2,3,2,2,1,0.0,index membership,,,,,Gone since 2010
 R2-X2,Chart patterns as trade signals,2,technical,dropped,1,3,2,5,1,1,0.0,none,,,,,"Informative, not shown profitable; 1962-1996"
 R3-1,Rank-band hold rule instead of 15-point swaps,3,exits,backlog,4,5,5,5,4,2,0.07,none,,"Net return falls in 2 of 3 variants, or gain only in bottom liquidity third",dev thread: portfolio --vary hold_rank,,Swaps end 75% of trades at 6.5 days
 R3-2,Swap check: swaps vs a random sell,3,exits,backlog,3,5,5,5,3,3,0.0,none,,Diagnostic (not a trial),dev thread: build swapcheck,,Pre-registered: swap value ~ -0.2% per swap
 R3-3,"Edge-decay curve, days 1-30",3,exits,backlog,3,5,4,5,3,2,0.0,none,,Diagnostic (not a trial),dev thread: build decay curve,,Sets R3-5 variants
-R3-4,"Stop variants: none, wide delayed, crash-only",3,exits,backlog,3,4,4,5,3,2,0.03,none,,Crash-only benefit comes from a single year,dev thread: portfolio --vary stop,,"Stop helped only 2008, 2020, 2022"
+R3-4,"Stop variants: none, wide delayed, crash-only",3,exits,backlog,3,4,4,5,3,2,0.03,none,,Crash-only benefit comes from a single year,dev thread: portfolio --vary stop,,"Stop helped only 2008, 2020, 2022; testing stopcheck: inconclusive after market adjustment"
 R3-5,Holding period from the decay curve,3,exits,parked,2,5,3,5,3,2,0.0,none,,No variant beats current rule net of costs,wait for R3-3,,Needs retraining on new horizon
+R0-1,combo_v1: linear model on atr_pct + 5d return + rel_volume + ma_ratio,0,model,killed,1,4,1,5,2,1,,none,,(pre-dates research log),,"2026-12-04 testing LEDGER: picks -0.23% vs market per 10d after costs, AUC 0.51","Single indicators none near costs (atr_pct -0.44%, bb_width -0.35%, ret -0.22% top-bottom decile per 10d)"
