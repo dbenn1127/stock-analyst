@@ -97,6 +97,26 @@ def rel_volume(p, window=20):
     return p.volume / p.volume.shift(1).rolling(window, min_periods=window).mean()
 
 
+@indicator(family="volume")
+def abnormal_volume(p, window=5, base=63):
+    """Average volume over the last `window` days over the average of the `base` days before them."""
+    recent = p.volume.rolling(window, min_periods=window).mean()
+    normal = p.volume.shift(window).rolling(base, min_periods=base // 2).mean()
+    return recent / normal.replace(0, np.nan)
+
+
+@indicator(family="event")
+def news_proxy(p, window=5, gap_atr=2.0, volume_x=3.0):
+    """1 if the last `window` days had a probable news day: an overnight gap above `gap_atr` ATRs
+    or volume above `volume_x` times its 63-day average. 0 otherwise. (Until real news dates exist.)"""
+    atr = _atr(p).shift(1)
+    gap = (p.open - p.close.shift(1)).abs() / atr
+    vol = p.volume / p.volume.shift(1).rolling(63, min_periods=30).mean()
+    news = ((gap > gap_atr) | (vol > volume_x)).astype("float32")
+    seen = news.rolling(window, min_periods=1).max()
+    return seen.where(atr.notna() & vol.notna().rolling(window, min_periods=1).max().astype(bool))
+
+
 @indicator(family="liquidity")
 def amihud(p, window=20):
     """Average absolute return per million dollars traded (higher = less liquid)."""

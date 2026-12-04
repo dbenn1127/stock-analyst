@@ -1,0 +1,20 @@
+# Research idea R1-1, rules version: buy quiet, unexplained, sector-relative losers.
+# Run:  python -m analyst run config/experiments/r1_1_quiet_reversal.yaml
+# Pre-registered (research/ideas.csv): expected about +0.10% per 10 days vs the market.
+# Kill if the edge lives only in the least liquid third, or disappears without 2008 or 2020.
+
+name: r1_1_quiet_reversal
+type: setup
+idea_id: R1-1
+hypothesis: Stocks that fell most against their sector over 5 days, on ordinary volume and with no news-like day, beat the market over the next 10 days.
+
+conditions:
+  - feature: rel_strength:window=5@rank   # 5-day return minus the sector's: bottom 10% of the universe
+    op: "<"
+    value: 0.1
+  - feature: abnormal_volume              # 5-day volume vs the 63 days before: ordinary, not quiet or heavy
+    op: between
+    value: [0.7, 1.6]
+  - feature: news_proxy                   # no gap above 2 ATR and no 3x volume day in the window
+    op: "=="
+    value: 0
