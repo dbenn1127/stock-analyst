@@ -577,3 +577,15 @@ named. Removing them takes a few known future losers out of their own past. That
 error next to scoring them at zero, and the count bounds it.
 
 `python -m analyst wide --log` is cleared when A to F hold on one run.
+
+### 2026-12-04 · Sleeve A2 (covered calls) will be judged on PBP (set before anything was seen)
+Research couldn't get the Cboe covered-call index history. Agreed instead, before any A2 number
+has been looked at:
+- The judge is PBP (Invesco S&P 500 BuyWrite ETF), a fund Derek could hold, with fees already in
+  its prices. The Cboe index is not used for the verdict even if it turns up later, so there is
+  no second source to pick from.
+- Window: January 2008 (PBP's first full month) to the day before the holdout; SPY over the same
+  dates. Halves: 2008-2015 and 2016 to the holdout.
+- Returns include distributions for both. The risk-tool rule is unchanged, and A2 is still one
+  trial; a put-write version is not a later second attempt.
+- Caution: the window opens in 2008, so there is no calm pre-crisis stretch. Not adjusted for.
