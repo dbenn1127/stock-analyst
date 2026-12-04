@@ -13,6 +13,12 @@ deliberately conservative: they only touch prices that can't be real.
 4. Breaks: a one-day move beyond 10x either way that doesn't reverse is usually a missed
    split or a unit change. It's flagged: returns that span it aren't used for testing,
    and the portfolio exits at the last good price.
+5. Pinned adjusted closes: the vendor caps its adjusted close (at $1,000,000, lower once later
+   factors apply), so for a ticker with huge later reverse splits it sits still for years while
+   the raw close moves. Every return is zero there, then one cliff where it un-pins. Those bars
+   are removed (open, high, low, close, volume): no return, no dollar volume, not in the
+   universe, and windows that reach back into them come out short instead of flat. The rule and
+   its thresholds are in analyst/data/splits.py (`pinned`).
 """
 from __future__ import annotations
 
@@ -72,6 +78,31 @@ def clean_block(o, h, lo, c, v, raw=None) -> tuple[dict, dict]:
         breaks = np.isfinite(r) & ((r > BREAK) | (r < 1 / BREAK))
         stats["breaks"] = int(breaks.sum())
     return {"breaks": breaks}, stats
+
+
+def blank_pinned(fields: dict, chunk: int = 400, verbose: bool = True) -> pd.DataFrame:
+    """Remove the bars on days the adjusted close is pinned at the vendor's cap (rule 5), in place.
+    Returns what was removed, one line per day and ticker: date, ticker, close, volume."""
+    from analyst.data import splits
+
+    idx, cols = fields["close"].index, fields["close"].columns
+    pin = np.zeros(fields["close"].shape, dtype=bool)
+    for c0 in range(0, len(cols), chunk):
+        sl = slice(c0, c0 + chunk)
+        pin[:, sl] = splits.pinned(fields["close"].iloc[:, sl].to_numpy(), fields["close_raw"].iloc[:, sl].to_numpy())
+    di, ci = np.nonzero(pin)
+    gone = pd.DataFrame({"date": idx[di], "ticker": cols[ci].astype(str),
+                         "close": fields["close"].to_numpy()[di, ci].astype("float64"),
+                         "volume": fields["volume"].to_numpy()[di, ci].astype("float64")})
+    if len(gone):
+        for f in ("open", "high", "low", "close", "volume"):
+            a = fields[f].to_numpy(dtype="float32", copy=True)
+            a[pin] = np.nan
+            fields[f] = pd.DataFrame(a, index=idx, columns=cols)
+    if verbose:
+        print(f"Pinned adjusted closes: {len(gone):,} bars removed on {gone['ticker'].nunique():,} tickers "
+              f"(the vendor caps the adjusted close; it sits still while the raw close moves).")
+    return gone
 
 
 def clean_fields(fields: dict, chunk: int = 2000, verbose: bool = True) -> dict:

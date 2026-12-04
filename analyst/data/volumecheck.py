@@ -13,6 +13,9 @@ Dollar volume now (analyst/data/dollarvolume.py): every ticker is on the documen
 old number with the dividend drift taken out. Only where that number is impossible by a level test
 is raw close x volume used instead, and where both are impossible it's left missing.
 
+Bars where the vendor's adjusted close is pinned at its cap are removed when the panel is built
+(analyst/data/clean.py, rule 5). "Old" here still counts them, as every earlier run did.
+
 This check prints what the next rule would need: how the vendor's volume moves across splits (for
 the overall picture; it decides nothing), the level tests and every specially treated ticker with
 both readings, the giants the tests must not trip, old against new by year, and a year-by-year
@@ -28,11 +31,36 @@ from analyst.data import dollarvolume, splits
 STEP = 5      # rows are compared on every 5th trading day
 CHUNK = 400   # tickers handled at a time, to keep memory flat
 GIANTS = ["AIG", "C", "AAPL", "TSLA", "NVDA", "SPY"]
+PINNED_SHOWN = 150
 TIMELINES = ["ACOR", "DRYS", "WFT", "KEG", "IGOI", "PACD", "DCIX", "RGSE", "UVXY", "CHFS", "AAPL"]
 
 
 def _rolling(x: np.ndarray, w: int, min_periods: int) -> np.ndarray:
     return pd.DataFrame(x).rolling(w, min_periods=min_periods).mean().to_numpy(dtype="float32")
+
+
+def removed_bars(panel) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """(day, column, close, volume) of every bar removed for a pinned adjusted close."""
+    gone = panel.pinned
+    if gone is None or not len(gone):
+        return np.zeros(0, dtype=int), np.zeros(0, dtype=int), np.zeros(0), np.zeros(0)
+    di, ci = panel.dates.get_indexer(pd.DatetimeIndex(gone["date"])), panel.tickers.get_indexer(gone["ticker"].astype(str))
+    keep = (di >= 0) & (ci >= 0)
+    return di[keep], ci[keep], gone["close"].to_numpy(dtype="float64")[keep], gone["volume"].to_numpy(dtype="float64")[keep]
+
+
+def as_delivered(panel, cols: slice, removed: tuple) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(adjusted close, raw close, volume) for a block of tickers with the removed bars put back:
+    the vendor's numbers as every earlier run saw them."""
+    close = panel.close.iloc[:, cols].to_numpy(dtype="float64", copy=True)
+    raw = panel.close_raw.iloc[:, cols].to_numpy(dtype="float64")
+    vol = panel.volume.iloc[:, cols].to_numpy(dtype="float64", copy=True)
+    di, ci, c, v = removed
+    start = cols.start or 0
+    here = (ci >= start) & (ci < start + close.shape[1])
+    close[di[here], ci[here] - start] = c[here]
+    vol[di[here], ci[here] - start] = v[here]
+    return close, raw, vol
 
 
 def measure(panel, days: np.ndarray | None = None, chunk: int = CHUNK) -> dict:
@@ -45,15 +73,17 @@ def measure(panel, days: np.ndarray | None = None, chunk: int = CHUNK) -> dict:
     shape = (len(days), n)
     old, new = np.full(shape, np.nan, dtype="float32"), np.full(shape, np.nan, dtype="float32")
     turn = np.full(shape, np.nan, dtype="float32")   # log of old turnover / new turnover
-    base = np.zeros(shape, dtype=bool)               # passes every universe rule except dollar volume
+    base = np.zeros(shape, dtype=bool)               # passes every universe rule except dollar volume, as delivered
+    base_new = np.zeros(shape, dtype=bool)           # the same with the pinned bars removed
     split_total = np.zeros(n)
     events, moves = [], []
     mp = max(1, int(w * 0.75))
+    removed = removed_bars(panel)
+    pin = np.zeros((n_days, n), dtype=bool)
+    pin[removed[0], removed[1]] = True
     for a in range(0, n, chunk):
         cols = slice(a, min(n, a + chunk))
-        close = panel.close.iloc[:, cols].to_numpy(dtype="float64")
-        raw = panel.close_raw.iloc[:, cols].to_numpy(dtype="float64")
-        vol = panel.volume.iloc[:, cols].to_numpy(dtype="float64")
+        close, raw, vol = as_delivered(panel, cols, removed)
         dv = panel.dollar_volume.iloc[:, cols].to_numpy(dtype="float64")
         step = splits.steps(close, raw)
         lat = splits.later(step)
@@ -71,13 +101,17 @@ def measure(panel, days: np.ndarray | None = None, chunk: int = CHUNK) -> dict:
             # With the same share count the ratio of the two is volume x raw close / (dollar volume x later splits).
             t_old, t_new = _rolling(vol, 21, 13)[days], _rolling(dv, 21, 13)[days] * np.exp(lat[days]) / raw[days]
             turn[:, cols] = np.log(t_old / t_new)
-        has = np.isfinite(close)
-        with np.errstate(invalid="ignore"):
-            base[:, cols] = (has & (raw > u["min_price"]) & (np.cumsum(has, axis=0) >= u["min_history_days"]))[days]
-        base[:, cols] &= eligible[cols]
-    has = np.isfinite(panel.close.to_numpy())
+        for target, has in ((base, np.isfinite(close)), (base_new, np.isfinite(close) & ~pin[:, cols])):
+            with np.errstate(invalid="ignore"):
+                target[:, cols] = (has & (raw > u["min_price"]) & (np.cumsum(has, axis=0) >= u["min_history_days"]))[days]
+            target[:, cols] &= eligible[cols]
+    has = np.isfinite(panel.close.to_numpy()) | pin
     last = n_days - 1 - np.argmax(has[::-1], axis=0)
-    return {"days": days, "old": old, "new": new, "turnover": turn, "base": base, "split_total": split_total,
+    in_universe = int(panel.universe.to_numpy()[removed[0], removed[1]].sum()) if len(removed[0]) else 0
+    return {"days": days, "old": old, "new": new, "turnover": turn, "base": base, "base_new": base_new,
+            "split_total": split_total, "pinned": pin[days], "pinned_days": pin.sum(axis=0),
+            "pinned_first": np.argmax(pin, axis=0), "pinned_last": n_days - 1 - np.argmax(pin[::-1], axis=0),
+            "pinned_in_universe": in_universe, "removed": removed,
             "events": pd.concat(events, ignore_index=True), "moves": pd.concat(moves, ignore_index=True),
             "delisted": (last < n_days - 6) | ~has.any(axis=0)}
 
@@ -91,21 +125,24 @@ def memberships(adv: np.ndarray, base: np.ndarray, floor: float) -> tuple[np.nda
     return uni, np.stack([neutral.liquid_half(adv[i], uni[i]) for i in range(len(adv))])
 
 
-def by_year(dates: pd.DatetimeIndex, old: tuple, new: tuple, code: np.ndarray) -> pd.DataFrame:
-    """Per year: old universe and liquid-half rows, the shares leaving and joining, and the share of
+def by_year(dates: pd.DatetimeIndex, old: tuple, new: tuple, code: np.ndarray, pinned: np.ndarray | None = None) -> pd.DataFrame:
+    """Per year: old universe and liquid-half rows, the shares leaving and joining, the share of
     liquid-half rows on specially treated tickers (as traded: of the new rows; missing: of the old
-    rows, since they have no new ones)."""
+    rows, since they have no new ones), and the share of old liquid-half rows on pinned days."""
     (u0, l0), (u1, l1) = old, new
     traded, missing = code == dollarvolume.AS_TRADED, code == dollarvolume.MISSING
+    pinned = np.zeros(l0.shape, dtype=bool) if pinned is None else pinned
     d = pd.DataFrame({"year": dates.year, "u": u0.sum(axis=1), "u_out": (u0 & ~u1).sum(axis=1),
                       "u_in": (u1 & ~u0).sum(axis=1), "l": l0.sum(axis=1), "l_out": (l0 & ~l1).sum(axis=1),
                       "l_in": (l1 & ~l0).sum(axis=1), "l_new": l1.sum(axis=1), "l_traded": l1[:, traded].sum(axis=1),
-                      "l_missing": l0[:, missing].sum(axis=1)}).groupby("year").sum()
+                      "l_missing": (l0 & ~pinned)[:, missing].sum(axis=1),
+                      "l_pinned": (l0 & pinned).sum(axis=1)}).groupby("year").sum()
     u, half, half_new = d["u"].where(d["u"] > 0), d["l"].where(d["l"] > 0), d["l_new"].where(d["l_new"] > 0)
     return pd.DataFrame({"universe rows, old": d["u"], "leave": d["u_out"] / u, "join": d["u_in"] / u,
                          "liquid-half rows, old": d["l"], "leave ": d["l_out"] / half, "join ": d["l_in"] / half,
                          "liquid half on as-traded tickers": d["l_traded"] / half_new,
-                         "old liquid half on tickers now missing": d["l_missing"] / half})
+                         "old liquid half on tickers now missing": d["l_missing"] / half,
+                         "old liquid half on pinned days": d["l_pinned"] / half})
 
 
 def slopes(events: pd.DataFrame, delisted: np.ndarray) -> pd.DataFrame:
@@ -204,14 +241,30 @@ def ticker_table(panel, m: dict, old: tuple, new: tuple) -> pd.DataFrame:
     return t.reindex(order.sort_values(ascending=False).index)
 
 
-def timeline(panel, ticker: str) -> pd.DataFrame:
-    """Year by year for one ticker, medians of the raw numbers: raw close, adjusted/raw, the vendor's
-    volume, both dollar-volume readings and the one used, the later split-like steps we detect and
-    the dividend drift taken out."""
+def pinned_table(panel, m: dict, half_old: np.ndarray) -> pd.DataFrame:
+    """Every ticker with pinned days: how many, the first and the last, the value the adjusted close
+    sat at, and how many of those days it was in the old liquid half."""
+    cols = np.flatnonzero(m["pinned_days"] > 0)
+    di, ci, c, _ = m["removed"]
+    level = pd.Series(c).groupby(ci).median().reindex(cols).to_numpy() if len(cols) else np.zeros(0)
+    t = pd.DataFrame({"pinned days": m["pinned_days"][cols], "first": panel.dates[m["pinned_first"][cols]].date,
+                      "last": panel.dates[m["pinned_last"][cols]].date, "adjusted close sat at": level,
+                      "of them in the old liquid half": (half_old & m["pinned"])[:, cols].sum(axis=0) * STEP,
+                      "dollar volume after": panel.volume_basis["dollar volume"].reindex(panel.tickers[cols]).to_numpy()},
+                     index=pd.Index(panel.tickers[cols], name="ticker"))
+    if panel.assets is not None and "name" in panel.assets:
+        t.insert(0, "name", panel.assets["name"].reindex(t.index).to_numpy())
+    return t.sort_values("pinned days", ascending=False)
+
+
+def timeline(panel, ticker: str, removed: tuple | None = None) -> pd.DataFrame:
+    """Year by year for one ticker, medians of the vendor's numbers as delivered: raw close,
+    adjusted/raw, the vendor's volume, both dollar-volume readings and the one used, the later
+    split-like steps we detect, the dividend drift taken out, and the days the adjusted close is
+    pinned (those bars are removed from the panel, so the readings and the used number are blank
+    there)."""
     j = panel.tickers.get_loc(ticker)
-    close = panel.close.iloc[:, [j]].to_numpy(dtype="float64")
-    raw = panel.close_raw.iloc[:, [j]].to_numpy(dtype="float64")
-    vol = panel.volume.iloc[:, [j]].to_numpy(dtype="float64")
+    close, raw, vol = as_delivered(panel, slice(j, j + 1), removed_bars(panel) if removed is None else removed)
     doc, traded = dollarvolume.readings(close, raw, vol)
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         d = pd.DataFrame({"raw close": raw[:, 0], "adjusted / raw": close[:, 0] / raw[:, 0],
@@ -220,8 +273,11 @@ def timeline(panel, ticker: str) -> pd.DataFrame:
                           "used $M": panel.dollar_volume.iloc[:, j].to_numpy(dtype="float64") / 1e6,
                           "later split steps (x)": np.exp(splits.later(splits.steps(close, raw))[:, 0]),
                           "dividend drift (x)": np.exp(splits.dividend_drift(close, raw)[:, 0])})
-    d = d[np.isfinite(raw[:, 0])]
-    return d.groupby(panel.dates.year[np.isfinite(raw[:, 0])]).median().rename_axis("year")
+    seen = np.isfinite(raw[:, 0])
+    year = panel.dates.year[seen]
+    out = d[seen].groupby(year).median().rename_axis("year")
+    out["pinned days"] = pd.Series(splits.pinned(close, raw)[seen, 0]).groupby(year).sum().reindex(out.index).to_numpy()
+    return out
 
 
 def run(settings: dict, panel=None, tickers: list[str] | None = None) -> dict:
@@ -236,11 +292,14 @@ def run(settings: dict, panel=None, tickers: list[str] | None = None) -> dict:
         return {"skipped": True}
     m = measure(panel)
     floor = panel.settings["universe"]["min_dollar_volume"]
-    old, new = memberships(m["old"], m["base"], floor), memberships(m["new"], m["base"], floor)
+    old, new = memberships(m["old"], m["base"], floor), memberships(m["new"], m["base_new"], floor)
     dates = panel.dates[m["days"]]
     basis = panel.volume_basis.reindex(panel.tickers)
     code = basis["code"].to_numpy()
-    years = by_year(dates, old, new, code)
+    years = by_year(dates, old, new, code, m["pinned"])
+    pins = pinned_table(panel, m, old[1])
+    judged = (years.index >= 2009) & (years.index <= 2024) & (years["liquid-half rows, old"] > 0)
+    pinned_max = float(years.loc[judged, "old liquid half on pinned days"].max()) if judged.any() else np.nan
     both = (years["liquid half on as-traded tickers"].fillna(0) + years["old liquid half on tickers now missing"].fillna(0))
     both = both[(both.index >= 2009) & (both.index <= 2024) & (years["liquid-half rows, old"] > 0)]
     special_max = float(both.max()) if len(both) else np.nan
@@ -304,21 +363,39 @@ def run(settings: dict, panel=None, tickers: list[str] | None = None) -> dict:
         lines += ["Every specially treated ticker, both readings:", "", md_table(named(special), bfmt), ""]
     if len(giants):
         lines += ["Real giants the tests must not trip (all should say documented):", "", md_table(named(giants), bfmt), ""]
+    lines += ["### Pinned adjusted closes", "",
+              f"The vendor caps its adjusted close at $1,000,000 (lower once later factors apply), so for a ticker "
+              f"with huge later reverse splits it sits still while the raw close moves: every return is zero, then "
+              f"one cliff where it un-pins, and adjusted/raw says nothing about splits or dividends. A day is pinned "
+              f"when the adjusted close is unchanged while the raw close moved on {splits.PIN_MIN} or more of the "
+              f"{splits.PIN_WINDOW} days around it, for a ticker with {splits.PIN_TICKER} or more such days. Those "
+              f"bars are removed from the panel: no return, no dollar volume, not in the universe.", "",
+              f"**{len(pins):,} tickers have pinned days, {int(m['pinned_days'].sum()):,} bars in all. Universe rows "
+              f"on a pinned day now: {m['pinned_in_universe']:,}.**"
+              + (f" The {min(len(pins), PINNED_SHOWN)} with the most (all are in pinned.csv):" if len(pins) else ""), ""]
+    if len(pins):
+        lines += [md_table(pins.head(PINNED_SHOWN), {"pinned days": "{:,.0f}".format, "adjusted close sat at": num,
+                                                     "of them in the old liquid half": "{:,.0f}".format}), ""]
     lines += ["## 3. Old against new: rows that change, by year", "",
               f"Every {STEP}th trading day. \"Leave\" are rows in the old universe (or liquid half) that aren't in "
               f"the new one; \"join\" are the other way round; both as a share of the old rows. Tests 39 and 40 "
-              f"ran on the old columns. The last two columns are the specially treated tickers' share of the "
-              f"liquid half.", "",
+              f"ran on the old columns. The last three columns are the specially treated tickers' share of the "
+              f"liquid half and the share of old liquid-half rows that sat on a pinned day (removed now).", "",
               f"**Specially treated tickers hold at most {share(special_max) if np.isfinite(special_max) else 'n/a'} of "
-              f"liquid-half rows in any year from 2009 to 2024** (as traded and missing together).", "",
+              f"liquid-half rows in any year from 2009 to 2024** (as traded and missing together). **Pinned days hold "
+              f"at most {share(pinned_max) if np.isfinite(pinned_max) else 'n/a'} of the old liquid half in any of "
+              f"those years.**", "",
               md_table(years, {"universe rows, old": "{:,.0f}".format, "liquid-half rows, old": "{:,.0f}".format,
                                "leave": share, "join": share, "leave ": share, "join ": share,
                                "liquid half on as-traded tickers": share,
-                               "old liquid half on tickers now missing": share}), "",
+                               "old liquid half on tickers now missing": share,
+                               "old liquid half on pinned days": share}), "",
               "## 4. Tickers whose old dollar volume was off by more than 2x", "",
               f"**{over:,} were overstated by more than 2x** on some day and **{under:,} were understated by more "
-              f"than 2x** (later dividends scale the adjusted close down). The 20 worst:", "",
-              md_table(table[(r > 2) | (r < 0.5)].head(20), tfmt), "",
+              f"than 2x** (later dividends scale the adjusted close down). Pinned days aren't compared: they have "
+              f"no new number. The 20 most overstated:", "",
+              md_table(table[r > 2].head(20), tfmt), "", "The 20 most understated:", "",
+              md_table(table[r < 0.5].head(20), tfmt), "",
               "## 5. The turnover feature", "",
               "Turnover was share volume over shares outstanding; it is dollar volume over market value now, the "
               "same number on the same basis as the liquid half. Among liquid-half rows, "
@@ -328,7 +405,7 @@ def run(settings: dict, panel=None, tickers: list[str] | None = None) -> dict:
               "## 6. Timelines: yearly medians of the raw numbers", ""]
     for tk in [x for x in dict.fromkeys(TIMELINES + (tickers or [])) if x in panel.tickers]:
         j = panel.tickers.get_loc(tk)
-        tl = timeline(panel, tk)
+        tl = timeline(panel, tk, m["removed"])
         mine = m["moves"][m["moves"]["col"] == j]
         top = mine.reindex(np.abs(np.log(mine["ratio"])).sort_values(ascending=False).index).head(6).sort_values("day")
         lines += [f"### {tk}" + (f" ({panel.assets.loc[tk, 'name']})" if panel.assets is not None else "")
@@ -345,7 +422,8 @@ def run(settings: dict, panel=None, tickers: list[str] | None = None) -> dict:
                        ratio=np.exp(ev["step"])).drop(columns=["day", "col"]) if len(ev) else ev
     save_report(settings, "diagnostic", "volume_check", text,
                 {"tickers.csv": table.reset_index(), "splits.csv": ev_out, "by_year.csv": years.reset_index(),
-                 "level_tests.csv": basis.reset_index()})
+                 "level_tests.csv": basis.reset_index(), "pinned.csv": pins.reset_index()})
     return {"by_year": years, "tickers": table, "slopes": slope, "basis": basis, "as_traded": n_traded,
-            "missing": n_missing, "special_max": special_max, "overstated": over, "understated": under, "turnover_off": off,
+            "missing": n_missing, "special_max": special_max, "pinned": pins, "pinned_max": pinned_max,
+            "pinned_in_universe": m["pinned_in_universe"], "overstated": over, "understated": under, "turnover_off": off,
             "trip_t1": int(doc_t1.sum()), "trip_t2": int(doc_t2.sum())}

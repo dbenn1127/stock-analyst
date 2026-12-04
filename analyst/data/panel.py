@@ -69,6 +69,12 @@ class Panel:
         return self._field("volume_basis")
 
     @property
+    def pinned(self) -> pd.DataFrame | None:
+        """The bars removed because the vendor's adjusted close was pinned at its cap
+        (analyst/data/clean.py, rule 5): date, ticker, and the close and volume that were there."""
+        return self._field("pinned")
+
+    @property
     def breaks(self) -> pd.DataFrame | None:
         """True where the close jumped 10x or more in a day and stayed: a likely data error."""
         return self._field("breaks")
@@ -380,7 +386,7 @@ def load_panel(settings: dict, rebuild: bool = False, verbose: bool = True) -> P
     # sector labels and overrides are applied at load time, so changing them needs no rebuild
     price_version = store.stable_hash(store.fingerprint(price_files + store.data_files(macro_dir) + asset_files),
                                       settings.get("source"), settings["universe"],
-                                      settings.get("panel", {}).get("start_date"), "clean-v1", "dollars-v2")[:12]
+                                      settings.get("panel", {}).get("start_date"), "clean-v2", "dollars-v3")[:12]
     exclusions = _exclusions_path(settings)
     version = store.stable_hash(price_version, store.fingerprint(label_files + ([overrides] if overrides.exists() else [])
                                                                  + ([exclusions] if exclusions.exists() else [])),
@@ -395,7 +401,7 @@ def load_panel(settings: dict, rebuild: bool = False, verbose: bool = True) -> P
         def loader(name):
             def load():
                 df = store.load(out / name)
-                if name != "volume_basis":  # that one has a line per ticker, not per day
+                if name not in ("volume_basis", "pinned"):  # those aren't one line per day
                     df.index = pd.DatetimeIndex(df.index)
                 return df
             return load
@@ -423,12 +429,14 @@ def load_panel(settings: dict, rebuild: bool = False, verbose: bool = True) -> P
         fields[f] = wide
     del long
     fields = _drop_thin_days(fields, verbose)
-    from analyst.data.clean import clean_fields
+    from analyst.data.clean import blank_pinned, clean_fields
 
+    pinned = blank_pinned(fields, verbose=verbose) if "close_raw" in fields else None
     fields = clean_fields(fields, verbose=verbose)
     if "close_raw" in fields:
         from analyst.data import dollarvolume
 
+        fields["pinned"] = pinned
         fields["dollar_volume"], fields["volume_basis"] = dollarvolume.build(fields, assets, settings["universe"])
         if verbose:
             kinds = fields["volume_basis"]["dollar volume"].value_counts()

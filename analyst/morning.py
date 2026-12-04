@@ -107,6 +107,19 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
             ("Cache cleanup", cache_cleanup)]
 
 
+STEP_LIMIT = 400_000  # characters of one step's output kept in the report: far above any step today
+
+
+def _whole(text: str, limit: int = STEP_LIMIT) -> str:
+    """A step's output for the report. Every section is kept whole; only output beyond `limit` is
+    cut, from the middle, and the report says so in capitals rather than dropping it silently."""
+    if len(text) <= limit:
+        return text
+    half = limit // 2
+    return (text[:half] + f"\n\n[... {len(text) - 2 * half:,} CHARACTERS CUT FROM THE MIDDLE OF THIS STEP: "
+            "open the step's own report file, named at its end, for the rest ...]\n\n" + text[-half:])
+
+
 def run(settings: dict) -> Path:
     folder = Path(settings["runs_dir"]) / "morning"
     folder.mkdir(parents=True, exist_ok=True)
@@ -135,7 +148,7 @@ def run(settings: dict) -> Path:
             msg = str(e) if isinstance(e, SystemExit) else traceback.format_exc(limit=3)
             buf.write(f"\nERROR: {msg}\n")
             summary.append(f"- {name}: FAILED ({str(e)[:200]})")
-        lines += [f"## {name}", "", "```", buf.getvalue().strip()[-20000:], "```", ""]
+        lines += [f"## {name}", "", "```", _whole(buf.getvalue().strip()), "```", ""]
         path.write_text("\n".join(lines))
         if not ok:
             break

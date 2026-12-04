@@ -204,3 +204,74 @@ def test_turnover_is_dollar_volume_over_market_value(tmp_path, monkeypatch):
     dollars = pd.DataFrame(true, index=panel.dates, columns=panel.tickers) * panel.close_raw
     want = (dollars.rolling(21).mean() / (shares * panel.close_raw)).iloc[30:]
     assert np.allclose(got, want, rtol=1e-3)  # the money that changed hands over the company's value, on either reading
+
+
+def _pinned_ticker(seed=7, split_at=200, dollars=50e6):
+    """A sinking company ahead of a 1-for-100,000 reverse split: one of today's shares was worth
+    millions back then, so the vendor's adjusted close sits at its $1,000,000 cap until the split, and
+    the vendor's volume is a handful of today's shares."""
+    rng = np.random.default_rng(seed)
+    raw = 50 * np.exp(np.cumsum(rng.normal(0, 0.01, N)))
+    traded = dollars / raw * np.exp(rng.normal(0, 0.2, N))
+    before = np.arange(N) < split_at
+    adj = np.where(before, np.minimum(raw * 1e5, 1e6), raw)
+    return adj, raw, np.where(before, np.round(traded * 1e-5), traded), traded
+
+
+def test_pinned_adjusted_close_is_found_and_is_not_a_dividend():
+    quiet = _ticker({}, "adjusted", seed=8)
+    flat_price = np.full(N, 12.0)                                    # an illiquid stock: neither close moves
+    tiny_adj, tiny_raw, tiny_vol, tiny_true = _ticker({250: 4000}, "adjusted", seed=9)
+    tiny_adj = np.round(tiny_adj, 4)                                 # $0.0125 before the split: 4 decimals bite
+    a, r, v, _ = _block(_pinned_ticker(), quiet, (flat_price, flat_price, quiet[2], quiet[3]),
+                        (tiny_adj, np.round(tiny_raw, 4), tiny_vol, tiny_true))
+    pin = splits.pinned(a, r)
+    assert pin[:200, 0].all() and not pin[200:, 0].any()             # to the day before it comes loose, no further
+    assert not pin[:, 1:].any()
+    assert not splits.dividend_drift(a, r)[:, 0].any()               # the daily wobble in adjusted/raw is no dividend
+    assert not splits.steps(a, r)[:200, 0].any()
+    doc, traded = dollarvolume.readings(a, r, v)
+    assert np.isnan(doc[:200, 0]).all() and np.isnan(traded[:200, 0]).all()   # no bar, no dollar volume
+    assert 0.5 < np.median(doc[200:, 0]) / 50e6 < 2 and np.isfinite(doc[:, 1]).all()
+    # with fewer than 20 such days in all, nothing is pinned
+    short = _pinned_ticker(split_at=15)
+    assert not splits.pinned(short[0][:, None], short[1][:, None]).any()
+
+
+def test_pinned_bars_are_removed_from_the_panel(tmp_path, monkeypatch, capsys):
+    from analyst import neutral
+    from analyst.data import clean
+
+    monkeypatch.setattr(neutral, "MIN_BUCKET", 1)
+    tickers = [_pinned_ticker(dollars=300e6)] + [_ticker({}, "adjusted", seed=10 + i, dollars=d) for i, d in enumerate([8e6, 20e6, 30e6, 40e6])]
+    names = ["PIN", "A", "B", "C", "D"]
+    adj, raw, vol, true = _block(*tickers)
+    dates = pd.bdate_range("2020-01-01", periods=N)
+    frame = lambda x: pd.DataFrame(x.astype("float32"), index=dates, columns=names)  # noqa: E731
+    fields = {"open": frame(adj), "high": frame(adj), "low": frame(adj), "close": frame(adj), "volume": frame(vol),
+              "close_raw": frame(raw)}
+    gone = clean.blank_pinned(fields, chunk=2, verbose=False)
+    assert len(gone) == 200 and set(gone["ticker"]) == {"PIN"} and (gone["close"] == 1e6).all()
+    for f in ("open", "high", "low", "close", "volume"):
+        assert fields[f]["PIN"].iloc[:200].isna().all() and fields[f]["PIN"].iloc[200:].notna().all()
+        assert fields[f]["A"].notna().all()
+    assert fields["close_raw"]["PIN"].notna().all()
+    settings = {"universe": dict(UNIVERSE), "runs_dir": str(tmp_path / "runs"), "source": "eodhd", "root": str(tmp_path)}
+    assets = pd.DataFrame({"ticker": names, "name": names, "type": "stock", "sector": None, "leveraged": False,
+                           "inverse": False})
+    fields["dollar_volume"], fields["volume_basis"] = dollarvolume.build(fields, assets, settings["universe"])
+    fields["pinned"] = gone
+    panel = Panel(settings, fields, pd.DataFrame(index=dates), "test", assets)
+    assert not panel.universe["PIN"].iloc[:229].any() and panel.universe["PIN"].iloc[229:].all()  # 30 days of history first
+    assert panel.ret["PIN"].iloc[:201].isna().all()                   # no flat returns, and no cliff
+    out = volumecheck.run(settings, panel, tickers=["PIN"])
+    text = capsys.readouterr().out
+    pins = out["pinned"]
+    assert list(pins.index) == ["PIN"] and pins.loc["PIN", "pinned days"] == 200
+    assert str(pins.loc["PIN", "first"]) == str(dates[0].date()) and str(pins.loc["PIN", "last"]) == str(dates[199].date())
+    assert pins.loc["PIN", "adjusted close sat at"] == 1e6 and pins.loc["PIN", "of them in the old liquid half"] > 100
+    assert out["pinned_in_universe"] == 0 and out["pinned_max"] > 0.1   # PIN was $60M a day at the cap: old liquid half
+    assert out["by_year"]["old liquid half on pinned days"].max() == out["pinned_max"]
+    assert "1 tickers have pinned days, 200 bars in all. Universe rows on a pinned day now: 0." in text
+    tl = volumecheck.timeline(panel, "PIN")
+    assert tl.loc[2020, "pinned days"] == 200 and np.isclose(tl.loc[2020, "adjusted / raw"], 1e6 / tl.loc[2020, "raw close"], rtol=0.2)

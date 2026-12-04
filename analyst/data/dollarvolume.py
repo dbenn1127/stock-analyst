@@ -15,7 +15,12 @@ isn't. If both are impossible, dollar volume is left missing for the ticker and 
 volume moved around each split is printed by the volume check but decides nothing: trading really
 changes several-fold around reverse splits.
 
-"Impossible" is a level test:
+Days where the vendor's adjusted close is pinned at its cap (analyst/data/splits.py) have no dollar
+volume on either reading: the adjusted price doesn't move there, so there's no usable return, and
+the vendor's volume is often rounded down to a share or two. The panel removes those bars
+(analyst/data/clean.py, rule 5), so a ticker is out of the universe on those days.
+
+"Impossible" is a level test, on the other days:
 T1. The ticker has MIN_DAYS or more days where the documented reading is EXPOSED (12x) or more above
     the as-traded one (net later reverse splits of 12x or more), and its median over those days is
     above T1_LIMIT.
@@ -42,10 +47,13 @@ CHUNK = 400
 
 
 def readings(close: np.ndarray, raw: np.ndarray, volume: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(documented, as traded) dollar volume per day and ticker."""
+    """(documented, as traded) dollar volume per day and ticker; both missing on pinned days."""
     close, raw, volume = (np.asarray(x, dtype="float64") for x in (close, raw, volume))
+    pin = splits.pinned(close, raw)
     with np.errstate(over="ignore", invalid="ignore"):
-        return close * volume * np.exp(splits.dividend_drift(close, raw)), raw * volume
+        doc, traded = close * volume * np.exp(splits.dividend_drift(close, raw)), raw * volume
+    gone = pin | ~np.isfinite(close)  # no bar, no dollar volume (the panel removes pinned bars)
+    return np.where(gone, np.nan, doc), np.where(gone, np.nan, traded)
 
 
 def _rolling(x: np.ndarray, w: int) -> np.ndarray:
