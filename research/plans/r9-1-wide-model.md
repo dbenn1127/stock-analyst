@@ -53,4 +53,4 @@ About 4,000 liquid-half names × 3,400 rows (every 5th day over 17 years) × 30 
 
 ## Addition, 2026-12-04 (before any run)
 
-Price context also includes the market state: index 1-, 3- and 12-month return and 21-day index volatility (R11-2, from round 11). This lets the trees learn interactions such as "profitable firms do better when the market is falling". It was added before R9-1 was built or run, so it involves no tuning.
+Price context also includes the market state: index 1-, 3- and 12-month return and 21-day index volatility (R11-2, from round 11). Indicator names: `market_return:window=21`, `market_return:window=63`, `market_return:window=252` and `market_vol:window=21`, built on the equal-weight universe index. They're one value per date, so they're passed raw with no `@rank`. This lets the trees learn interactions such as "profitable firms do better when the market is falling". It was added before R9-1 was built or run, so it involves no tuning.
