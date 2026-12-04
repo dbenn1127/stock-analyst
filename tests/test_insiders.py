@@ -85,3 +85,11 @@ def test_tickers_by_company_id_and_reused_symbols():
     day = dates.get_loc(pd.Timestamp("2013-06-05"))
     # by CIK to today's ticker; filed symbol as fallback; a reused symbol (BBBY_old exists) is dropped
     assert n[day].tolist() == [1, 1, 0, 0]
+
+
+def test_impossible_transaction_dates_are_dropped():
+    from analyst.data import insiders
+    s = pd.Series(["01-NOV-0013", "05-JAN-2024", "05-JAN-2024", "05-JAN-2020"])
+    df = pd.DataFrame({"trans_date": insiders._date(s),
+                       "filing_date": insiders._date(pd.Series(["03-NOV-2013", "07-JAN-2024", "02-JAN-2024", "07-JAN-2024"]))})
+    assert insiders.bad_dates(df).tolist() == [True, False, True, True]

@@ -1,0 +1,22 @@
+id: f006-dual-momentum
+title: Hold whichever of US stocks, foreign stocks or bonds has done best, or cash
+idea: >
+  Each day rank SPY, EFA (foreign developed stocks) and IEF (7-10 year Treasuries) by their
+  return over the lookback and hold the best one or two, but only if that return is positive.
+  Otherwise cash. Switches happen a few times a year.
+edge: >
+  Relative strength picks the leading market; the positive-return test steps aside in bear
+  markets. The two together ("dual momentum") avoided most of 2008 in the original study.
+  It was published in 2014, so the years since are a fair check.
+who_loses: >
+  Investors with fixed home-country or stock/bond weights who rebalance into the laggard, and
+  those who extrapolate too little from a year of relative performance.
+source: >
+  Antonacci (2014) Dual Momentum Investing; Moskowitz, Ooi and Pedersen (2012); the
+  volatility-scaled momentum rule on openvibes.si/quant-math (12-month lookback).
+rule: rotation
+tickers: [SPY, EFA, IEF]
+grid:
+  lookback: [126, 189, 252, 315]
+  top: [1, 2, 3]
+fixed: {}
