@@ -165,3 +165,16 @@ months. After that, each event type gets one pre-registered paper trial. Those t
 family, with their own Sidak count starting at 1, because forward data has never been searched.
 The backtest count (`runs/log.csv`) is unchanged by them. A paper result is judged on the same
 style-neutral spread, after the next-open fill and costs.
+
+| Forward trial | Idea | Expected per 5 days (net of 0.25%) | Reads | Spec |
+|---|---|---|---|---|
+| F1 | LLM-scored news (R7-4) | +0.10% | 12 and 24 months | `research/plans/r10-1-live-event-trials.md` |
+| F2 | LLM-scored earnings 8-K | +0.15% | 12 and 24 months | same |
+| F3 | Insider purchases, live | +0.10% | 12 and 24 months | same |
+
+Registered 2026-12-04, before any event was logged; closed to additions. Measure: style-neutral
+5-day non-overlapping spread, entry at the next open, weeks with under 10 names count as no
+exposure. Killed if at or below zero at either read. Bar: Sidak over 3 trials (p < 0.017), split
+across the two reads (p < 0.0085 at each), so the 12-month look can't pass an idea on a lucky
+year. With about 52 weekly periods by month 12, the first read is mainly a kill-or-continue check;
+a pass is realistic only at 24 months.
