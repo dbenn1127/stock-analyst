@@ -527,3 +527,50 @@ among about 1,470 names a period, and funds carry none of the model's company in
 
 **Warrants, units and rights rule: approved.** 129 members; the 40 most traded are all warrants,
 units, rights or when-issued lines. Development can switch it on with version 2.
+
+### 2026-12-04 · Version 2 run (free) · TEST 41 NOT CLEARED YET: 3 RULES UNREAD, AND FROZEN PRICES FOUND
+Derek's run on build 63c4816 (code d75fa9d), data version 78ac55b55437. No result was shown.
+
+| rule | outcome |
+| --- | --- |
+| A. No size group's slope above +0.15 | **Unread.** The combined morning report cut off the top of the volume check (slopes, level tests, rows by year). The full file is on Derek's machine; asked for it. |
+| B. No stock with an SEC id in the "over $15B" or "more than SPY" catches | Held. Those catches are empty; the four names left have no SEC id. |
+| C. Specially treated tickers at most 0.5% of liquid-half rows a year | **Unread**, same reason. |
+| D. Nothing read as traded or left missing while its documented number is possible | **Unread**, same reason. Holds by construction in the code I reviewed; to be confirmed on the table. |
+| E. R9-1: SE at or below 0.12%, rules as written | Held. SE 0.09% over 154 periods (R13-6 0.08%); matched rule applied (+0.17%, 1,449 unmatched stocks out); fund rule applied; nothing blanked or left out. |
+
+**New finding from the per-ticker timelines: the vendor freezes the adjusted close.** For
+stocks with extreme later reverse splits the adjusted close sits at exactly 1,000,000 (or
+1,000,000 divided by a later factor) for years while the raw close moves. Checked by
+multiplying raw close by the adjusted/raw ratio in the timelines:
+- DRYS: 1,000,000 from 2005 to March 2016.
+- WFT: 1,000,000 from 2005 to 26 Feb 2009.
+- UVXY: 1,000,000 from 2011 through 2016.
+- RGSE: 1,000,000 from 2008 through 2014 (its "raw" close is also wrong: $13,000 to $70,000).
+- DCIX: 6,667 from 2011 to 2016. CHFS: 285.7 from 2012 to 2017.
+The panel's returns come from the adjusted close, and nothing in the cleaning rules catches a
+price that never moves. So these stocks show a return of zero every day for years, in the
+universe, in the labels a test is scored on, and in every price feature. DryShips lost most of
+its value in 2008-2010; the data says it didn't move.
+
+Size: a few dozen tickers at most, a fraction of a percent of rows, and the 10x jump when the
+freeze ends is already flagged. My estimate of the effect on a bucket average is about 0.02% a
+period. It is still wrong data in the returns themselves, the fix is a short cleaning rule, and
+the test can't be rerun, so it goes in first. Tests 36-40 ran with these rows; they failed and
+stand.
+
+**Asked of development.**
+- Cleaning rule: where the adjusted close is unchanged for 5 or more trading days while the raw
+  close moves, the bars are removed (no return, not in the universe). Count per year and names in
+  the volume check.
+- The morning report must not cut any section short.
+- Named known limits, not fixed now: KEG's vendor volume is adjusted for one of its two steps, so
+  its as-traded number is about 50x too low and it drops out of 2009-2015; RGSE after 2014 and
+  IGOI have a vendor "raw" close that isn't raw.
+
+**Rule F, added before the next run:** no universe row with a frozen adjusted close; the rows
+removed for it are at most 0.5% of liquid-half rows in every year 2009-2024, and the tickers are
+named. Removing them takes a few known future losers out of their own past. That is the lesser
+error next to scoring them at zero, and the count bounds it.
+
+`python -m analyst wide --log` is cleared when A to F hold on one run.
