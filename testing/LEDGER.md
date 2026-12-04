@@ -560,9 +560,12 @@ the test can't be rerun, so it goes in first. Tests 36-40 ran with these rows; t
 stand.
 
 **Asked of development.**
-- Cleaning rule: where the adjusted close is unchanged for 5 or more trading days while the raw
-  close moves, the bars are removed (no return, not in the universe). Count per year and names in
-  the volume check.
+- Cleaning rule (development's thresholds, set the same hour and accepted): a day is frozen when
+  the adjusted close is unchanged while the raw close moved on 8 or more of the 21 days around it,
+  for tickers with 20 or more such days. Frozen bars are blanked (no price, no return, not in the
+  universe), so later price features don't reach back into zeros. Count per year and names in the
+  volume check. Development found the same defect independently, and that the frozen days also
+  corrupted version 2's dividend drift (RGSE came out at $0.4B to $4.4B a day).
 - The morning report must not cut any section short.
 - Named known limits, not fixed now: KEG's vendor volume is adjusted for one of its two steps, so
   its as-traded number is about 50x too low and it drops out of 2009-2015; RGSE after 2014 and
