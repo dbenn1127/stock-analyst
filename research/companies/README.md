@@ -37,6 +37,14 @@ Hard limits (the "big funds can't" zone, and still tradable for us):
 | Average daily dollar volume (63 days) | $250k to $15M | A $20k paper position is under 10% of one day's volume, so we can get in and out; too thin for a big fund |
 | Price | above $1 | Avoids delisting-notice stocks |
 | History | at least one 10-K filed | Something to read |
+| Going concern | no going-concern warning in the latest 10-K or 10-Q | Too likely to raise money or fail |
+| Cash runway | if losing cash: 18+ months of cash at the current burn | Same |
+| Late filings | no NT 10-K / NT 10-Q in the last 12 months | Late-filing notices are followed by months of decline |
+| Dividend | no dividend cut or omission in the last 6 months | Omissions are followed by about -11% over a year |
+
+"Asymmetric" must not mean "lottery ticket": small, unprofitable, story-driven stocks have the
+worst average returns of any group. The bear case has to be backed by something real (cash,
+assets, a profitable core business).
 
 Then each name must fit at least one **situation type**, places where published studies or
 long practitioner experience say small mispricings cluster:
@@ -102,25 +110,56 @@ triggers, the pick is closed at the next open (a row in `closes.csv`). Otherwise
 horizon. There is no price stop: a thesis exit is the signal-based exit Derek prefers, and the
 horizon is the backstop.
 
-## Judging (to agree with the testing thread before the first pick counts)
+## Judging (F4 forward paper trial; rules from the testing lead, 2026-12-04)
 
-Draft, not yet frozen:
+Nothing picked before Derek approves this workstream and the testing lead writes the F4 entry in
+`testing/LEDGER.md` counts, in either direction.
 
-- **Its own forward paper-trial family** (like F1-F3 in `testing/LEDGER.md`), proposed as F4. It
-  never touches the backtest count in `runs/log.csv`.
-- **Horizon:** 12 months per pick (6-month reading reported too). Small-company mispricings take
-  months to close, not days.
-- **Measure:** each pick's total return from the next open to the horizon, minus the same-period
-  return of **IWM** (Russell 2000 ETF), after 0.5% round-trip costs (small stocks cost more to
-  trade than our 0.25% model). Second benchmark: the **passes** from the same batches, scored the
-  same way. That one asks the real question: does the reading add anything beyond the screen?
-- **Power, plainly:** single small stocks are wild. A typical one moves about ±35% against the
-  index in a year, so even 40 picks give a standard error near 6% a year. A real edge of +8% a
-  year would need around 100 picks (2 to 3 years) just to stand about 2.3 standard errors from zero,
-  and picks bought in the same month move together, which makes it a bit worse. Early results are descriptive.
-- **Reads:** descriptive at 12 months; first verdict at 24 months; final at 36 months or 100
-  closed picks. **Kill:** at 24 months, mean excess return at or below zero against both IWM and
-  the passes.
+1. **Family.** Its own forward paper-trial family, F4, one test. It never touches the backtest
+   count in `runs/log.csv`.
+2. **Primary measure: picks minus passes.** Same screen, same dates, so shared small-cap swings
+   cancel, and it asks the real question: does the reading add anything beyond the screen? Picks
+   minus IWM (Russell 2000 ETF) and picks minus buy-and-hold SPY are the economics gates.
+3. **Scored in calendar time, not per pick.** 12-month windows opened every week or two overlap
+   almost completely, so averaging per-pick returns would overstate the evidence. Each month: the
+   equal-weight return of all open picks, minus the equal-weight return of all open passes (and
+   minus IWM, minus SPY). The verdict is the t-statistic of that monthly series with Newey-West
+   errors (which allow for months that look alike). A pick or pass leaves the portfolio at its
+   horizon (12 months), at a thesis exit, or at a takeover.
+4. **Power, plainly.** Plan on single special-situation small stocks moving about ±50% a year
+   against the index. With about 40 picks and 120 passes open, the monthly gap has an SD near 2.6%,
+   so after 36 months the standard error is about 5.5-6% a year. **A true edge of +8% a year gives
+   a t of about 1.4: roughly a 30% chance of passing.** The likeliest outcome, even if the reading
+   is genuinely good, is "not shown". Running it anyway is Derek's call.
+5. **Expected edge, written before the first pick:** picks beat passes by **+6% a year** after
+   costs (a guess, not a measured number; the published spin-off, insider-cluster and thrift
+   effects run 5-15% a year before costs and decay, and the reading has to add to that).
+6. **Looks.** 12 months: description only. 24 months: futility only (it can kill, not pass).
+   Final at 36 months or 100 closed picks, whichever comes first: the only look that can pass, at
+   p < 0.05 two-sided on picks minus passes, **and** only if picks also beat IWM and SPY after
+   costs. Otherwise "not shown": it stays paper.
+7. **Kill.** At 24 months, at or below zero against both passes and IWM. At the final look, at or
+   below zero against passes kills the reading step even if picks beat IWM; then the *screen* is
+   the candidate, and a mechanical screen is a new, backtestable idea for research.
+8. **Frozen degrees of freedom.** Equal weight per pick, no conviction sizes. One open pick per
+   ticker; a "thesis changed" row never starts a second return stream. Every triaged name is logged
+   in the same commit as its batch, with its stage (`triage` = dropped after a quick read,
+   `writeup` = written up and rejected). At most 3 picks per batch. The model version is recorded
+   per pick. Wording and process tweaks go in the changelog below; a change to the screen limits or
+   the decision thresholds starts a new cohort that counts as a second test in F4.
+9. **Costs, by 63-day dollar volume, round trip:** 0.5% at $2M a day and above, 1% from $500k to
+   $2M, 2% below $500k. Passes pay the same tiers.
+10. **Returns.** Entry at the next day's raw open. Total return including dividends and spin-off
+    shares. A takeover closes at the last traded price; a bankruptcy delisting is -100% unless a
+    price exists. Vendor data is at its worst in exactly these names, so each closed return is
+    checked against a second source, and the scorer is written and run by the testing thread,
+    not this one.
+11. **No real money on F4 before the final look**; that stays Derek's decision.
+
+## Changelog
+
+- 2026-12-04: process proposed; judging rules from the testing lead added. Batch 0 is practice
+  and never counts.
 
 ## Files
 
