@@ -791,3 +791,34 @@ alpha test, after G4. Before any SE-only run is read: the spread estimate from e
 fixed in writing; the data checks of rules A to F are rerun on that half, where the vendor's
 faults concentrate; and the expected net gain is written down. The spend rule (expected t of 2.5
 or more) applies.
+
+### 2026-12-04 · Forward family F4: company picks read by an LLM (R20) · REGISTERED, NO PICK LOGGED YET
+Derek approved the formal trial on 2026-12-04 (his choice "Run the formal trial"; he was told the
+corrected odds afterwards). The rules are frozen as written in `research/companies/README.md`,
+section "Judging", at main commit f314696 (rules last changed in a77631f). `picks.csv`,
+`passes.csv` and `closes.csv` held only their header rows when this was written. Batch 0 was
+practice and is in no log.
+
+| | F4 |
+| --- | --- |
+| Family | Its own forward paper family, one test. Outside F1 to F3 and outside `runs/log.csv`. |
+| Primary measure | Picks minus logged passes, in calendar time: each month, the equal-weight return of all open picks minus that of all open passes. Verdict = t of that monthly series, Newey-West. |
+| Economics gates | Picks must also beat IWM and buy-and-hold SPY after costs (ledger rule 6). |
+| Written down beforehand | +6% a year, picks over passes, after costs. |
+| Looks | 12 months: description. 24 months: futility only, can kill, cannot pass. Final at 36 months or 100 closed picks, whichever is first: the only look that can pass, p < 0.05 two-sided. |
+| Kill | At 24 months: at or below zero against both passes and IWM. At the final look: at or below zero against passes kills the reading step; the screen then becomes a new, backtestable idea. |
+| Costs | Round trip by 63-day dollar volume at entry: 0.5% at $2M a day and above, 1% from $500k, 2% below. Passes pay the same. |
+| Frozen choices | Equal weight; one open pick per ticker; at most 3 picks a batch; every triaged name logged in the batch's commit with its stage; model version per pick; a change to screen limits or decision thresholds starts a new cohort, which counts as a second test in F4. |
+| Returns | Entry at the next raw open; total return with dividends and spin-off shares; takeover at the last traded price; bankruptcy delisting -100% unless a price exists; each closed return checked against a second source. |
+| Scorer | Written and run by the testing lead (`testing/`), synthetic data first, before the 12-month description. Not by the picking thread. |
+| Real money | None before the final look. Derek's decision. |
+
+**Power, said plainly before it starts.** At the written +6% a year the expected t at the final
+look is about 1.0, so the chance of a pass is about 1 in 5 even if the reading is as good as
+hoped (about 30% at +8%, 40% at +10%). The likeliest outcome is "not shown". Derek chose to run it
+knowing this. A "not shown" result is not a failure of the idea and not a pass; it stays paper.
+
+**What I will watch for.** Edited or deleted rows (the logs are append-only; git history is the
+proof); picks without their passes in the same commit; conviction sizes creeping in; a changed
+screen without a new cohort; thesis exits logged after the price moved rather than at the
+trigger. Any of these voids the affected batch, in both directions.
