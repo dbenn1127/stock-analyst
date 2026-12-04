@@ -10,7 +10,7 @@ Written 2026-12-04, **before any live event is logged**, at the testing lead's r
 - **Primary horizon:** 5 trading days, non-overlapping weekly periods. Secondary (reported, not judged): 21 days.
 - **Weeks with fewer than 10 qualifying names** count as zero exposure; that share is reported.
 - **Descriptive log (months 0–6):** timing of the move (event → close → next open → +1d, +5d, +21d) by event type. It's for description only; it doesn't change the trials below.
-- **Verdict:** read once at 12 months of live data, and again at 24 if inconclusive. Kill if the mean is ≤ 0 at either read. Pass needs the family's Sidak bar.
+- **Verdict:** read once at 12 months of live data, and again at 24 if inconclusive. Kill if the mean is ≤ 0 at either read. Pass needs the family's Sidak bar (Sidak over 3 trials, p < 0.017), split across the two looks: p < 0.0085 at each read, so a lucky first year can't pass an idea. With about 52 weekly periods at month 12, that read is realistically kill-or-continue; a pass is plausible only at 24 months. Ledger ids: F1–F3 (testing/LEDGER.md).
 
 ## The trials (fixed now; no others are added from what the log shows)
 
