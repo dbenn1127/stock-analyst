@@ -220,6 +220,39 @@ def _cmd_brief(s, a):
     brief.build(s, a.experiment, a.top, force_log=a.force_log, open_browser=a.open, as_of=a.as_of)
 
 
+def _cmd_factory(s, a):
+    from analyst.data.panel import load_panel
+    from analyst.factory import gates, paper, registry, report, run
+    from analyst.factory.rules import RULES
+
+    if a.action == "nightly":
+        run.nightly(s, max_new=a.max, only=a.ids or None)
+    elif a.action == "rules":
+        for name, fn in RULES.items():
+            print(f"{name}\n    {' '.join((fn.__doc__ or '').split())}\n")
+    elif a.action == "status":
+        todo, notes = run.queue(s)
+        fam = gates.family_count(s)
+        print(f"{fam} factory trial(s) so far; the next needs p < {gates.sidak(fam + 1):.4f}")
+        for r in gates.all_results(s):
+            print(f"  {r['id']:28s} {r['verdict']}: {r['reason'][:110]}")
+        print(f"Queued: {', '.join(x['id'] for x in todo) or 'nothing'}")
+        for n in notes:
+            print("Note:", n)
+        print("Kill switch:", "ON" if paper.kill_path(s).exists() else "off")
+    elif a.action == "registry":
+        panel = load_panel(s, verbose=False)
+        reg = registry.refresh(s, panel, extra=[t for x in gates.load_specs(s) for t in (x.get("tickers") or [])])
+        print(reg[["ticker", "ok", "first", "last", "problem"]].to_string(index=False))
+    elif a.action == "sizecheck":
+        gates.size_check(s, load_panel(s, verbose=False), ticker=(a.ids or ["SPY"])[0], runs=a.runs, perms=a.perms)
+    elif a.action == "stage":
+        if len(a.ids) != 2:
+            raise SystemExit("usage: python -m analyst factory stage <id> <paper|match|live_small|full_size|stopped>")
+        paper.set_stage(s, a.ids[0], a.ids[1])
+        print(f"{a.ids[0]} is now at stage {a.ids[1]}")
+
+
 def _cmd_log(s, a):
     from analyst import runlog
     df = runlog.read(s)
@@ -372,9 +405,17 @@ def main(argv=None) -> None:
     p.add_argument("--as-of", help="build the brief for an earlier date using only data up to then (YYYY-MM-DD)")
     p.set_defaults(fn=_cmd_brief)
 
+    p = sub.add_parser("factory", help="strategy factory: timing ideas through 4 gates (see analyst/factory)")
+    p.add_argument("action", choices=["nightly", "status", "registry", "rules", "sizecheck", "stage"])
+    p.add_argument("ids", nargs="*", help="nightly: only these spec ids; sizecheck: ticker; stage: <id> <stage>")
+    p.add_argument("--max", type=int, help="nightly: most new specs to run (default factory.max_new_per_night)")
+    p.add_argument("--runs", type=int, default=100, help="sizecheck: no-edge strategies to test")
+    p.add_argument("--perms", type=int, default=99, help="sizecheck: shuffles per strategy")
+    p.set_defaults(fn=_cmd_factory)
+
     p = sub.add_parser("log", help="show the experiment log")
     p.add_argument("--last", type=int, default=25)
-    p.add_argument("--kind", choices=["screen", "setup", "model", "portfolio", "neutral", "book", "holdout"])
+    p.add_argument("--kind", choices=["screen", "setup", "model", "portfolio", "neutral", "book", "holdout", "factory"])
     p.set_defaults(fn=_cmd_log)
 
     sub.add_parser("clear-cache", help="delete cached features and labels").set_defaults(fn=_cmd_clear_cache)

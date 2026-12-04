@@ -1,0 +1,51 @@
+"""The nightly loop: refresh the registry, run queued specs through the gates, update the
+dashboard and write the morning brief. Unattended-safe: it only runs specs that are already
+written down in config/factory/, at most `max_new_per_night`, and never touches the holdout."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+from analyst.data.panel import load_panel
+from analyst.factory import gates, registry
+
+
+def queue(settings: dict) -> tuple[list[dict], list[str]]:
+    """Specs still to run, and notes about specs that can't run."""
+    todo, notes = [], []
+    for spec in gates.load_specs(settings):
+        done = gates.load_result(settings, spec.get("id", ""))
+        if done is None or done["verdict"] == "not run":
+            todo.append(spec)
+        elif done["spec_hash"] != gates.spec_hash(spec):
+            notes.append(f"{spec['id']}: the spec file changed after it was tested. The recorded result stands; "
+                         f"to test the new version, copy it under a new id (it counts as a new trial).")
+    return todo, notes
+
+
+def nightly(settings: dict, max_new: int | None = None, only: list[str] | None = None, seed: int | None = None) -> dict:
+    from analyst.factory import paper, report
+
+    cfg = settings["factory"]
+    panel = load_panel(settings, verbose=False)
+    specs = gates.load_specs(settings)
+    reg = registry.refresh(settings, panel, extra=[t for s in specs for t in (s.get("tickers") or [])])
+    print(f"Asset registry: {int(reg['ok'].sum())} of {len(reg)} instruments ok (runs/factory/registry.csv)")
+    todo, notes = queue(settings)
+    if only:
+        todo = [s for s in todo if s["id"] in only]
+    cap = cfg["max_new_per_night"] if max_new is None else max_new
+    tonight, waiting = todo[:cap], todo[cap:]
+    ran = []
+    for spec in tonight:
+        ran.append(gates.run_spec(settings, panel, spec, reg,
+                                  seed=seed if seed is not None else int(gates.spec_hash(spec), 16) % 2**32))
+    paper_state = paper.update(settings, panel)
+    out = {"date": f"{datetime.now():%Y-%m-%d %H:%M}", "ran": [r["id"] for r in ran],
+           "waiting": [s["id"] for s in waiting], "notes": notes, "paper": paper_state,
+           "data_date": str(panel.dates[-1].date()), "synthetic": registry.is_synthetic(panel)}
+    check = registry.folder(settings) / "size_check.json"
+    out["size_check"] = json.loads(check.read_text()) if check.exists() else None
+    report.dashboard(settings, out)
+    report.brief(settings, out)
+    return out

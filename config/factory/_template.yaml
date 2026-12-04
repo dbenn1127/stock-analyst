@@ -1,0 +1,19 @@
+# Copy to <id>.yaml (no leading underscore) to queue it. Files starting with "_" are ignored.
+# A spec is frozen once it has run: to change anything, copy it under a NEW id. That counts as a
+# new trial, on purpose (one pre-registered version per idea).
+id: f000-short-name          # unique; also the file name
+title: One line a non-quant can read
+idea: >
+  What the strategy does, in plain words.
+edge: >
+  Why it should make money: the behaviour or constraint that creates the pattern.
+who_loses: >
+  Who is on the other side of the trade and why they accept losing (forced sellers, hedgers
+  paying for insurance, slow money...). If you can't name them, don't queue the idea.
+source: paper, book or link
+rule: trend_ma               # one of: python -m analyst factory rules
+tickers: [SPY]
+grid:                        # one or two parameters, at least 3 values each, wide ranges
+  lookback: [50, 100, 150, 200, 250]
+  band: [0.0, 0.01, 0.02]
+fixed: {}                    # parameters not swept

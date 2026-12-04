@@ -65,6 +65,42 @@ DEFAULTS: dict = {
     },
     "gates": {"max_calibration_error": 0.03, "min_regimes_positive": 2, "alpha": 0.05},
     "brief": {"experiment": "config/experiments/baseline.yaml", "top_n": 25},
+    # strategy factory (analyst/factory): override any of these under `factory:` in settings.yaml
+    "factory": {
+        "specs_dir": "config/factory",
+        "warmup_days": 260,            # history kept for indicators before the development window
+        "train_years": 4,              # development window, and the walk-forward's training window
+        "step_days": 21,               # walk-forward: re-pick the setting every 21 trading days (~30 days)
+        "cost_bps": 5,                 # one-side cost per unit traded (liquid ETFs); results also shown at 2x
+        "min_sharpe": 0.5,             # gate 1: plateau-middle Sharpe on the development window
+        "min_positive_share": 0.5,     # gate 1: share of the grid with a positive Sharpe
+        "min_plateau_ratio": 0.5,      # gate 1: plateau average / best single cell
+        "is_perms": 1000, "is_alpha": 0.01,           # gate 2 (article)
+        "wf_perms": 200, "wf_alpha_1y": 0.05, "wf_alpha_2y": 0.01,  # gate 4 (article)
+        "perms_per_bar": 3,            # testing lead: at least 3 / threshold permutations
+        "max_perms": 20000,
+        "shuffle": "vol",              # vol | block | plain (see analyst/factory/permute.py)
+        "block_days": 20,              # run length for shuffle: block
+        "wf_min_sharpe": 0.0, "wf_min_profit_factor": 1.0,  # gate 3
+        "max_new_per_night": 3,
+        "registry_tickers": ["SPY", "QQQ", "IWM", "DIA", "EFA", "EEM", "TLT", "IEF", "SHY", "GLD", "DBC",
+                             "VNQ", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB"],
+        "min_dollar_volume": 20_000_000,
+        # synthetic data has no real tickers: these stand in for them when the panel is synthetic
+        "synthetic_aliases": {"SPY": "XSMKT", "QQQ": "XSTEC", "XLK": "XSTEC", "XLF": "XSFIN", "XLV": "XSHLC",
+                              "XLI": "XSIND", "XLY": "XSDIS", "XLP": "XSSTA", "XLE": "XSENE", "XLU": "XSUTL",
+                              "XLB": "XSMAT", "XLC": "XSCOM"},
+        # risk layer for paper (and, later, live) trading of strategies that passed all 4 gates
+        "risk": {
+            "account": 385_000,
+            "sleeve_pct": 0.10,         # each strategy's share of the account
+            "max_risk_per_trade": 0.005,  # a bad day (99%, 2.33 x daily vol) may cost at most 0.5% of the account
+            "max_daily_loss": 0.01,     # all factory strategies together, share of the account
+            "max_open_positions": 5,
+            "drift_percentile": 5,      # stop if paper falls below the walk-forward's 5th percentile
+            "paper_days": 10,           # ~2 weeks before the MATCH check
+        },
+    },
 }
 
 
