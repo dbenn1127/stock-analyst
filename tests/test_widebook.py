@@ -142,6 +142,14 @@ def test_the_book_needs_the_counted_run_and_runs_once(big, monkeypatch, capsys):
     # a planted edge shows after costs on every start day, in each of the three comparisons
     assert (o["stock part vs universe"] > 0.03).all() and (o["vs blend"] > 0).all() and (o["vs SPY"] > 0).all()
     assert (o["stock part before costs"] > o["stock part per yr"]).all()
+    assert np.allclose(o["stock part vs universe"], o["stock part per yr"] - o["universe those days"])
+    assert (o["book before costs"] > o["book per yr"]).all() and (o["days in stocks"] > 0.5).all()
+    mt = out["metrics"]                                                            # the cost rule, on the whole book
+    gain = out["all4"]["book before costs"] - out["all4"]["blend per yr"]
+    assert gain > 0 and np.isclose(mt["cost_share_whole_book"], 1 - out["all4"]["vs blend"] / gain)
+    assert 0 < mt["cost_share_whole_book"] < 0.5 and 0 < mt["cost_share_of_gross"] < 0.5
+    assert "Costs as a share of that gain before costs (the cost rule)" in text and "Description: costs as a share" in text
+    assert "Days with money in stocks" in text and "universe, same days" in text
     assert out["description"]["over the bar"]["mean"] > 0 and out["description"]["top fifth"]["mean"] > 0
     assert np.isclose(out["description"]["top fifth"]["mean"], same["mean_now"])   # (b) is G1's own number
     with pytest.raises(SystemExit, match="already in the run log"):
@@ -184,6 +192,61 @@ def test_forecasts_that_know_nothing_only_pay_costs(big, edge, monkeypatch, caps
     assert (o["vs blend"].abs() < 0.04).all() and o["vs blend"].mean() < 0.01      # the whole book: the blend, less costs
     assert (o["stock part vs universe"].abs() < 0.25).all()
     assert not out["description"]["difference"]["t"] > 3
+
+
+def test_a_book_that_is_often_empty_is_read_on_the_days_it_held_stocks(big, edge):
+    """Reporting only. Random picks in a book that holds nothing about half the time read about
+    minus their costs against the names they were drawn from, not minus what that group earned
+    while the book was empty: both sides are counted on the invested days, per year invested."""
+    _, panel, _ = big
+    b, _, by_day, anchor, bars, mk = edge
+    idx = panel.dates[anchor:max(by_day) + 1]
+    ranked = widebook.ranking_set(panel, b, idx)
+    bar = pd.Series(0.95, index=bars.index)
+    rows = []
+    for empty in (0, 1):                       # the book sits out the even half years, then the odd ones
+        for seed in range(8):
+            rng = np.random.default_rng(100 + seed)
+            blind = {}
+            for d, (tj, f, top) in by_day.items():
+                if ((d - anchor) // 126) % 2 == empty:   # nothing clears the bar, nothing is in a top fifth
+                    blind[d] = (tj, np.zeros(len(tj)), np.zeros(len(tj), dtype=bool))
+                else:
+                    blind[d] = (tj, rng.random(len(tj)), widebook.top_fifth(rng.random(len(tj)), np.zeros(len(tj), dtype="int64")))
+            for sim in widebook.trade_all(mk, blind, bar, anchor):
+                day = sim["daily"]
+                inv, on = widebook.invested(day, ranked), widebook.in_stocks(day)
+                assert inv["days"] == int(on.sum()) and (widebook.stock_returns(day)[~on] == 0).all()
+                assert on.equals((day["stock_before"] + day["bought"]) > 0)
+                same = widebook.same_days(day, ranked)
+                assert np.isclose(same.iloc[-1] ** (252 / inv["days"]) - 1, inv["universe"])   # the yardstick skips the empty days
+                assert np.isclose(widebook.stock_part(day).iloc[-1] ** (252 / inv["days"]) - 1, inv["net"])
+                rows.append({"empty": empty, "share of days": inv["days"] / len(day), "net": inv["net"] - inv["universe"],
+                             "gross": inv["gross"] - inv["universe"], "costs": inv["gross"] - inv["net"],
+                             "empty days counted flat": widebook._yearly(widebook.stock_part(day)) - widebook._yearly(ranked),
+                             "group while empty": float((1 + ranked.pct_change().fillna(0.0)[~on]).prod() - 1),
+                             "book before costs minus after": widebook._yearly(widebook.before_costs(day)) - widebook._yearly(day["equity"])})
+    r = pd.DataFrame(rows)
+    print("half-empty books, random picks:", r.drop(columns="empty").mean().round(4).to_dict())
+    print(r.groupby("empty").mean().round(4).to_string())
+    assert 0.35 < r["share of days"].mean() < 0.65                        # empty about half the time
+    assert abs(r["gross"].mean()) < 0.04                                    # before costs: what the group earned on those days
+    assert (r["costs"] > 0).all() and 0.002 < r["costs"].mean() < 0.06
+    assert abs(r["net"].mean() + r["costs"].mean()) < 0.04                  # after costs: about minus the costs
+    # the reading it replaces was off by what the group earned while the book was empty
+    worst = r.groupby("empty").mean().sort_values("group while empty").iloc[-1]
+    assert worst["group while empty"] > 0.10 and worst["empty days counted flat"] < worst["net"] - 0.03
+    assert (r["book before costs minus after"] > 0).all()                   # the whole book: fees added back
+
+    # with no trading costs at all, "before costs" is the book itself, for the stock part and the whole book
+    free = widebook.trade({**mk, "cost": np.zeros_like(mk["cost"])}, by_day, bars[f"bar {widebook.BAR:g}"], anchor, 0)["daily"]
+    assert (free["fee_stock"] == 0).all() and (free["fee_fund"] == 0).all()
+    assert np.allclose(widebook.before_costs(free), free["equity"])
+    assert np.allclose(widebook.stock_returns(free), widebook.stock_returns(free, gross=True))
+    # and with them, the fees added back are exactly the gap between the two books, day by day
+    paid = widebook.trade(mk, by_day, bars[f"bar {widebook.BAR:g}"], anchor, 0)["daily"]
+    step = widebook.before_costs(paid).pct_change().iloc[1:] - paid["equity"].pct_change().iloc[1:]
+    assert np.allclose(step, ((paid["fee_stock"] + paid["fee_fund"]) / paid["equity"].shift(1)).iloc[1:])
 
 
 def test_decisions_use_the_close_and_fill_at_the_next_open(big, edge):

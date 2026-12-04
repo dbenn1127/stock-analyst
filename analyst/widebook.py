@@ -476,16 +476,70 @@ def _line(s: pd.Series) -> dict:
             "max DD": float((s / s.cummax() - 1).min())}
 
 
-def stock_part(daily: pd.DataFrame, gross: bool = False) -> pd.Series:
-    """The stock part per dollar invested: each day's gain on the stocks held, over the money in
-    them that day (yesterday's holdings plus today's buys), chained. Net of the stocks' own trading
-    costs unless `gross`. Days with nothing in stocks count as flat."""
-    base = daily["stock_before"] + daily["bought"]
+def money_in_stocks(daily: pd.DataFrame) -> pd.Series:
+    """The money at work in stocks on each day: yesterday's holdings plus any new money put in at
+    the open (buys beyond what the day's sales paid for). Money from a sale that goes straight
+    into a buy at the same open was already in stocks, so it is counted once."""
+    return daily["stock_before"] + (daily["bought"] - daily["sold"]).clip(lower=0)
+
+
+def stock_returns(daily: pd.DataFrame, gross: bool = False) -> pd.Series:
+    """The stock part's daily return per dollar invested: each day's gain on the stocks held, over
+    the money at work in them that day. Net of the stocks' own trading costs unless `gross`. Zero
+    on days with nothing in stocks."""
+    base = money_in_stocks(daily)
     gain = daily["stock"] - daily["stock_before"] - daily["bought"] + daily["sold"]
     if gross:
         gain = gain + daily["fee_stock"]
-    r = (gain / base.where(base > 0)).fillna(0.0)
-    return (1 + r).cumprod()
+    return (gain / base.where(base > 0)).fillna(0.0)
+
+
+def stock_part(daily: pd.DataFrame, gross: bool = False) -> pd.Series:
+    """The stock part per dollar invested, chained. Days with nothing in stocks are flat, so any
+    comparison must leave those days out of the other side too (see `invested`)."""
+    return (1 + stock_returns(daily, gross)).cumprod()
+
+
+def in_stocks(daily: pd.DataFrame) -> pd.Series:
+    """The days the book had money in stocks."""
+    return money_in_stocks(daily) > 0
+
+
+def same_days(daily: pd.DataFrame, universe: pd.Series) -> pd.Series:
+    """The universe chained over the days the book had money in stocks and flat on the others:
+    the stock part's fair yardstick."""
+    return (1 + universe.pct_change().fillna(0.0).where(in_stocks(daily), 0.0)).cumprod()
+
+
+def _on_days(r: pd.Series) -> dict:
+    """A line for daily returns over a chosen set of days: the yearly rate is per year of those days."""
+    n = len(r)
+    if n == 0:
+        return {"per yr": np.nan, "Sharpe": np.nan, "max DD": np.nan}
+    level = (1 + r).cumprod()
+    return {"per yr": float(level.iloc[-1] ** (252 / n) - 1),
+            "Sharpe": float(r.mean() / r.std() * np.sqrt(252)) if n > 1 and r.std() > 0 else np.nan,
+            "max DD": float(min((level / level.cummax() - 1).min(), level.min() - 1))}
+
+
+def invested(daily: pd.DataFrame, universe: pd.Series, since: str | None = None) -> dict:
+    """The stock part against the universe on the days the book had money in stocks, both stated
+    per year invested (252 such days). A day with nothing in stocks counts for neither side."""
+    on = in_stocks(daily)
+    if since is not None:
+        on = on & (daily.index >= since)
+    net, gross = _on_days(stock_returns(daily)[on]), _on_days(stock_returns(daily, gross=True)[on])
+    uni = _on_days(universe.pct_change().fillna(0.0)[on])
+    return {"days": int(on.sum()), "net": net["per yr"], "gross": gross["per yr"], "universe": uni["per yr"],
+            "lines": {"net": net, "gross": gross, "universe": uni}}
+
+
+def before_costs(daily: pd.DataFrame) -> pd.Series:
+    """The whole book before all trading costs: each day's return with that day's stock and fund
+    fees added back, chained from the first day's value."""
+    e = daily["equity"]
+    r = ((e.diff() + daily["fee_stock"] + daily["fee_fund"]) / e.shift(1)).fillna(0.0)
+    return e.iloc[0] * (1 + r).cumprod()
 
 
 def blend(daily: pd.DataFrame, universe: pd.Series, fund: pd.Series) -> pd.Series:
@@ -615,15 +669,19 @@ def run(settings: dict, log: bool = False, note: str = "", features=None, model:
     fund_px = panel.close[fund].reindex(d.index).ffill()
     late = lambda x: x[x.index >= "2016-01-01"]  # noqa: E731
 
-    # ---- the three comparisons: whole book vs SPY, whole book vs the matched blend, stock part vs the universe
+    # ---- the three comparisons: whole book vs SPY, whole book vs the matched blend, stock part vs the universe.
+    # The stock part and the universe are both counted only on days the book had money in stocks, per year invested.
     def read(daily: pd.DataFrame) -> dict:
-        net, gross, mix = stock_part(daily), stock_part(daily, gross=True), blend(daily, bench, fund_px)
+        mix, inv = blend(daily, bench, fund_px), invested(daily, bench)
         since = daily.index[daily["stock"] > 0]
         held = daily.loc[since[0]:] if len(since) else daily
         return {"book per yr": _yearly(daily["equity"]), "vs SPY": _yearly(daily["equity"]) - spy,
                 "vs blend": _yearly(daily["equity"]) - _yearly(mix), "blend per yr": _yearly(mix),
-                "stock part per yr": _yearly(net), "stock part vs universe": _yearly(net) - m["bench_cagr"],
-                "stock part before costs": _yearly(gross), "Sharpe": _line(daily["equity"])["Sharpe"],
+                "book before costs": _yearly(before_costs(daily)),
+                "days in stocks": inv["days"] / len(daily),
+                "stock part per yr": inv["net"], "universe those days": inv["universe"],
+                "stock part vs universe": inv["net"] - inv["universe"],
+                "stock part before costs": inv["gross"], "Sharpe": _line(daily["equity"])["Sharpe"],
                 "max DD": _line(daily["equity"])["max DD"],
                 "in stocks": float((held["stock"] / held["equity"]).mean()),
                 "in SPY": float((held["fund"] / held["equity"]).mean()),
@@ -633,26 +691,37 @@ def run(settings: dict, log: bool = False, note: str = "", features=None, model:
     all4 = read(d)
     n_off = len(offs)
     ahead = {k: int((offs[k] > 0).sum()) for k in ("vs SPY", "vs blend", "stock part vs universe")}
-    net, gross, mix = stock_part(d), stock_part(d, gross=True), blend(d, bench, fund_px)
-    net_u, gross_u = all4["stock part vs universe"], all4["stock part before costs"] - m["bench_cagr"]
-    net_u_late = _yearly(late(net)) - _yearly(late(d["benchmark"])) if len(late(d)) > 252 else np.nan
+    net, mix = stock_part(d), blend(d, bench, fund_px)
+    inv, inv_late = invested(d, bench), invested(d, bench, since="2016-01-01")
+    net_u, gross_u = all4["stock part vs universe"], all4["stock part before costs"] - all4["universe those days"]
+    net_u_late = inv_late["net"] - inv_late["universe"] if inv_late["days"] > 252 else np.nan
     blend_late = _yearly(late(d["equity"])) - _yearly(late(mix)) if len(late(d)) > 252 else np.nan
-    share = (gross_u - net_u) / gross_u if gross_u > 0 else np.nan
+    # the cost rule, on the whole book: 1 - (after costs - blend) / (before all trading costs - blend)
+    book_gross = all4["book before costs"] - all4["blend per yr"]
+    share_book = 1 - all4["vs blend"] / book_gross if book_gross > 0 else np.nan
+    share = 1 - net_u / gross_u if gross_u > 0 else np.nan          # the same on the stock part: description only
+    said = lambda x: f"{x:.0%}" if np.isfinite(x) else "no gain before costs"  # noqa: E731
     drops = pd.DataFrame([
         ("Whole book against the matched blend, after costs, whole period", pct(all4["vs blend"]) + " a year"),
         ("Whole book against the matched blend, after 2015", pct(blend_late) + " a year"),
-        ("Stock part per dollar invested against the equal-weight universe, after costs", pct(net_u) + " a year"),
-        ("Stock part against the universe, after 2015", pct(net_u_late) + " a year"),
-        ("Stock part before costs against the universe", pct(gross_u) + " a year"),
-        ("Costs as a share of that gain before costs", f"{share:.0%}" if np.isfinite(share) else "no gain before costs"),
+        ("Whole book before all trading costs against the matched blend", pct(book_gross) + " a year"),
+        ("Costs as a share of that gain before costs (the cost rule)", said(share_book)),
         (f"Whole book against {fund} buy and hold, after costs (ledger rule 6)", pct(all4["vs SPY"]) + " a year"),
+        ("Description: stock part against the equal-weight universe on the days the book held stocks, after "
+         "costs, per year invested", pct(net_u) + " a year"),
+        ("Description: the same after 2015", pct(net_u_late) + " a year"),
+        ("Description: the same before costs", pct(gross_u) + " a year"),
+        ("Description: costs as a share of the stock part's gain before costs", said(share)),
+        ("Days with money in stocks", f"{inv['days']:,} of {len(d):,} ({inv['days'] / len(d):.0%})"),
     ], columns=["comparison", "result"]).set_index("comparison")
 
     lines = pd.DataFrame({"Book (four start days)": _line(d["equity"]), f"{fund} buy and hold": _line(d["spy"]),
                           f"Matched blend (stock share x universe + the rest x {fund}, no costs)": _line(mix),
+                          "Whole book before all trading costs": _line(before_costs(d)),
                           "Equal-weight universe": _line(d["benchmark"]),
-                          "Stock part per dollar invested, after costs": _line(net),
-                          "Stock part per dollar invested, before costs": _line(gross),
+                          "Stock part per dollar invested, after costs (days in stocks)": inv["lines"]["net"],
+                          "Stock part per dollar invested, before costs (days in stocks)": inv["lines"]["gross"],
+                          "Equal-weight universe on those same days": inv["lines"]["universe"],
                           "Every ranked name, equal weight, before costs (description only)":
                               _line(ranking_set(panel, b, d.index))}).T.rename_axis("")
 
@@ -661,7 +730,7 @@ def run(settings: dict, log: bool = False, note: str = "", features=None, model:
     held_year = _held_by_year(held) if len(held) else pd.DataFrame()
     checks = pd.concat([sm["checks"].assign(start=sm["offset"]) for sm in sims], ignore_index=True)
     series = pd.DataFrame({"book": d["equity"], fund: d["spy"], "blend": mix, "universe": d["benchmark"],
-                           "stock part": net})
+                           "stock part": net, "universe, same days": same_days(d, bench)})
     month = series.resample("ME").last().pct_change().dropna(how="all")
     up = month["universe"] > 0
     updown = pd.DataFrame({"months": [int(up.sum()), int((~up).sum())],
@@ -672,7 +741,7 @@ def run(settings: dict, log: bool = False, note: str = "", features=None, model:
     by_year.index = pd.Index(year_end.index.year, name="year")
     by_year["book minus " + fund] = by_year["book"] - by_year[fund]
     by_year["book minus blend"] = by_year["book"] - by_year["blend"]
-    by_year["stock part minus universe"] = by_year["stock part"] - by_year["universe"]
+    by_year["stock part minus universe, same days"] = by_year["stock part"] - by_year["universe, same days"]
 
     sells = tr[tr["side"] == "sell"]
     exits = (sells.groupby("reason").agg(count=("pnl", "size"), total=("pnl", "sum"), average=("pnl", "mean"),
@@ -694,7 +763,7 @@ def run(settings: dict, log: bool = False, note: str = "", features=None, model:
                 f"year against {fund} buy and hold {spy:.1%} (ahead on {ahead['vs SPY']} of {n_off} start days), "
                 f"the matched blend {all4['blend per yr']:.1%} (ahead on {ahead['vs blend']} of {n_off}) and the "
                 f"equal-weight universe {m['bench_cagr']:.1%}; the stock part earned {pct(net_u)} a year over the "
-                f"universe per dollar invested (ahead on {ahead['stock part vs universe']} of {n_off}); Sharpe "
+                f"universe on the days it held stocks (ahead on {ahead['stock part vs universe']} of {n_off}); Sharpe "
                 f"{m['sharpe']:.2f} vs {fund} {m.get('spy_sharpe', np.nan):.2f}; worst drawdown "
                 f"{m['max_drawdown']:.1%} vs {m.get('spy_max_drawdown', np.nan):.1%}; median holdings "
                 f"{all4['median holdings']:.0f}, {all4['in stocks']:.0%} in stocks")
@@ -705,7 +774,8 @@ def run(settings: dict, log: bool = False, note: str = "", features=None, model:
         (f"Ahead of {fund} on at least 3 of {n_off} start days", ahead["vs SPY"] >= 3, f"{ahead['vs SPY']} of {n_off}"),
         ("Ahead of the matched blend after costs", bool(all4["vs blend"] > 0), pct(all4["vs blend"]) + " a year"),
         (f"Ahead of the blend on at least 3 of {n_off} start days", ahead["vs blend"] >= 3, f"{ahead['vs blend']} of {n_off}"),
-        ("Stock part ahead of the equal-weight universe after costs", bool(net_u > 0), pct(net_u) + " a year"),
+        ("Stock part ahead of the equal-weight universe after costs, on the days it held stocks", bool(net_u > 0),
+         pct(net_u) + " a year"),
         (f"Stock part ahead on at least 3 of {n_off} start days", ahead["stock part vs universe"] >= 3,
          f"{ahead['stock part vs universe']} of {n_off}"),
         (f"Better risk-adjusted return than {fund} (Sharpe)", bool(m["sharpe"] > m.get("spy_sharpe", np.nan)),
@@ -720,13 +790,18 @@ def run(settings: dict, log: bool = False, note: str = "", features=None, model:
         f"is the four-book average ahead after costs, and on at least three of the four start days. Every number "
         f"is after the cost model unless it says otherwise, including the cost of moving money in and out of "
         f"{fund}. \"Stock part per dollar invested\" is the return on the money that was in stocks, so the {fund} "
-        f"holding doesn't blur it. A holding that stops trading is sold at its last price (less the penalty when "
+        f"holding doesn't blur it. It is set against the universe only on the days the book had money in stocks, "
+        f"and both are stated per year invested (252 such days), so a stretch with no holdings counts for neither "
+        f"side. In the monthly and yearly tables \"universe, same days\" is the universe over those days only. "
+        f"The cost rule is read on the whole book: the gain over the matched blend before any trading cost "
+        f"(stock and {fund} fees added back), and how much of it costs took. A holding that stops trading is sold at its last price (less the penalty when "
         f"it left in distress). The significance figure in Numbers (p against the universe) is {m['p']:.4f} "
         f"against a bar of {p_bar:.5f}; it is not how this test is judged.", "",
         "## The comparisons", "", md_table(drops), "",
         md_table(lines, {"per yr": p2, "Sharpe": p4, "max DD": p2}), "",
         "## Each start day on its own", "",
         md_table(offs, {"book per yr": p2, "vs SPY": pct, "vs blend": pct, "blend per yr": p2,
+                        "book before costs": p2, "days in stocks": f0, "universe those days": p2,
                         "stock part per yr": p2, "stock part vs universe": pct, "stock part before costs": p2,
                         "Sharpe": p4, "max DD": p2, "in stocks": f0, "in SPY": f0, "median holdings": n0}), "",
         f"The four together: {all4['in stocks']:.0%} in stocks and {all4['in SPY']:.0%} in {fund} on average, "
@@ -774,6 +849,8 @@ def run(settings: dict, log: bool = False, note: str = "", features=None, model:
                | {f"all4_{k.replace(' ', '_')}": v for k, v in all4.items()}
                | {"stock_part_vs_universe_after_2015": net_u_late, "vs_blend_after_2015": blend_late,
                   "stock_part_gross_vs_universe": gross_u, "cost_share_of_gross": share,
+                  "book_gross_vs_blend": book_gross, "cost_share_whole_book": share_book,
+                  "days_in_stocks": inv["days"],
                   "ahead_of_spy_start_days": ahead["vs SPY"], "ahead_of_blend_start_days": ahead["vs blend"],
                   "stock_part_ahead_start_days": ahead["stock part vs universe"],
                   "bar_minus_fifth": dstats["difference"]["mean"], "bar_minus_fifth_se": dstats["difference"]["se"]})
