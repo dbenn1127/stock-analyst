@@ -221,3 +221,24 @@ def test_final_bulk_day_replaces_half_finished_history_bar(env):
     long = eodhd.load_long(s)
     last = long[long["ticker"] == "AAA"].sort_values("date").iloc[-1]
     assert last["volume"] == pytest.approx(2e6), "the bulk file's final bar wins"
+
+
+def test_load_long_since_keeps_only_recent_rows(env):
+    s, _ = env
+    eodhd.fetch_reference(s)
+    assert eodhd.backfill(s, eodhd.Budget(s["eodhd"]["daily_call_budget"]))
+    full = eodhd.load_long(s)
+    cut = full["date"].sort_values().iloc[len(full) // 2]
+    recent = eodhd.load_long(s, since=cut)
+    assert recent["date"].min() >= cut and len(recent) < len(full)
+
+
+def test_company_screen_prices_use_looser_rules(env):
+    from analyst import companies
+
+    s, _ = env
+    eodhd.fetch_reference(s)
+    assert eodhd.backfill(s, eodhd.Budget(s["eodhd"]["daily_call_budget"]))
+    px = companies.recent_prices(s, years=10)
+    assert "AAA" in px.tickers and "TINY" not in px.tickers  # TINY trades about $200k a day, under the zone floor
+    assert px.dollar_volume.shape == px.close_raw.shape
