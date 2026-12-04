@@ -314,6 +314,9 @@ def _xbrl(p, field, carry=True):
         if p.settings.get("source") != "synthetic":
             raise SystemExit("This indicator needs SEC XBRL data: run `python -m analyst fetch-xbrl` first.")
         return pd.DataFrame(np.nan, index=p.dates, columns=p.tickers, dtype="float32")
+    if field in xbrl.FIELDS_V2 and not (facts["field"] == field).any():
+        raise SystemExit(f"The stored XBRL data predates `{field}`: run `python -m analyst fetch-xbrl` again "
+                         "(it re-reads the downloaded file, no new download).")
     return xbrl.field_frame(p, facts, field, ciks, carry).where(p.close.notna())
 
 
@@ -365,6 +368,129 @@ def turnover(p, window=21):
     """Average daily share volume over `window` days / shares outstanding (both split-adjusted)."""
     sh = _shares_today_basis(p)
     return p.volume.rolling(window, min_periods=int(window * 0.66)).mean() / sh
+
+
+@indicator(family="fundamental")
+def book_to_market(p):
+    """Stockholders' equity (latest filing) over market cap. Negative equity stays negative (R13-1)."""
+    return _xbrl(p, "equity") / market_cap(p)
+
+
+@indicator(family="fundamental")
+def earnings_yield(p):
+    """Net income over the trailing 4 quarters, over market cap: the inverse of P/E, so losses rank low (R13-1)."""
+    return _xbrl(p, "net_income_ttm") / market_cap(p)
+
+
+@indicator(family="fundamental")
+def roe(p):
+    """Trailing-4-quarter net income over stockholders' equity, positive equity only (R13-2)."""
+    return _xbrl(p, "roe")
+
+
+@indicator(family="fundamental")
+def leverage(p):
+    """Total liabilities over total assets, as first filed (R13-2)."""
+    return _xbrl(p, "leverage")
+
+
+@indicator(family="fundamental")
+def sue(p):
+    """Seasonal earnings surprise: quarterly EPS minus the same quarter a year before, over the
+    standard deviation of that change in the 8 quarters before; knowable at the filing (R13-3)."""
+    return _xbrl(p, "sue")
+
+
+# --- insider purchases beyond the cluster flag (R9-1 inputs) -------------------------------------
+def _insider_buys(p):
+    from analyst.data import insiders
+
+    buys = insiders.load(p.settings)
+    if buys is None and p.settings.get("source") != "synthetic":
+        raise SystemExit("This indicator needs the SEC insider data: run `python -m analyst fetch-insiders` first.")
+    return buys
+
+
+def _insider_frame(p, values: np.ndarray) -> pd.DataFrame:
+    out = pd.DataFrame(values, index=p.dates, columns=p.tickers).where(p.close.notna())
+    out.loc[out.index < pd.Timestamp("2009-01-01")] = np.nan  # the routine rule needs 3 years of history
+    return out
+
+
+@indicator(family="event")
+def insider_buyers(p, window=21):
+    """Number of distinct officers or directors with a non-routine open-market purchase that became
+    knowable in the last `window` trading days (0 when none). Blank before 2009."""
+    from analyst.data import insiders
+
+    return _insider_frame(p, insiders.knowable_buyers(p.dates, p.tickers, p.close.to_numpy(), _insider_buys(p), window))
+
+
+@indicator(family="event")
+def insider_buy_size(p, window=21):
+    """Dollars of non-routine insider purchases knowable in the last `window` days, over the stock's
+    average daily dollar volume (0 when none). Blank before 2009."""
+    from analyst.data import insiders
+
+    dollars = insiders.buy_dollars(p.dates, p.tickers, p.close.to_numpy(), _insider_buys(p), window)
+    adv = p.avg_dollar_volume.to_numpy()
+    with np.errstate(all="ignore"):
+        return _insider_frame(p, np.where(adv > 0, dollars / adv, np.nan).astype("float32"))
+
+
+@indicator(family="event")
+def insider_days_since(p, cap=252):
+    """Trading days since the latest non-routine insider purchase became knowable; blank when there
+    was none in the last `cap` days (the trees read blank as "no recent buying")."""
+    from analyst.data import insiders
+
+    return _insider_frame(p, insiders.days_since_buy(p.dates, p.tickers, p.close.to_numpy(), _insider_buys(p), cap))
+
+
+@indicator(family="event")
+def insider_officer_share(p, window=63):
+    """Share of the non-routine purchases knowable in the last `window` days that were made by
+    officers (the rest by directors). Blank with no purchases, or before `fetch-insiders` is rerun
+    to store roles."""
+    from analyst.data import insiders
+
+    return _insider_frame(p, insiders.officer_share(p.dates, p.tickers, p.close.to_numpy(), _insider_buys(p), window))
+
+
+@indicator(family="event")
+def days_to_earnings(p, cap=126):
+    """Trading days until the expected next earnings report: the same report a year ago (an 8-K with
+    Item 2.02) plus 252 trading days. 0 on the expected day; blank when none is expected within
+    `cap` days or the company's 8-Ks weren't looked up. Uses only filings already knowable."""
+    from analyst.data.filings import knowable_table, load_8k
+
+    found = load_8k(p.settings)
+    if found is None and p.settings.get("source") != "synthetic":
+        raise SystemExit("days_to_earnings needs 8-K data: run `python -m analyst fetch-filings` first.")
+    events, covered = knowable_table(p.dates, p.tickers, found, "2.02")
+    n, m = events.shape
+    nxt = np.full((n, m), 10 ** 9, dtype=np.int32)
+    if n > 252:
+        hit = events[:n - 252] > 0  # an earnings day d expects the next at d + 252
+        rows = np.arange(252, n, dtype=np.int32)[:, None]
+        nxt[252:] = np.where(hit, rows, np.int32(10 ** 9))
+    nxt = np.minimum.accumulate(nxt[::-1], axis=0)[::-1]  # the next expected day at or after each day
+    gap = (nxt - np.arange(n, dtype=np.int32)[:, None]).astype("float32")
+    gap[(gap > cap) | ~covered[None, :]] = np.nan
+    return pd.DataFrame(gap, index=p.dates, columns=p.tickers).where(p.close.notna())
+
+
+# --- price context for R9-1 ---------------------------------------------------------------------
+@indicator(family="momentum")
+def momentum_12_1(p):
+    """Return from 252 to 21 trading days ago (12 months, skipping the latest month)."""
+    return p.close.shift(21) / p.close.shift(252) - 1
+
+
+@indicator(family="trend")
+def near_high(p, window=252):
+    """Close over the highest close of the last `window` days (1 = at the 52-week high)."""
+    return p.close / p.close.rolling(window, min_periods=int(window * 0.8)).max()
 
 
 # --- live news read by Claude (research R7-4, shadow only) --------------------------------------

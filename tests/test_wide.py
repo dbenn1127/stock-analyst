@@ -1,0 +1,90 @@
+"""R9-1 wide model: rows, the bucket-neutral rank target, the purged yearly walk-forward, and the
+noise-only report (which must not show the result)."""
+from __future__ import annotations
+
+import copy
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from analyst import neutral, runlog, wide
+from analyst.data.panel import load_panel
+from analyst.labels import compute_labels
+
+SMALL = {"min_samples_leaf": 40, "max_iter": 60}  # the test market has about 60 stocks
+
+
+@pytest.fixture(scope="module")
+def ctx(settings):
+    s = copy.deepcopy(settings)
+    s["labels"]["horizon"] = wide.HORIZON
+    panel = load_panel(s, verbose=False)
+    labels = compute_labels(panel)
+    hstart = runlog.holdout_start(s, panel.dates)
+    return s, panel, labels, hstart
+
+
+@pytest.fixture()
+def small_buckets(monkeypatch):
+    monkeypatch.setattr(neutral, "MIN_BUCKET", 3)
+
+
+def test_rows_are_the_liquid_half_with_a_bucket_neutral_rank(ctx, small_buckets):
+    _, panel, labels, hstart = ctx
+    grid, periods = wide.row_days(panel, hstart, start="2017-06-01")
+    assert (np.diff(grid) == wide.STEP).all() and (np.diff(periods) == wide.HORIZON).all()
+    assert panel.dates[max(grid[-1], periods[-1]) + wide.HORIZON + 1] < hstart  # labels end before the holdout
+    rows = wide.build_rows(panel, labels, grid[:40])
+    day = rows[rows["di"] == rows["di"].iloc[0]]
+    adv = panel.avg_dollar_volume.iloc[day["di"].iloc[0]]
+    uni = panel.universe.iloc[day["di"].iloc[0]]
+    assert adv.to_numpy()[day["tj"].to_numpy()].min() >= np.nanmedian(adv.to_numpy()[uni.to_numpy()])
+    ok = day[day["y"].notna()]
+    assert np.allclose(ok.groupby("bucket")["y"].mean(), 0, atol=1e-6)  # the bucket average is taken out
+    assert ok["y_rank"].between(0, 1).all() and np.isclose(ok["y_rank"].max(), 1)
+
+
+def test_walk_forward_is_purged_and_finds_a_planted_signal(ctx, small_buckets):
+    _, panel, labels, hstart = ctx
+    grid, periods = wide.row_days(panel, hstart, start="2017-01-02")
+    rows = wide.build_rows(panel, labels, np.union1d(grid, periods))
+    rng = np.random.default_rng(1)
+    leak = rows["y_rank"].to_numpy() + rng.normal(0, 0.5, len(rows))
+    F = pd.DataFrame({"leak": leak.astype("float32"), "noise": rng.normal(size=len(rows)).astype("float32")})
+    pred, folds = wide.walk_forward(panel, rows, F, grid, periods, SMALL, min_years=1, verbose=False)
+    for year, f in folds.iterrows():
+        start = panel.dates.searchsorted(pd.Timestamp(year=year, month=1, day=1))
+        last_train = panel.dates.get_loc(pd.Timestamp(f["train to"]))
+        assert last_train + wide.HORIZON + wide.EMBARGO < start  # purge and embargo before each test year
+    assert set(panel.dates[pred["di"]].year) == set(folds.index)
+    good = wide.spreads(panel, labels, pred, "forecast")["neutral"]
+    assert good.mean() > 0.01 and (good > 0).mean() > 0.8
+    F["leak"] = rng.normal(size=len(rows)).astype("float32")  # no information at all
+    pred, _ = wide.walk_forward(panel, rows, F, grid, periods, SMALL, min_years=1, verbose=False)
+    blind = wide.spreads(panel, labels, pred, "forecast")["neutral"]
+    assert abs(neutral.stats(blind)["t"]) < 3
+
+
+def test_composite_averages_signed_ranks():
+    F = pd.DataFrame({"gross_profitability": [0.9, 0.1, np.nan], "accruals": [0.2, 0.8, np.nan],
+                      "roe": [0.8, 0.3, 0.5], "leverage": [0.1, 0.9, np.nan], "sue": [np.nan, 0.2, np.nan]})
+    c = wide.composite(F)
+    assert np.isclose(c[0], np.mean([0.9, 0.8, 0.8, 0.9])) and np.isclose(c[1], np.mean([0.1, 0.2, 0.3, 0.1, 0.2]))
+    assert np.isnan(c[2])  # fewer than four of the parts
+
+
+def test_noise_only_run_hides_the_result(ctx, small_buckets, monkeypatch, capsys):
+    s, panel, _, _ = ctx
+    monkeypatch.setattr(wide, "START", "2017-01-02")
+    monkeypatch.setattr(wide, "MIN_TRAIN_YEARS", 1)
+    before = runlog.tests_so_far(s)
+    out = wide.run(s, se_only=True, model=SMALL)
+    text = capsys.readouterr().out
+    assert "Mean, t and p are hidden" in text and "t = 2.5" in text
+    assert "mean" not in text.lower().replace("mean, t and p are hidden", "")
+    assert out["model"]["periods"] >= 12 and out["model"]["se"] > 0 and "mean" not in out["model"]
+    assert len(out["coverage"]) == len(wide.FEATURES)
+    assert runlog.tests_so_far(s) == before  # nothing logged
+    with pytest.raises(SystemExit):
+        wide.run(s, se_only=False, log=False)  # no unlogged look at the result

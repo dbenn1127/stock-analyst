@@ -93,3 +93,20 @@ def test_impossible_transaction_dates_are_dropped():
     df = pd.DataFrame({"trans_date": insiders._date(s),
                        "filing_date": insiders._date(pd.Series(["03-NOV-2013", "07-JAN-2024", "02-JAN-2024", "07-JAN-2024"]))})
     assert insiders.bad_dates(df).tolist() == [True, False, True, True]
+
+
+def test_dollars_days_since_and_officer_share():
+    dates = pd.bdate_range("2020-01-01", periods=60)
+    close = np.ones((60, 1))
+    buys = pd.DataFrame({"owner": ["a", "b", "c"], "ticker": ["X"] * 3, "sec_ticker": ["X"] * 3,
+                         "trans_date": dates[[4, 9, 30]], "filing_date": dates[[5, 10, 31]],
+                         "value": [20_000.0, 30_000.0, 50_000.0], "officer": [True, False, False]})
+    tick = pd.Index(["X"])
+    dollars = insiders.buy_dollars(dates, tick, close, buys, window=10)[:, 0]
+    assert dollars[5] == 0 and dollars[6] == 20_000 and dollars[11] == 50_000 and dollars[16] == 30_000 and dollars[25] == 0
+    since = insiders.days_since_buy(dates, tick, close, buys, cap=15)[:, 0]
+    assert np.isnan(since[5]) and since[6] == 0 and since[10] == 4 and since[11] == 0 and since[26] == 15 and np.isnan(since[27])
+    share = insiders.officer_share(dates, tick, close, buys, window=20)[:, 0]
+    assert np.isnan(share[5]) and share[6] == 1 and share[11] == 0.5 and share[32] == 0
+    no_role = insiders.officer_share(dates, tick, close, buys.drop(columns="officer"), window=20)
+    assert np.isnan(no_role).all()

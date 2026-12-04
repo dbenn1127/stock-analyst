@@ -103,3 +103,42 @@ def test_gross_profit_fallback():
         "Assets": {"units": {"USD": [_f(None, "2019-12-31", 1000, "2020-02-20", "10-K")]}}}}
     rows = pd.DataFrame(xbrl.company_rows(facts))
     assert np.isclose(rows.loc[rows["field"] == "gross_profit_ratio", "value"].item(), 0.3)
+
+
+def test_value_quality_fields_and_seasonal_surprise():
+    # equity, roe, leverage from the FACTS above plus a balance sheet
+    facts = {"us-gaap": dict(FACTS["us-gaap"])}
+    facts["us-gaap"]["StockholdersEquity"] = {"units": {"USD": [_f(None, "2020-06-30", 400, "2020-08-01")]}}
+    facts["us-gaap"]["Liabilities"] = {"units": {"USD": [_f(None, "2020-06-30", 700, "2020-08-01")]}}
+    rows = pd.DataFrame(xbrl.company_rows(facts))
+    get = lambda f: rows[(rows["field"] == f) & (rows["end"] == "2020-06-30")]["value"].iloc[0]  # noqa: E731
+    assert get("equity") == 400 and np.isclose(get("leverage"), 700 / 1100)
+    assert np.isclose(get("net_income_ttm"), 60) and np.isclose(get("roe"), 60 / 400)
+
+    # quarterly EPS: six years, the 4th quarter from annual minus nine months
+    eps, k = [], 0
+    for y in range(2014, 2021):
+        for qn, (s, e) in enumerate([("01-01", "03-31"), ("04-01", "06-30"), ("07-01", "09-30")]):
+            k += 1
+            eps.append(_f(f"{y}-{s}", f"{y}-{e}", 1.0 + 0.1 * (k % 3) + 0.05 * (y - 2014), f"{y}-{int(e[:2]) + 2:02d}-05",
+                          accn=f"q{y}{qn}"))
+        eps.append(_f(f"{y}-01-01", f"{y}-09-30", 3.3, f"{y}-11-05", accn=f"q{y}2"))
+        eps.append(_f(f"{y}-01-01", f"{y}-12-31", 4.5 + 0.1 * (y % 2), f"{y + 1}-02-20", "10-K", accn=f"k{y}"))
+    q = xbrl.quarterly(xbrl._entries({"us-gaap": {"EarningsPerShareDiluted": {"units": {"USD/shares": eps}}}},
+                                     "us-gaap", "EarningsPerShareDiluted", "USD/shares", dedupe=False))
+    q4 = q[q["end"] == "2019-12-31"].iloc[0]
+    assert np.isclose(q4["val"], 4.6 - 3.3) and q4["filed"] == pd.Timestamp("2020-02-20")
+    sue = pd.DataFrame(xbrl.sue_rows(q))
+    assert len(sue) and sue["value"].abs().max() <= 10
+    assert sue["end"].min() >= pd.Timestamp("2016-01-01")  # a year for the change, then 4 quarters of history
+    first = sue.sort_values("end").iloc[0]
+    assert first["filed"] > first["end"]
+
+    # a 2-for-1 split: the filing prints last year's EPS restated, so the surprise isn't a fake -50%
+    split = [r for r in eps]
+    split.append(_f("2021-01-01", "2021-03-31", 0.60, "2021-05-05", accn="s1"))
+    split.append(_f("2020-01-01", "2020-03-31", 0.55, "2021-05-05", accn="s1"))  # restated comparative
+    q = xbrl.quarterly(xbrl._entries({"us-gaap": {"EarningsPerShareDiluted": {"units": {"USD/shares": split}}}},
+                                     "us-gaap", "EarningsPerShareDiluted", "USD/shares", dedupe=False))
+    last = pd.DataFrame(xbrl.sue_rows(q)).sort_values("end").iloc[-1]
+    assert last["end"] == pd.Timestamp("2021-03-31") and last["value"] > 0

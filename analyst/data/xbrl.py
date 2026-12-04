@@ -12,6 +12,14 @@ filing date that made it knowable:
   accruals            (net income - operating cash flow) over average assets, trailing 4 quarters (Sloan 1996)
   asset_growth        assets over assets a year earlier, minus 1  (Cooper, Gulen & Schill 2008)
   shares              shares outstanding from the cover page (all classes added up)
+  equity              stockholders' equity at the period end, in dollars (for book-to-market)
+  net_income_ttm      net income, trailing 4 quarters, in dollars (for earnings yield)
+  roe                 trailing-4-quarter net income over equity (positive equity only)
+  leverage            total liabilities over assets (assets minus equity when liabilities aren't tagged)
+  sue                 seasonal earnings surprise: quarterly EPS minus the same quarter a year before,
+                      over the standard deviation of that change in the 8 quarters before (4 at least).
+                      The year-ago EPS is the one printed in the same filing when there is one, so a
+                      stock split in between doesn't fake a surprise.
 
 Trailing 4 quarters: a 10-K's annual number; for a 10-Q, year-to-date + last annual - the
 year-to-date a year before. Each tag has fallbacks (first that reports the period wins).
@@ -43,6 +51,9 @@ TAGS = {
     "net_income": ["NetIncomeLoss"],
     "gross_profit": ["GrossProfit"],  # fallback when revenue or cost of revenue is missing
 }
+EQUITY_TAGS = ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"]
+EPS_TAGS = ["EarningsPerShareDiluted", "EarningsPerShareBasic"]
+FIELDS_V2 = ("equity", "net_income_ttm", "roe", "leverage", "sue")  # added for R9-1 (round 13); need a re-read
 STALE_DAYS = 300  # trading days a feature's value is carried without a newer filing of that feature (~14 months)
 
 
@@ -97,6 +108,59 @@ def ttm(flow: pd.DataFrame) -> pd.DataFrame:
     return res.sort_values("filed").drop_duplicates("end", keep="first")
 
 
+def quarterly(flow: pd.DataFrame) -> pd.DataFrame:
+    """Single-quarter values from all filings of one per-share or flow tag: columns end, val, filed,
+    accn. A 3-month figure as reported; the fourth quarter as the annual figure minus the 9-month
+    year-to-date in the same fiscal year (knowable when the annual report was filed). Every filing's
+    copy of a quarter is kept, so a later filing's restated comparative can be looked up by accn."""
+    cols = ["end", "val", "filed", "accn"]
+    if flow.empty or "accn" not in flow:
+        return pd.DataFrame(columns=cols)
+    f = flow.dropna(subset=["start"])
+    if f.empty:
+        return pd.DataFrame(columns=cols)
+    dur = (f["end"] - f["start"]).dt.days
+    q = f[(dur >= 80) & (dur <= 100)][cols]
+    annual = f[(dur >= 350) & (dur <= 380)].sort_values("filed").drop_duplicates(["start", "end"])
+    nine = f[(dur >= 260) & (dur <= 285)].sort_values("filed").drop_duplicates(["start", "end"])
+    if len(annual) and len(nine):  # the 9-month figure sits in the earlier 10-Q
+        m = annual.assign(key=1).merge(nine.assign(key=1), on="key", suffixes=("", "_9"))
+        m = m[((m["start"] - m["start_9"]).dt.days.abs() <= 10) & ((m["end"] - m["end_9"]).dt.days.between(80, 100))]
+        if len(m):
+            q4 = pd.DataFrame({"end": m["end"], "val": m["val"] - m["val_9"],
+                               "filed": np.maximum(m["filed"].to_numpy(), m["filed_9"].to_numpy()), "accn": m["accn"]})
+            q = pd.concat([q, q4], ignore_index=True)
+    return q.sort_values("filed").reset_index(drop=True)
+
+
+def sue_rows(q: pd.DataFrame, lookback: int = 8, min_quarters: int = 4) -> list[dict]:
+    """Seasonal earnings surprise per quarter end, knowable at the first filing of that quarter."""
+    if q.empty:
+        return []
+    first = q.drop_duplicates("end", keep="first").sort_values("end").reset_index(drop=True)  # as first filed
+    ends = first["end"].to_numpy("datetime64[D]").astype(np.int64)
+    all_end = q["end"].to_numpy("datetime64[D]").astype(np.int64)
+    all_accn, all_val = q["accn"].to_numpy(), q["val"].to_numpy(dtype=float)
+    changes, out = [], []
+    for i, r in enumerate(first.itertuples()):
+        same = np.flatnonzero((all_accn == r.accn) & (np.abs(all_end - (ends[i] - 365)) <= 10))
+        if len(same):  # the comparative printed in this filing (already split-adjusted)
+            prior, filed = all_val[same[0]], r.filed
+        else:
+            near = np.flatnonzero(np.abs(ends - (ends[i] - 365)) <= 10)
+            if not len(near):
+                continue
+            prior, filed = float(first["val"].iloc[near[0]]), max(r.filed, first["filed"].iloc[near[0]])
+        change = float(r.val) - float(prior)
+        past = [c for e, c in changes if e < ends[i]][-lookback:]
+        if len(past) >= min_quarters:
+            sd = float(np.std(past, ddof=1))
+            if sd > 0 and np.isfinite(change):
+                out.append({"field": "sue", "end": r.end, "filed": filed, "value": float(np.clip(change / sd, -10, 10))})
+        changes.append((ends[i], change))
+    return out
+
+
 def company_rows(facts: dict) -> list[dict]:
     """The stored fields for one company's companyfacts JSON (its "facts" object)."""
     flows = {}
@@ -107,7 +171,29 @@ def company_rows(facts: dict) -> list[dict]:
     a_end = assets["end"].to_numpy("datetime64[D]").astype(np.int64)
     a_val, a_fil, ends = assets["val"].to_numpy(dtype=float), assets["filed"].to_list(), assets["end"].to_list()
     rows = []
+    eq = _first([_entries(facts, "us-gaap", tag, "USD") for tag in EQUITY_TAGS], ["end"])
+    eq = {e: (float(v), f) for e, v, f in zip(eq["end"], eq["val"], eq["filed"])}
+    liab = _entries(facts, "us-gaap", "Liabilities", "USD")
+    liab = {e: (float(v), f) for e, v, f in zip(liab["end"], liab["val"], liab["filed"])}
+    for e, (v, f) in eq.items():
+        rows.append({"field": "equity", "end": e, "filed": f, "value": v})
+        ni = flows["net_income"].get(e)
+        if ni and v > 0:
+            rows.append({"field": "roe", "end": e, "filed": max(f, ni[1]), "value": ni[0] / v})
+    for e, (v, f) in flows["net_income"].items():
+        rows.append({"field": "net_income_ttm", "end": e, "filed": f, "value": float(v)})
+    eps = _entries(facts, "us-gaap", EPS_TAGS[0], "USD/shares", dedupe=False)
+    if eps.empty:
+        eps = _entries(facts, "us-gaap", EPS_TAGS[1], "USD/shares", dedupe=False)
+    rows += sue_rows(quarterly(eps))
     for i, e in enumerate(ends):
+        if a_val[i] > 0:
+            if e in liab:
+                rows.append({"field": "leverage", "end": e, "filed": max(a_fil[i], liab[e][1]),
+                             "value": liab[e][0] / a_val[i]})
+            elif e in eq:
+                rows.append({"field": "leverage", "end": e, "filed": max(a_fil[i], eq[e][1]),
+                             "value": (a_val[i] - eq[e][0]) / a_val[i]})
         near = np.flatnonzero(np.abs(a_end - (a_end[i] - 365)) <= 20)
         prev = (a_val[near[0]], a_fil[near[0]]) if len(near) else None
         val, fil = a_val[i], a_fil[i]
@@ -267,7 +353,8 @@ def load_for_panel(panel) -> tuple[pd.DataFrame | None, dict]:
     return facts, ticker_ciks(panel, sec_current_map(panel.settings), insiders.load_symbols(panel.settings))
 
 
-FEATURES = ["gross_profitability", "accruals", "asset_growth", "share_issuance", "market_cap", "turnover"]
+FEATURES = ["gross_profitability", "accruals", "asset_growth", "share_issuance", "market_cap", "turnover",
+            "book_to_market", "earnings_yield", "roe", "leverage", "sue"]
 
 
 def coverage(settings: dict) -> pd.DataFrame:

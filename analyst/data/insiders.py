@@ -47,7 +47,8 @@ URLS = ("https://www.sec.gov/files/structureddata/data/insider-transactions-data
         "https://www.sec.gov/files/datastandardsinnovation/data/insider-transactions-data-sets/{q}_form345.zip")
 FIRST_QUARTER = (2006, 1)
 MIN_VALUE = 10_000
-COLUMNS = ["accession", "owner", "cik", "ticker", "sec_ticker", "trans_date", "filing_date", "shares", "price", "value"]
+COLUMNS = ["accession", "owner", "cik", "ticker", "sec_ticker", "trans_date", "filing_date", "shares", "price", "value",
+           "officer"]
 
 
 def _zip_dir(settings: dict) -> Path:
@@ -95,9 +96,10 @@ def parse_zip(data: bytes) -> pd.DataFrame:
         else sub[sub["DOCUMENT_TYPE"].str.strip().str.upper().isin(["FORM 4", "4"])]
     tr = tr[(tr["TRANS_CODE"].str.strip().str.upper() == "P") & (tr["TRANS_ACQUIRED_DISP_CD"].str.strip().str.upper() == "A")]
     rel = own["RPTOWNER_RELATIONSHIP"].str.upper().str.replace(" ", "", regex=False)
-    own = own.assign(ok=rel.str.contains("DIRECTOR") | rel.str.contains("OFFICER"))
+    own = own.assign(ok=rel.str.contains("DIRECTOR") | rel.str.contains("OFFICER"), off=rel.str.contains("OFFICER"))
     first = own.sort_values(["ACCESSION_NUMBER", "RPTOWNERCIK"]).groupby("ACCESSION_NUMBER", as_index=False).agg(
-        owner=("RPTOWNERCIK", lambda c: c[own.loc[c.index, "ok"]].iloc[0] if own.loc[c.index, "ok"].any() else ""))
+        owner=("RPTOWNERCIK", lambda c: c[own.loc[c.index, "ok"]].iloc[0] if own.loc[c.index, "ok"].any() else ""),
+        officer=("off", lambda c: bool(c[own.loc[c.index, "ok"]].iloc[0]) if own.loc[c.index, "ok"].any() else False))
     first = first[first["owner"] != ""]
     df = tr.merge(sub, on="ACCESSION_NUMBER").merge(first, on="ACCESSION_NUMBER")
     shares = pd.to_numeric(df["TRANS_SHARES"], errors="coerce")
@@ -107,7 +109,7 @@ def parse_zip(data: bytes) -> pd.DataFrame:
         "cik": df["ISSUERCIK"].str.strip().str.lstrip("0") if "ISSUERCIK" in df else "", "sec_ticker": "",
         "ticker": df["ISSUERTRADINGSYMBOL"].str.strip().str.upper().str.replace(".", "-", regex=False),
         "trans_date": _date(df["TRANS_DATE"]), "filing_date": _date(df["FILING_DATE"]),
-        "shares": shares, "price": price, "value": shares * price})
+        "shares": shares, "price": price, "value": shares * price, "officer": df["officer"].astype(bool)})
     total = out.groupby("accession")["value"].transform("sum")  # one insider per filing (see above)
     out = out[(total >= MIN_VALUE) & (out["value"] > 0) & (out["ticker"] != "") & out["trans_date"].notna() & out["filing_date"].notna()]
     return out[COLUMNS].reset_index(drop=True)
@@ -228,14 +230,15 @@ def routine_flags(buys: pd.DataFrame) -> pd.Series:
                       for o, t, y, m in ym.to_numpy()], index=buys.index)
 
 
-def knowable_buyers(dates: pd.DatetimeIndex, tickers: pd.Index, close: np.ndarray, buys: pd.DataFrame | None,
-                    window: int = 21) -> np.ndarray:
-    """Number of distinct non-routine insiders whose purchase became knowable in the last `window`
-    trading days, per day and stock. A purchase is knowable the trading day after its filing date."""
+def knowable_events(dates: pd.DatetimeIndex, tickers: pd.Index, close: np.ndarray,
+                    buys: pd.DataFrame | None) -> pd.DataFrame:
+    """Non-routine purchases placed on the panel: one row each with di (the first trading day it is
+    knowable: the day after its filing date), tj (ticker column), owner, value ($) and officer
+    (True/False, or NaN when the stored data predates the role column)."""
+    cols = ["di", "tj", "owner", "value", "officer"]
     n, m = len(dates), len(tickers)
-    out = np.zeros((n, m), dtype=np.float32)
     if buys is None or not len(buys):
-        return out
+        return pd.DataFrame(columns=cols)
     b = buys[~routine_flags(buys)]
     col = pd.Series(np.arange(m), index=tickers)
     di = dates.searchsorted(b["filing_date"].dt.normalize().to_numpy(), side="right")  # the next trading day
@@ -248,13 +251,25 @@ def knowable_buyers(dates: pd.DatetimeIndex, tickers: pd.Index, close: np.ndarra
     taken = (b["symbol_taken"] if "symbol_taken" in b else pd.Series(False, index=b.index)).fillna(False).to_numpy(bool)
     use_sec = trading(sec_t)
     use_filed = ~use_sec & trading(filed) & ~np.isin(filed, list(reused)) & ~taken
-    if not (use_sec | use_filed).any():
-        return out
-    chosen = np.where(use_sec, sec_t, filed)
     ok = use_sec | use_filed
-    tj = np.zeros(len(b), dtype=int)
-    tj[ok] = col[chosen[ok]].to_numpy()
-    ev = pd.DataFrame({"di": di[ok], "tj": tj[ok], "owner": b["owner"].to_numpy()[ok]})
+    if not ok.any():
+        return pd.DataFrame(columns=cols)
+    chosen = np.where(use_sec, sec_t, filed)
+    officer = b["officer"].astype(float).to_numpy() if "officer" in b else np.full(len(b), np.nan)
+    return pd.DataFrame({"di": di[ok], "tj": col[chosen[ok]].to_numpy(), "owner": b["owner"].to_numpy()[ok],
+                         "value": (b["value"].to_numpy(dtype=float) if "value" in b else np.full(len(b), np.nan))[ok],
+                         "officer": officer[ok]})
+
+
+def knowable_buyers(dates: pd.DatetimeIndex, tickers: pd.Index, close: np.ndarray, buys: pd.DataFrame | None,
+                    window: int = 21) -> np.ndarray:
+    """Number of distinct non-routine insiders whose purchase became knowable in the last `window`
+    trading days, per day and stock. A purchase is knowable the trading day after its filing date."""
+    n, m = len(dates), len(tickers)
+    out = np.zeros((n, m), dtype=np.float32)
+    ev = knowable_events(dates, tickers, close, buys)
+    if not len(ev):
+        return out
     first = ev.groupby(["tj", "owner"])["di"].apply(np.sort)  # each insider's knowable days, per stock
     for (j, _), days in first.items():
         mark = np.zeros(n + window, dtype=bool)
@@ -262,3 +277,49 @@ def knowable_buyers(dates: pd.DatetimeIndex, tickers: pd.Index, close: np.ndarra
             mark[d:d + window] = True
         out[:, j] += mark[:n]
     return out
+
+
+def _window_sum(n: int, m: int, di, tj, values, window: int) -> np.ndarray:
+    """Sum of `values` over events in the last `window` days, per day and stock (events are few,
+    so each one is written onto its own `window` days: no big running totals to lose precision)."""
+    out = np.zeros((n, m), dtype=np.float32)
+    for d, j, v in zip(np.asarray(di, dtype=int), np.asarray(tj, dtype=int), np.asarray(values, dtype=float)):
+        if np.isfinite(v):
+            out[d:d + window, j] += v
+    return out
+
+
+def buy_dollars(dates, tickers, close, buys, window: int = 21) -> np.ndarray:
+    """Dollars of non-routine purchases that became knowable in the last `window` trading days."""
+    ev = knowable_events(dates, tickers, close, buys)
+    return _window_sum(len(dates), len(tickers), ev["di"], ev["tj"], ev["value"], window)
+
+
+def days_since_buy(dates, tickers, close, buys, cap: int = 252) -> np.ndarray:
+    """Trading days since the latest non-routine purchase became knowable (0 on the day itself);
+    NaN when there was none in the last `cap` days."""
+    n, m = len(dates), len(tickers)
+    last = np.full((n, m), -1, dtype=np.int32)
+    ev = knowable_events(dates, tickers, close, buys)
+    if len(ev):
+        last[ev["di"].to_numpy(int), ev["tj"].to_numpy(int)] = ev["di"].to_numpy(int)
+    last = np.maximum.accumulate(last, axis=0)
+    since = (np.arange(n, dtype=np.int32)[:, None] - last).astype(np.float32)
+    since[(last < 0) | (since > cap)] = np.nan
+    return since
+
+
+def officer_share(dates, tickers, close, buys, window: int = 63) -> np.ndarray:
+    """Share of the non-routine purchases knowable in the last `window` days made by an officer
+    (the rest are directors who aren't officers). NaN with no purchases, or without role data."""
+    n, m = len(dates), len(tickers)
+    ev = knowable_events(dates, tickers, close, buys)
+    ev = ev[ev["officer"].notna()] if len(ev) else ev
+    if not len(ev):
+        return np.full((n, m), np.nan, dtype=np.float32)
+    cnt = _window_sum(n, m, ev["di"], ev["tj"], np.ones(len(ev)), window)
+    off = _window_sum(n, m, ev["di"], ev["tj"], ev["officer"].astype(float), window)
+    with np.errstate(all="ignore"):
+        np.divide(off, cnt, out=off)
+    off[cnt == 0] = np.nan
+    return off

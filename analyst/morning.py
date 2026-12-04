@@ -7,9 +7,13 @@ stopping at the first error, with one combined report to paste back.
 Steps (none spends a test: nothing is logged, no run, portfolio or holdout):
 1. listing check: universe members on non-US exchanges or in non-USD currencies, 4 API calls, 2-5 min
 2. 8-K timing: acceptance hours in Eastern time (EDGAR stamps are UTC), from the stored data, 1 min
-3. insider dates: purchases dropped for impossible transaction dates, from the stored data, 1 min
+3. insiders: re-read the downloaded SEC files once to store officer/director roles (5-15 min, no
+   download), then the count of purchases dropped for impossible transaction dates
 4. neutral insider_cluster:min_insiders=1 --matched --se-only: the R8-1b noise level, mean hidden, 5-10 min
-5. fetch-xbrl and fetch-filings run only if their data is missing
+5. XBRL: re-read the downloaded SEC file once for the R9-1 fields (equity, net income, ROE,
+   leverage, earnings surprise), 15-30 min, no download; then the coverage table
+6. wide --se-only: the R9-1 model's noise level, mean hidden. The first run computes about 38
+   features (30-60 min); later runs read the cache
 """
 from __future__ import annotations
 
@@ -37,7 +41,7 @@ class _Tee(io.TextIOBase):
 
 
 def _steps(settings: dict) -> list[tuple[str, callable]]:
-    from analyst import neutral
+    from analyst import neutral, wide
     from analyst.data import filings, insiders, listingcheck, xbrl
 
     def need_filings():
@@ -50,7 +54,9 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
 
     def insider_dates():
         raw = insiders.store.load(insiders._path(settings))
-        if raw is None:
+        if raw is None or "officer" not in raw:  # roles were added for R9-1: one re-read of the stored zips
+            print("Re-reading the SEC insider files to store officer/director roles (no new download for "
+                  "quarters already on disk)...")
             return {"purchases": len(insiders.fetch(settings))}
         bad = insiders.bad_dates(raw)
         kept = raw[~bad]
@@ -61,9 +67,11 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
         return {"dropped": int(bad.sum())}
 
     def need_xbrl():
-        if xbrl.load(settings) is not None:
-            print("Already downloaded; skipped.")
+        facts = xbrl.load(settings)
+        if facts is not None and set(xbrl.FIELDS_V2) <= set(facts["field"].unique()):
+            print("Already downloaded, with the R9-1 fields; skipped.")
             return {"skipped": True}
+        del facts
         return xbrl.fetch(settings), xbrl.coverage(settings)
 
     return [("Listing check (non-US names in the universe)", lambda: listingcheck.run(settings)),
@@ -71,7 +79,8 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
             ("Insider transaction dates", insider_dates),
             ("R8-1b noise level (SE only)",
              lambda: neutral.run(settings, "insider_cluster:min_insiders=1", horizon=21, se_only=True, matched=True)),
-            ("SEC XBRL financials (only if missing)", need_xbrl)]
+            ("SEC XBRL financials (re-read once for the R9-1 fields)", need_xbrl),
+            ("R9-1 wide model noise level (SE only)", lambda: wide.run(settings, se_only=True))]
 
 
 def run(settings: dict) -> Path:

@@ -94,3 +94,14 @@ def test_edgar_utc_stamps_become_eastern_with_daylight_saving():
     assert ny[0] == pd.Timestamp("2024-01-10 16:05") and ny[1] == pd.Timestamp("2024-07-10 16:05")
     assert known.tolist() == [True, True, False, False]
     assert ny[2] == pd.Timestamp("2024-07-09") and ny[3] == pd.Timestamp("2024-07-08")
+
+
+def test_days_to_expected_earnings_uses_last_years_report(panel, monkeypatch):
+    d = panel.dates
+    f, t = _fake(panel, [("8-K", _utc(d[1000], "09:00"), "2.02,9.01")])  # the first ticker lists in 2019
+    monkeypatch.setattr(filings, "load_8k", lambda settings: f)
+    gap = library.days_to_earnings(panel, cap=126)[t]
+    assert gap.iloc[1252] == 0 and gap.iloc[1242] == 10 and gap.iloc[1126] == 126
+    assert np.isnan(gap.iloc[1125]) and np.isnan(gap.iloc[1253]) and np.isnan(gap.iloc[1000])
+    other = library.days_to_earnings(panel, cap=126)[panel.tickers[1]]
+    assert other.isna().all()  # not looked up on EDGAR: blank, not "no earnings"

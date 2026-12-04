@@ -237,7 +237,16 @@ Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan
 
 ## Morning run
 
-`./morning.sh` pulls the latest code and runs the free diagnostics the testing lead has cleared, stopping at the first error, then prints the path of one combined report to paste back. Nothing in it spends a test. Today it runs: the EODHD news-depth probe (`news-probe`, about 1,800 API calls, 5-10 min), 8-K filings if missing (`fetch-filings`, 10-20 min), the SEC insider purchases (`fetch-insiders`, about 80 quarterly zips, 1-2 GB, 20-40 min the first time), the R8-1 noise level (`neutral insider_cluster --matched --se-only`), and the SEC XBRL financials (`fetch-xbrl`, 1-1.5 GB, 30-60 min the first time; data only, then a coverage table by year). New indicators from XBRL: `gross_profitability`, `accruals`, `asset_growth`, `share_issuance`, `market_cap`, `turnover` (true turnover: volume over shares outstanding).
+`./morning.sh` pulls the latest code and runs the free diagnostics the testing lead has cleared, stopping at the first error, then prints the path of one combined report to paste back. Nothing in it spends a test. To keep a laptop awake while it runs: `systemd-inhibit --what=sleep:idle --why="morning run" ./morning.sh`. Today it runs:
+
+1. the listing check (`listingcheck`: universe members on non-US exchanges or in another currency, 4 API calls)
+2. the 8-K acceptance hours in New York time, from the stored filings
+3. the insider files re-read once to store officer/director roles (no new download), and the count of purchases dropped for impossible dates
+4. the R8-1b noise level (`neutral insider_cluster:min_insiders=1 --matched --se-only`)
+5. the XBRL file re-read once for the R9-1 fields (no new download), then a coverage table by year
+6. the R9-1 model's noise level (`wide --se-only`); the first run computes about 38 features (30-60 min), later runs read the cache
+
+R9-1 (`analyst/wide.py`, plan in `research/plans/r9-1-wide-model.md`) is one gradient-boosted tree model on insider buying, 8-K filings, company financials and price context, with every setting frozen. `python -m analyst wide --se-only` prints only how noisy its out-of-sample result is (the average is hidden); `wide --log` is the one test and counts in the run log, so run it only when the testing lead clears it. Indicators from XBRL: `gross_profitability`, `accruals`, `asset_growth`, `share_issuance`, `market_cap`, `turnover`, `book_to_market`, `earnings_yield`, `roe`, `leverage`, `sue` (earnings surprise against the same quarter a year before). From insider filings: `insider_cluster`, `insider_buyers`, `insider_buy_size`, `insider_days_since`, `insider_officer_share`. From 8-Ks: `filing_8k`, `days_to_earnings`.
 
 Related pieces:
 - `type: score` experiments trade one feature as it is (conviction = the day's percentile), with no fitted model. Example: `config/experiments/r6_2_composite.yaml`.
