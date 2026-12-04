@@ -91,13 +91,13 @@ def test_score_collect_and_features(settings, panel, monkeypatch, tmp_path):
     (tmp_path / "news" / "articles").mkdir(parents=True)
     arts.to_parquet(tmp_path / "news" / "articles" / "x.parquet")
     batches = _fake_anthropic(monkeypatch, {"direction": 1, "surprise": 2, "type": "product", "horizon": "months"})
-    assert news.score(s, None) is None and not batches.sent  # estimate only: nothing sent
+    assert news.score(s, None) == [None, None] and not batches.sent  # estimate only: nothing sent
     with pytest.raises(SystemExit):
         news.score(s, 0.0)  # above the cap: refused
-    assert news.score(s, 5.0) == "b1"
-    assert news.score(s, 5.0) is None  # already pending: not sent twice
+    assert news.score(s, 5.0) == ["b1", None]
+    assert news.score(s, 5.0) == [None, None]  # already pending: not sent twice
     assert news.collect(s) == 2
-    assert news.score(s, 5.0) is None  # already scored
+    assert news.score(s, 5.0) == [None, None]  # already scored
     sc = news.load_scores(s)
     assert set(sc["ticker"]) == {t} and (sc["prompt_version"] == news.PROMPT_VERSION).all()
     p2 = copy.copy(panel)

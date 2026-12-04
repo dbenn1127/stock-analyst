@@ -282,11 +282,27 @@ def submit(settings: dict, pairs: pd.DataFrame, model: str, purpose: str, max_us
     return batch.id
 
 
-def score(settings: dict, max_usd: float | None = None, model: str = LIVE_MODEL) -> str | None:
-    pairs = dedupe(load_articles(settings))
+def press_pairs(settings: dict) -> pd.DataFrame:
+    """Earnings press releases (8-K Item 2.02, Exhibit 99) from `edgar-daily`, as articles to score (T2)."""
+    from analyst.data.edgar_daily import load_press
+
+    p = load_press(settings)
+    if p is None or p.empty:
+        return pd.DataFrame(columns=["article_id", "ticker", "title", "content", "published"])
+    return pd.DataFrame({"article_id": "8k-" + p["accession"].astype(str), "ticker": p["ticker"].astype(str),
+                         "title": "Earnings press release", "content": p["press"].astype(str),
+                         "published": pd.to_datetime(p["accepted"]).dt.tz_localize("America/New_York",
+                                                                                   ambiguous="NaT").dt.tz_convert("UTC")})
+
+
+def score(settings: dict, max_usd: float | None = None, model: str = LIVE_MODEL) -> list[str | None]:
+    """News articles (purpose "live") and earnings press releases (purpose "press"), same prompt."""
     done = _scored_keys(settings, model) | _pending_keys(settings, model)
-    new = pairs[[k not in done for k in zip(pairs["article_id"], pairs["ticker"])]] if len(pairs) else pairs
-    return submit(settings, new, model, "live", max_usd)
+    out = []
+    for purpose, pairs in (("live", dedupe(load_articles(settings))), ("press", press_pairs(settings))):
+        new = pairs[[k not in done for k in zip(pairs["article_id"], pairs["ticker"])]] if len(pairs) else pairs
+        out.append(submit(settings, new, model, purpose, max_usd))
+    return out
 
 
 def compare(settings: dict, n: int = 500, max_usd: float | None = None) -> list[str | None]:

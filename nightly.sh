@@ -6,13 +6,12 @@
 #   NEWS_MAX_USD=1.00 ./nightly.sh   # also sends the scoring batch if it costs under $1.00 (your approval)
 #
 # Keys come from ~/.bashrc (EODHD_API_KEY, ANTHROPIC_API_KEY) or `ant auth login`; never from a file here.
-# Example cron line (weekdays 7 pm): 0 19 * * 1-5 cd ~/Projects/stock-analyst && ./nightly.sh >> runs/nightly.log 2>&1
+# EDGAR's daily index appears late evening, so run after about 10 pm New York time.
+# Example cron line (weekdays 10:30 pm): 30 22 * * 1-5 cd ~/Projects/stock-analyst && ./nightly.sh >> runs/nightly.log 2>&1
 set -euo pipefail
 cd "$(dirname "$0")"
 python -m analyst fetch                         # today's prices
-if [[ "$(date +%u)" == "5" ]]; then              # Fridays: refresh 8-K filings (about 25 min)
-  python -m analyst fetch-filings
-fi
+python -m analyst edgar-daily                   # tonight's Form 4s and 8-Ks with acceptance times
 python -m analyst news collect || true          # last night's scores, if the batch has finished
 python -m analyst news fetch
 if [[ -n "${NEWS_MAX_USD:-}" ]]; then

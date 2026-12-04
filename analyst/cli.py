@@ -9,6 +9,7 @@
     morning               the cleared free diagnostics in one go, one report to paste (see morning.sh)
     fetch-xbrl            company financials as first filed (free, SEC XBRL): profitability, accruals, shares
     news ACTION           live news read by Claude, shadow only: fetch, score, collect, compare, compare-report
+    edgar-daily           tonight's Form 4 purchases and 8-Ks (with earnings press releases) from EDGAR
     events ACTION         live fast-event log (news, 8-Ks, insider buys): update, report [--month YYYY-MM]
     news-probe            how far back EODHD news goes, for current and delisted stocks (diagnostic)
     build                 rebuild the panel from raw files
@@ -121,6 +122,11 @@ def _cmd_news(s, a):
         news.compare(s, a.n, a.max_usd if a.submit else None)
     else:
         news.compare_report(s)
+
+
+def _cmd_edgar_daily(s, a):
+    from analyst.data import edgar_daily
+    edgar_daily.fetch_day(s, a.day) if a.day else edgar_daily.fetch_recent(s)
 
 
 def _cmd_events(s, a):
@@ -273,6 +279,9 @@ def main(argv=None) -> None:
     p.add_argument("--max-usd", type=float, default=1.0, help="score/compare: refuse to send above this estimate")
     p.add_argument("--n", type=int, default=500, help="compare: articles to score with both models")
     p.set_defaults(fn=_cmd_news)
+    p = sub.add_parser("edgar-daily", help="tonight's Form 4s and 8-Ks from EDGAR, with acceptance times (R10-1)")
+    p.add_argument("--day", help="YYYY-MM-DD (default: today and any missed weekday in the last week)")
+    p.set_defaults(fn=_cmd_edgar_daily)
     p = sub.add_parser("events", help="live fast-event log (R10-1): update nightly, report monthly")
     p.add_argument("action", choices=["update", "report"])
     p.add_argument("--month", help="report: events up to this month, YYYY-MM")
