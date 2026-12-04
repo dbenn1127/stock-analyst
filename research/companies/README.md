@@ -128,8 +128,9 @@ Nothing picked before Derek approves this workstream and the testing lead writes
    horizon (12 months), at a thesis exit, or at a takeover.
 4. **Power, plainly.** Plan on single special-situation small stocks moving about ±50% a year
    against the index. With about 40 picks and 120 passes open, the monthly gap has an SD near 2.6%,
-   so after 36 months the standard error is about 5.5-6% a year. **A true edge of +8% a year gives
-   a t of about 1.4: roughly a 30% chance of passing.** The likeliest outcome, even if the reading
+   so after 36 months the standard error is about 5.5-6% a year. **At the edge written down below
+   (+6% a year) the expected t is about 1.0: roughly an 18% (1 in 5) chance of passing.** At +8% a
+   year it is about 30%, at +10% about 40%. The likeliest outcome, even if the reading
    is genuinely good, is "not shown". Running it anyway is Derek's call.
 5. **Expected edge, written before the first pick:** picks beat passes by **+6% a year** after
    costs (a guess, not a measured number; the published spin-off, insider-cluster and thrift

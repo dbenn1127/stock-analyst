@@ -1,1 +1,1 @@
-pass_id,written_date,ticker,cik,company,situation,decision_close,stage,reason,model,cohort,dollar_volume_63d
+pass_id,written_date,ticker,cik,company,situation,decision_close,stage,reason,model,cohort,dollar_volume_63d,cost_tier
