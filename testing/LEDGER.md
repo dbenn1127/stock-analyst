@@ -331,8 +331,8 @@ real slow rule sits near 0.7, and a longer window doesn't fix that.
 
 ### 2026-12-04 · Risk-tool rule corrected (before any sleeve was judged)
 My first rule asked for the lower end of the 90% range of (sleeve Sharpe minus SPY Sharpe) to be
-above -0.10. With about 19 years of data that range is roughly plus or minus 0.2 to 0.3 wide, so
-the rule could only be met by a sleeve beating SPY's Sharpe by 0.1 to 0.2. That is an edge claim,
+above -0.10. With about 19 years of data that range is roughly plus or minus 0.2 to 0.4 wide, so
+the rule could only be met by a sleeve beating SPY's Sharpe by 0.1 to 0.3. That is an edge claim,
 which risk tools don't make, and no amount of our data could show it. The corrected rule asks what
 the data can answer. It is easier to pass than the first one, and it is recorded as such. The only
 related number seen before this change is f004's gate-1 Sharpe above.
