@@ -105,3 +105,18 @@ def test_days_to_expected_earnings_uses_last_years_report(panel, monkeypatch):
     assert np.isnan(gap.iloc[1125]) and np.isnan(gap.iloc[1253]) and np.isnan(gap.iloc[1000])
     other = library.days_to_earnings(panel, cap=126)[panel.tickers[1]]
     assert other.isna().all()  # not looked up on EDGAR: blank, not "no earnings"
+
+
+def test_delisted_tickers_get_a_company_through_insider_filing_symbols(panel, settings, monkeypatch):
+    from analyst.data import insiders
+    gone = [t for t in panel.tickers if panel.close[t].last_valid_index() < panel.dates[-1]][0]
+    alive = [t for t in panel.tickers if t != gone][0]
+    span = panel.close[gone].dropna().index
+    links = pd.DataFrame({"cik": ["55", "66"], "symbol": [gone, gone], "filings": [9, 2],
+                          "first": [span[0], span[0] - pd.Timedelta(days=4000)],
+                          "last": [span[-1], span[0] - pd.Timedelta(days=3000)]})  # 66 used the symbol long before
+    monkeypatch.setattr(insiders, "load_symbols", lambda s: links)
+    ids = filings.company_ids(settings, pd.Series([alive, gone]), {alive: 7})
+    assert ids == {7: [alive], 55: [gone]}
+    monkeypatch.setattr(insiders, "load_symbols", lambda s: None)
+    assert filings.company_ids(settings, pd.Series([alive, gone]), {alive: 7}) == {7: [alive]}

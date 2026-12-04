@@ -71,7 +71,7 @@ def test_composite_averages_signed_ranks():
                       "roe": [0.8, 0.3, 0.5], "leverage": [0.1, 0.9, np.nan], "sue": [np.nan, 0.2, np.nan]})
     c = wide.composite(F)
     assert np.isclose(c[0], np.mean([0.9, 0.8, 0.8, 0.9])) and np.isclose(c[1], np.mean([0.1, 0.2, 0.3, 0.1, 0.2]))
-    assert np.isnan(c[2])  # fewer than four of the parts
+    assert c[2] == 0.5  # fewer than four of the parts: the neutral rank, kept in the cross-section
 
 
 def test_noise_only_run_hides_the_result(ctx, small_buckets, monkeypatch, capsys):
@@ -85,6 +85,37 @@ def test_noise_only_run_hides_the_result(ctx, small_buckets, monkeypatch, capsys
     assert "mean" not in text.lower().replace("mean, t and p are hidden", "")
     assert out["model"]["periods"] >= 12 and out["model"]["se"] > 0 and "mean" not in out["model"]
     assert len(out["coverage"]) == len(wide.FEATURES)
+    assert "What the training rows hold, by year" in text
+    by_year = out["by_year"]
+    assert (by_year["insider data"] == 1).all() and (by_year["at least one XBRL feature"] == 0).all()  # synthetic
     assert runlog.tests_so_far(s) == before  # nothing logged
+    assert "Survivor check" in text and out["dropped"] == []
+    sv = out["survivorship"]
+    assert {"rows, survivors", "rows, later delisted", "8-K, later delisted", "XBRL, survivors"} <= set(sv.columns)
     with pytest.raises(SystemExit):
         wide.run(s, se_only=False, log=False)  # no unlogged look at the result
+
+
+def test_survivor_rule_drops_a_family_with_uneven_coverage(ctx, small_buckets, monkeypatch):
+    _, panel, labels, hstart = ctx
+    grid, periods = wide.row_days(panel, hstart, start="2017-01-02")
+    rows = wide.build_rows(panel, labels, grid)
+    gone = wide.later_delisted(panel)
+    assert gone.any() and not gone.all()
+    F = pd.DataFrame({"roe": np.where(gone[rows["tj"].to_numpy()], np.nan, 0.5).astype("float32")})
+    feats = [("roe", "fundamental", "rank")]
+    monkeypatch.setattr(wide, "MIN_DELISTED_ROWS", 5)
+    table, dropped = wide.survivorship_check(panel, rows, F, grid, feats)
+    assert dropped == ["fundamental"]  # only survivors have it: the model could learn who disappears
+    assert (table["XBRL, survivors"].dropna() == 1).all() and (table["XBRL, later delisted"].dropna() == 0).all()
+    F["roe"] = np.float32(0.5)
+    assert wide.survivorship_check(panel, rows, F, grid, feats)[1] == []
+
+
+def test_logged_run_counts_two_tests(ctx, small_buckets, monkeypatch, capsys):
+    s, _, _, _ = ctx
+    monkeypatch.setattr(wide, "START", "2017-01-02")
+    monkeypatch.setattr(wide, "MIN_TRAIN_YEARS", 1)
+    before = runlog.tests_so_far(s)
+    out = wide.run(s, se_only=False, log=True, model=SMALL)
+    assert runlog.tests_so_far(s) == before + 2 and out["tests"] == [before + 1, before + 2]

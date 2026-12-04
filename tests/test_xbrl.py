@@ -108,9 +108,15 @@ def test_gross_profit_fallback():
 def test_value_quality_fields_and_seasonal_surprise():
     # equity, roe, leverage from the FACTS above plus a balance sheet
     facts = {"us-gaap": dict(FACTS["us-gaap"])}
-    facts["us-gaap"]["StockholdersEquity"] = {"units": {"USD": [_f(None, "2020-06-30", 400, "2020-08-01")]}}
-    facts["us-gaap"]["Liabilities"] = {"units": {"USD": [_f(None, "2020-06-30", 700, "2020-08-01")]}}
+    facts["us-gaap"]["StockholdersEquity"] = {"units": {"USD": [
+        _f(None, "2020-06-30", 400, "2020-08-01"),
+        _f(None, "2020-06-30", 999, "2021-08-01", accn="later")]}}  # restated a year later: never used
+    facts["us-gaap"]["Liabilities"] = {"units": {"USD": [
+        _f(None, "2020-06-30", 700, "2020-08-01"), _f(None, "2020-06-30", 111, "2021-08-01", accn="later")]}}
     rows = pd.DataFrame(xbrl.company_rows(facts))
+    # point in time: every stored value is the first one filed for its period, dated by that filing
+    assert not rows.duplicated(["field", "end"]).any() and (rows["filed"] > rows["end"]).all()
+    assert rows.loc[rows["field"].isin(["equity", "leverage", "roe"]), "filed"].max() == pd.Timestamp("2020-08-01")
     get = lambda f: rows[(rows["field"] == f) & (rows["end"] == "2020-06-30")]["value"].iloc[0]  # noqa: E731
     assert get("equity") == 400 and np.isclose(get("leverage"), 700 / 1100)
     assert np.isclose(get("net_income_ttm"), 60) and np.isclose(get("roe"), 60 / 400)

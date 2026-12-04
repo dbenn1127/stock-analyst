@@ -6,9 +6,11 @@ stopping at the first error, with one combined report to paste back.
 
 Steps (none spends a test: nothing is logged, no run, portfolio or holdout):
 1. listing check: universe members on non-US exchanges or in non-USD currencies, 4 API calls, 2-5 min
-2. 8-K timing: acceptance hours in Eastern time (EDGAR stamps are UTC), from the stored data, 1 min
-3. insiders: re-read the downloaded SEC files once to store officer/director roles (5-15 min, no
+2. insiders: re-read the downloaded SEC files once to store officer/director roles (5-15 min, no
    download), then the count of purchases dropped for impossible transaction dates
+3. 8-Ks: fetched once more so delisted and renamed companies are covered too (matched through the
+   symbols on insider filings; 15-30 min at 8 requests a second), then the acceptance hours in
+   Eastern time
 4. neutral insider_cluster:min_insiders=1 --matched --se-only: the R8-1b noise level, mean hidden, 5-10 min
 5. XBRL: re-read the downloaded SEC file once for the R9-1 fields (equity, net income, ROE,
    leverage, earnings surprise), 15-30 min, no download; then the coverage table
@@ -46,7 +48,10 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
 
     def need_filings():
         f = filings.load_8k(settings)
-        if f is None:
+        current = set(xbrl.sec_current_map(settings)) if f is not None else set()
+        covered = set(f.loc[f["form"] == "covered", "ticker"].astype(str)) if f is not None else set()
+        if f is None or not (covered - current):  # only today's companies so far: add delisted ones
+            print("Fetching 8-Ks for delisted and renamed companies too (matched through insider-filing symbols)...")
             f = filings.fetch(settings)
         else:
             filings._report(f, {}, None)
@@ -75,8 +80,8 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
         return xbrl.fetch(settings), xbrl.coverage(settings)
 
     return [("Listing check (non-US names in the universe)", lambda: listingcheck.run(settings)),
-            ("8-K timing in Eastern time", need_filings),
-            ("Insider transaction dates", insider_dates),
+            ("Insider roles and transaction dates", insider_dates),
+            ("8-K filings incl. delisted companies, Eastern time", need_filings),
             ("R8-1b noise level (SE only)",
              lambda: neutral.run(settings, "insider_cluster:min_insiders=1", horizon=21, se_only=True, matched=True)),
             ("SEC XBRL financials (re-read once for the R9-1 fields)", need_xbrl),

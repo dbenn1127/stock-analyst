@@ -9,9 +9,12 @@ which carries the form type, acceptance time and the 8-K item numbers (Item 2.02
 of operations, i.e. earnings). One request per company plus one per older page, 8 a second.
 
 Limits worth knowing:
-* Tickers are matched to SEC company ids through the SEC's *current* ticker list, so
-  companies that have since delisted get no filings. Those stocks read as "no 8-K known".
-  `fetch-filings` prints the coverage, and `filing_coverage` marks covered stocks.
+* Tickers are matched to SEC company ids (CIKs) through the SEC's current ticker list, and, for
+  names that have since delisted or been renamed, through the symbol each company wrote on its
+  insider filings while the ticker traded (the links saved by `fetch-insiders`). Without those
+  links only today's companies are covered, which would let a model learn "no 8-K data = this
+  stock disappears later". A stock with no CIK reads as "no 8-K known". `fetch-filings` prints
+  the coverage, and `filing_coverage` marks covered stocks.
 * EDGAR's acceptanceDateTime ends in "Z" and is UTC: on real data the hours peak at 20-21h,
   which is just after 4 pm Eastern. `eastern()` converts it to New York time (daylight saving
   included). The fetch prints the spread of Eastern hours so this can be checked (earnings
@@ -64,6 +67,36 @@ def _rows(block: dict, cik: int) -> list[dict]:
     return out
 
 
+def company_ids(settings: dict, stocks: pd.Series, cik_of: dict) -> dict[int, list]:
+    """CIK -> tickers: today's SEC list first, then delisted and renamed panel tickers through the
+    insider-filing symbol links (xbrl.ticker_ciks picks the company that used the symbol most
+    while the ticker traded)."""
+    tickers_of: dict[int, list] = {}
+    done = set()
+    for t in stocks:
+        if t.upper() in cik_of:
+            tickers_of.setdefault(int(cik_of[t.upper()]), []).append(t)
+            done.add(t)
+    from analyst.data import insiders, xbrl
+
+    links = insiders.load_symbols(settings)
+    if links is None or not len(links):
+        print("No insider-filing symbol links yet (run fetch-insiders first): delisted companies stay uncovered.")
+        return tickers_of
+    from analyst.data.panel import load_panel
+
+    panel = load_panel(settings, verbose=False)
+    current = {t: str(c) for t, c in cik_of.items()}
+    added = 0
+    for t, cik in xbrl.ticker_ciks(panel, current, links).items():
+        if t not in done and str(cik).isdigit():
+            tickers_of.setdefault(int(cik), []).append(t)
+            done.add(t)
+            added += 1
+    print(f"{added:,} delisted or renamed tickers matched to a company through insider-filing symbols.")
+    return tickers_of
+
+
 def fetch(settings: dict, since: str = "2004-01-01") -> pd.DataFrame:
     agent = (settings.get("sec") or {}).get("user_agent", "").strip()
     if not agent or "@" not in agent:
@@ -82,15 +115,14 @@ def fetch(settings: dict, since: str = "2004-01-01") -> pd.DataFrame:
     cik_of = dict(zip(sec["ticker"], sec["cik_str"].astype(int)))
 
     stocks = assets.loc[assets["type"] == "stock", "ticker"].astype(str)
-    tickers_of: dict[int, list] = {}
-    for t in stocks:
-        if t.upper() in cik_of:
-            tickers_of.setdefault(cik_of[t.upper()], []).append(t)
+    tickers_of = company_ids(settings, stocks, cik_of)
     existing = store.load(_path(settings))
     old_ciks = set(existing["cik"].unique()) if existing is not None and len(existing) else set()
-    print(f"{sum(len(v) for v in tickers_of.values()):,} of {len(stocks):,} stocks are in the SEC's current list "
-          f"({len(tickers_of):,} companies). Companies fetched before only get their recent filings refreshed.")
-    print(f"About {len(tickers_of) * (1.2 if not old_ciks else 1.0) / 8 / 60:.0f} min at 8 requests a second.")
+    new = sum(1 for c in tickers_of if c not in old_ciks)
+    print(f"{sum(len(v) for v in tickers_of.values()):,} of {len(stocks):,} stocks matched to "
+          f"{len(tickers_of):,} SEC companies ({new:,} not fetched before). Companies fetched before only get "
+          "their recent filings refreshed.")
+    print(f"About {(len(tickers_of) + 0.2 * new) / 8 / 60:.0f} min at 8 requests a second.")
 
     rows = [] if existing is None else existing.drop(columns=["ticker"], errors="ignore").to_dict("records")
     try:
