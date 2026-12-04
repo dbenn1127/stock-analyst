@@ -53,6 +53,7 @@ def base_feature(panel, spec: FeatureSpec, verbose: bool = False) -> pd.DataFram
     path = _cache_path(panel.settings, spec, key)
     cached = store.load(path)
     if cached is not None:
+        store.touch(path)  # still in use: keep it when unused cache files are cleaned out
         cached.index = pd.DatetimeIndex(cached.index)
         _MEMO[memo_key] = cached
         if verbose:
@@ -120,6 +121,7 @@ def feature(panel, spec, verbose: bool = False) -> pd.DataFrame | pd.Series:
             out = out.astype("float32")
         store.save(out, path)
     else:
+        store.touch(path)
         out.index = pd.DatetimeIndex(out.index)
     _MEMO[(key,)] = out
     return out

@@ -17,6 +17,7 @@ Steps (none spends a test: nothing is logged, no run, portfolio or holdout):
    5-10 min. Purchases are matched by SEC company id, so delisted and renamed names are covered
 6. wide --se-only: the R9-1 model's noise level, mean hidden. The first run computes about 38
    features (30-60 min); later runs read the cache
+7. cache cleanup: deletes cache files not used in the last 5 days (old data versions)
 """
 from __future__ import annotations
 
@@ -72,6 +73,14 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
               f"filing dates {kept['filing_date'].min():%Y-%m} to {kept['filing_date'].max():%Y-%m}.")
         return {"dropped": int(bad.sum())}
 
+    def cache_cleanup():
+        from analyst import store
+
+        n, freed = store.prune_unused(settings["cache_dir"], 5.0)
+        print(f"Removed {n:,} cache files not used in the last 5 days, freed {freed / 1e9:.1f} GB. "
+              "(Cache files belong to one data version; after the data changes the old ones are never read again.)")
+        return {"removed": n}
+
     def need_xbrl():
         facts = xbrl.load(settings)
         if facts is not None and set(xbrl.FIELDS_V2) <= set(facts["field"].unique()):
@@ -86,14 +95,22 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
             ("SEC XBRL financials (re-read once for the R9-1 fields)", need_xbrl),
             ("R8-1b noise level (SE only)",
              lambda: neutral.run(settings, "insider_cluster:min_insiders=1", horizon=21, se_only=True, matched=True)),
-            ("R9-1 wide model noise level (SE only)", lambda: wide.run(settings, se_only=True))]
+            ("R9-1 wide model noise level (SE only)", lambda: wide.run(settings, se_only=True)),
+            ("Cache cleanup", cache_cleanup)]
 
 
 def run(settings: dict) -> Path:
     folder = Path(settings["runs_dir"]) / "morning"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{datetime.now():%Y%m%d-%H%M}.md"
-    lines = [f"# Morning run {datetime.now():%Y-%m-%d %H:%M}", ""]
+    import subprocess
+
+    try:
+        code = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10,
+                              cwd=settings.get("root")).stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        code = "unknown"
+    lines = [f"# Morning run {datetime.now():%Y-%m-%d %H:%M}", "", f"Code version: {code}", ""]
     summary = []
     ok = True
     for name, step in _steps(settings):
@@ -114,7 +131,7 @@ def run(settings: dict) -> Path:
         path.write_text("\n".join(lines))
         if not ok:
             break
-    lines[2:2] = ["## Summary", "", *summary, "", "Stopped at the first error." if not ok else "All steps finished.", ""]
+    lines[4:4] = ["## Summary", "", *summary, "", "Stopped at the first error." if not ok else "All steps finished.", ""]
     path.write_text("\n".join(lines))
     print("\n" + "\n".join(summary))
     print(f"\nPaste this file back: {path}")

@@ -382,6 +382,7 @@ def _noise(x: pd.Series) -> dict:
 def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "", features=None,
         model: dict | None = None) -> dict:
     from analyst import runlog
+    from analyst.data.panel import data_stamp
     from analyst.diagnostics import md_table, save_report
     from analyst.metrics import pct, sidak_alpha
 
@@ -407,7 +408,8 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
                                       "insider data": share, "insider buy in the last 63 days": share})
     setup = (f"Out-of-sample forecasts from {first} to {last}: one model per test year, trained on everything "
              f"before it less a {HORIZON}-day purge and a {EMBARGO}-day embargo. Liquid half, non-overlapping "
-             f"{HORIZON}-day periods, before costs. Median names scored per period: {ms['scored'].median():.0f}.")
+             f"{HORIZON}-day periods, before costs. Median names scored per period: {ms['scored'].median():.0f}."
+             + " " + data_stamp(b["panel"]))
     if se_only:
         n1, n2 = _noise(ms["neutral"]), _noise(cs["neutral"])
         line = lambda n: (f"- periods: {n['periods']}\n- SD per period: {pct(n['sd'])}\n"  # noqa: E731

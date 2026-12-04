@@ -244,6 +244,14 @@ def _load_assets(settings: dict) -> pd.DataFrame | None:
     return assets
 
 
+def data_stamp(panel) -> str:
+    """One line saying which data a result was computed on: the panel's version and end date, and
+    the tickers excluded from the universe. Printed with every noise run so runs can be told apart."""
+    gone = sorted(universe_exclusions(panel.settings))
+    return (f"Data version {panel.version}, prices to {panel.dates[-1].date()}; excluded from the universe: "
+            + (", ".join(gone) if gone else "none") + ".")
+
+
 def _exclusions_path(settings: dict) -> Path:
     return Path(settings["root"]) / "config" / "universe_exclusions.yaml"
 

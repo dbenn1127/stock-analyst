@@ -9,8 +9,9 @@ for currency, country and ISIN); without an API key it uses the stored exchange 
 
 The vendor's labels can be wrong too (HSBA, HSBC's London ticker, sits in the US list as NYSE and
 USD), so the check also looks at the numbers: a stock whose median daily dollar volume is beyond
-any real US stock, or one with no ISIN and no SEC company id that still trades like a blue chip,
-is listed as a suggested exclusion. Confirmed names go in config/universe_exclusions.yaml.
+any real US stock or above SPY's, one with no ISIN and no SEC company id that still trades like
+a blue chip, or one priced many times above a namesake (pence quotes), is listed as a suggested
+exclusion for the testing lead to review. Confirmed names go in config/universe_exclusions.yaml.
 """
 from __future__ import annotations
 
@@ -26,6 +27,10 @@ US_EXCHANGES = {"NYSE", "NASDAQ", "NYSE ARCA", "NYSE MKT", "AMEX", "BATS", "NYSE
                 "TXSE"}  # TXSE: the Texas Stock Exchange
 IMPLAUSIBLE_MEDIAN = 15e9   # no US stock has a median daily dollar volume this high over its life
 FOREIGN_LOOKING_MEDIAN = 1e9  # no ISIN, no SEC company id, yet trades like a blue chip
+TWIN_PRICE_RATIO = 8.0        # same company name as another member, price level this many times apart
+NAME_NOISE = {"adr", "ads", "plc", "inc", "corp", "corporation", "ltd", "limited", "sa", "ag", "nv", "holdings",
+              "holding", "group", "co", "company", "the", "class", "a", "b", "c", "common", "stock", "ordinary",
+              "shares", "share", "sponsored", "new", "de", "se", "spa", "ab", "asa", "oyj"}
 
 
 def _symbol_meta(settings: dict) -> pd.DataFrame | None:
@@ -58,6 +63,48 @@ def flag(members: pd.DataFrame) -> pd.Series:
     return (~ex.isin(US_EXCHANGES) & (ex != "")) | ((cur != "") & (cur != "USD"))
 
 
+def name_key(name) -> str:
+    """A company name stripped to its distinctive words, to pair listings of the same company."""
+    import re
+
+    words = [w for w in re.sub(r"[^a-z0-9 ]", " ", str(name or "").lower()).split() if w not in NAME_NOISE]
+    key = " ".join(words)
+    return key if len(key) >= 4 else ""
+
+
+def price_twins(members: pd.DataFrame, price: pd.DataFrame, inside: pd.DataFrame, min_days: int = 60) -> pd.Series:
+    """For each member that shares a company name with another member: "TWIN (Nx)" when, on the
+    days both were in the universe, its price level was at least TWIN_PRICE_RATIO times the
+    twin's. London quotes are in pence, so a London line filed as a US one sits far above the
+    company's real US line (HSBA against HSBC). "" otherwise."""
+    out = pd.Series("", index=members.index)
+    if "name" not in members:
+        return out
+    keys = members["name"].map(name_key)
+    for key, group in members.groupby(keys):
+        if not key or len(group) < 2 or len(group) > 6:
+            continue
+        ts = list(group.index)
+        for a in ts:
+            for b in ts:
+                if a == b:
+                    continue
+                both = inside[a] & inside[b]
+                if both.sum() < min_days:
+                    continue
+                ratio = float(price[a][both].median() / price[b][both].median())
+                if ratio >= TWIN_PRICE_RATIO and ratio > _ratio(out[a]):
+                    out[a] = f"{b} ({ratio:,.0f}x)"
+    return out
+
+
+def _ratio(text: str) -> float:
+    try:
+        return float(text.split("(")[1].split("x")[0].replace(",", ""))
+    except (IndexError, ValueError):
+        return 0.0
+
+
 def suspects(members: pd.DataFrame) -> pd.Series:
     """The reason a stock's numbers don't fit its US label ("" when they do). Needs the columns
     `median $ volume (M)` and, when known, `isin` and `sec id`."""
@@ -67,6 +114,14 @@ def suspects(members: pd.DataFrame) -> pd.Series:
     if "isin" in members and "sec id" in members:
         nameless = members["isin"].fillna("").astype(str).eq("") & ~members["sec id"].fillna(False).astype(bool)
         out[stock & nameless & (med > FOREIGN_LOOKING_MEDIAN)] = "no ISIN, no SEC company id, median volume over $1B a day"
+    unnamed = (members["isin"].fillna("").astype(str).eq("") if "isin" in members else True) | \
+              (~members["sec id"].fillna(False).astype(bool) if "sec id" in members else True)
+    if "price twin" in members:  # share classes (BRK-A, BRK-B) have an ISIN and an SEC id, so they pass
+        twin = members["price twin"].fillna("").astype(str)
+        hit = stock & twin.ne("") & unnamed
+        out[hit] = "priced far above its namesake " + twin[hit] + ": likely pence or another currency"
+    if "volume vs SPY" in members:
+        out[stock & (members["volume vs SPY"].astype(float) > 1)] = "trades more dollars than SPY on a typical day"
     out[stock & (med > IMPLAUSIBLE_MEDIAN)] = "median volume over $15B a day: beyond any US stock"
     return out
 
@@ -110,6 +165,12 @@ def run(settings: dict, panel=None) -> pd.DataFrame:
         for cols in ids.values():
             has_id[cols] = True
         members["sec id"] = pd.Series(has_id, index=panel.tickers).reindex(members.index)
+    px = (panel.close_raw if panel.close_raw is not None else panel.close)[tickers]
+    members["price twin"] = price_twins(members, px, uni[tickers])
+    del px
+    if "SPY" in panel.close.columns:  # dollar volume against SPY's on the same days (SPY sets the US ceiling)
+        spy = panel.dollar_volume["SPY"]
+        members["volume vs SPY"] = dv.div(spy.where(spy > 0), axis=0).median().round(2)
     members["suspect"] = suspects(members)
     odd = members[members["suspect"] != ""].sort_values("median $ volume (M)", ascending=False)
     excluded = universe_exclusions(settings)
@@ -129,14 +190,18 @@ def run(settings: dict, panel=None) -> pd.DataFrame:
                 if c in bad]
         lines += ["## Flagged tickers (largest dollar volume first, up to 100)", "", md_table(bad[cols].head(100)), ""]
     lines += ["## Numbers that don't fit a US label (suggested exclusions)", "",
-              f"**{len(odd):,} stocks.** A median daily dollar volume beyond any real US stock, or no ISIN and no "
-              "SEC company id while trading over $1B a day, usually means a foreign listing priced in another "
-              "currency. Confirm, then add to config/universe_exclusions.yaml."
+              f"**{len(odd):,} stocks.** Four catches: a median daily dollar volume over $15B; more dollars traded "
+              "than SPY on a typical day; no ISIN and no SEC company id while trading over $1B a day; or a price "
+              f"level {TWIN_PRICE_RATIO:.0f}x or more above another member with the same company name while "
+              "lacking an ISIN or an SEC company id (London quotes are in pence). Any of these usually means a "
+              "foreign listing priced in another currency. Nothing is excluded automatically: the testing lead "
+              "reviews this list, then confirmed names go in config/universe_exclusions.yaml."
               + ("" if "isin" in members and "sec id" in members else
                  " Only the volume rule was checked (no ISIN or no SEC company ids available)."), ""]
     if len(odd):
         cols = [c for c in ("name", "exchange", "isin", "sec id", "active", "years in universe", "first in universe",
-                            "last in universe", "median $ volume (M)", "peak $ volume (M)", "suspect") if c in odd]
+                            "last in universe", "median $ volume (M)", "peak $ volume (M)", "volume vs SPY",
+                            "price twin", "suspect") if c in odd]
         lines += [md_table(odd[cols].head(100)), ""]
     lines += ["Already excluded (config/universe_exclusions.yaml): "
               + (", ".join(f"{t} ({why})" for t, why in excluded.items()) or "none"), ""]

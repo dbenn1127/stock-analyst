@@ -38,3 +38,24 @@ def test_exclusions_file_is_read(tmp_path):
     (tmp_path / "config" / "universe_exclusions.yaml").write_text("HSBA: London pence under a US label\n")
     assert panel_mod.universe_exclusions({"root": str(tmp_path)}) == {"HSBA": "London pence under a US label"}
     assert panel_mod.universe_exclusions({"root": str(tmp_path / "nowhere")}) == {}
+
+
+def test_pence_twin_and_more_volume_than_spy():
+    import numpy as np
+    idx = pd.bdate_range("2020-01-01", periods=100)
+    price = pd.DataFrame({"HSBA": 600.0, "HSBC": 40.0, "BRKA": 300_000.0, "BRKB": 200.0, "LONE": 50.0}, index=idx)
+    inside = pd.DataFrame(True, index=idx, columns=price.columns)
+    m = pd.DataFrame({"name": ["HSBC Holdings PLC", "HSBC Holdings PLC ADR", "Berkshire Hathaway Inc Class A",
+                               "Berkshire Hathaway Inc Class B", "Lone Co"],
+                      "type": "stock", "median $ volume (M)": [900.0, 80.0, 300.0, 900.0, 5.0],
+                      "isin": [None, "US4042804066", "US0846701086", "US0846707026", "US1"],
+                      "sec id": [False, True, True, True, True]}, index=price.columns)
+    assert listingcheck.name_key("HSBC Holdings PLC ADR") == listingcheck.name_key("HSBC Holdings plc") == "hsbc"
+    m["price twin"] = listingcheck.price_twins(m, price, inside)
+    assert m["price twin"].tolist() == ["HSBC (15x)", "", "BRKB (1,500x)", "", ""]
+    m["volume vs SPY"] = [0.2, 0.01, 0.01, 0.03, 1.4]
+    why = listingcheck.suspects(m)
+    assert "namesake HSBC" in why["HSBA"] and why["BRKA"] == ""  # a share class has an ISIN and an SEC id
+    assert "SPY" in why["LONE"] and why["HSBC"] == "" and why["BRKB"] == ""
+    inside["HSBA"] = np.arange(100) < 30  # too few shared days to compare
+    assert listingcheck.price_twins(m, price, inside)["HSBA"] == ""

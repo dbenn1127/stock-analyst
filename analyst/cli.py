@@ -27,6 +27,7 @@
     brief                 tonight's brief: market check, picks, paper portfolio, scorecard (HTML)
     log                   the experiment log
     clear-cache           delete cached features and labels
+    cache-prune           delete cache files not used in the last 5 days (stale data versions)
 """
 from __future__ import annotations
 
@@ -281,6 +282,12 @@ def _cmd_log(s, a):
     print(f"\nTests run so far: {runlog.tests_so_far(s)}. Full rows in {runlog.log_path(s)}")
 
 
+def _cmd_cache_prune(s, a):
+    from analyst import store
+    n, freed = store.prune_unused(s["cache_dir"], a.days)
+    print(f"Cache cleanup: removed {n:,} files not used in the last {a.days:g} days, freed {freed / 1e9:.1f} GB.")
+
+
 def _cmd_clear_cache(s, a):
     path = Path(s["cache_dir"])
     if path.exists():
@@ -440,6 +447,9 @@ def main(argv=None) -> None:
     p.set_defaults(fn=_cmd_log)
 
     sub.add_parser("clear-cache", help="delete cached features and labels").set_defaults(fn=_cmd_clear_cache)
+    p = sub.add_parser("cache-prune", help="delete cache files not used in the last few days")
+    p.add_argument("--days", type=float, default=5.0)
+    p.set_defaults(fn=_cmd_cache_prune)
 
     a = ap.parse_args(argv)
     s = load_settings(a.settings)
