@@ -125,3 +125,41 @@ Detail confirmed the same day (build c6b703f): the liquid half is still set on t
 - **Frozen bars (testing lead, 2026-12-04, before any result):** bars where the vendor's adjusted close is frozen at a placeholder value (stocks with extreme later reverse splits, such as DryShips before March 2016) are removed, because they show a false zero return every day. Data cleaning only; no plan setting changes.
 
 **Pass mark pointer (added 2026-12-04 at about 20:46 UTC, 2:46 PM Central, before research has seen any result):** Derek chose to run tests 41 and 42 now with the testing lead's stricter pass mark. The pass mark and its three zones (passed, marginal, failed) are written in `testing/LEDGER.md`, not here. This plan's hypothesis (+0.30% per 21 days) and kill rules are unchanged.
+
+## After G1: what was found, and what is written down next (2026-12-04, about 3 PM Central)
+
+Written by the research lead **after** seeing the results of tests 41 and 42, and **before** the delay check, the 20-stock book test (G4, test 43) or any forward record has been run or seen.
+
+**Results (testing lead's verdict, ledger PR 14).**
+- Test 41, R9-1: **passed G1.** +0.39% per 21 days, SE 0.09%, t 4.26 over 154 periods. After 2015: +0.33%. 12 of 13 years positive (worst 2022 at −0.43%, best 2020 at +0.95%). The written-down expectation was +0.30%, so the result is one SE above it. It met both the program's bar and the testing lead's stricter mark.
+- Test 42, R13-6 (the simple average of ranks): **failed.** +0.10%, SE 0.08%, t 1.36; about zero after 2015. It stays a benchmark and is not promoted.
+
+**What does not change.** The tested model is the model: no change to features, settings, rows or rules. Nothing in the version-2 input list is added to it. Any idea that starts from what this model found (which inputs mattered, which years worked) is a new idea with its own test and its own place in the count.
+
+**Still to come, in this order (testing lead's rules):** a delay check (the same model with every input delayed one extra trading day; if the spread falls below +0.19% the pass is suspended while a leak is hunted), then G4.
+
+### Expectation for G4, the 20-stock book (test 43)
+
+G1 measures about 280 stocks at a time against similar stocks, before costs. The book holds 20 and pays costs, so it is a much noisier thing. What I expect, written before it is run:
+
+- **Against the equal-weight universe, after costs:** about +3% a year (a range of +1% to +5%). Reasoning: +0.39% a period is about 4.7% a year for the top fifth; the top 20 should do a little better than the top fifth before costs (call it 5 to 6%); the hold rule turns the book over about 6 to 8 times a year at 0.25% a round trip, which costs about 1.5 to 2% a year.
+- **Against SPY, after costs:** about level, anywhere from 2% a year behind to 2% ahead. The reason is not the model: an equal-weight basket of mid-sized US stocks trailed the S&P 500 over 2012-2024 because the largest companies led. I expect the book to be bumpier than SPY (roughly 20% yearly swings against 15%), with a Sharpe 0.1 to 0.3 lower and a deeper worst drawdown.
+- **Size of the evidence:** twenty stocks drift about 8 to 10% a year away from the universe by luck alone, so over 13 years a true +3% a year gives a t of only about 1 to 1.5. G4 can show the economics. It cannot prove anything, and it is not read as proof.
+- **Other things I expect to see:** beta close to 1 (1.0 to 1.1), most of the gain in up markets, average holding time of 30 to 40 trading days.
+
+**What would make me drop the 20-stock book as designed** (the model's G1 pass would stand; the book would not be traded, and a different book would be a new pre-registered test, not a variant):
+1. After costs, the average of the four start-date books does not beat the equal-weight universe over the whole test period.
+2. The same comparison is at or below zero after 2015.
+3. Costs take more than half of what the book earns over the universe before costs.
+
+**What would change how it is used, without dropping it:** if the book trails SPY by more than 3% a year after costs, I will not recommend it as a stand-alone account. It would then only be considered as a capped slice beside the index core, which is what the sleeve plan (`r14-multi-strategy.md`) already says for any stock picker.
+
+### Forward paper record (outside the F1 to F3 family; rules written before it starts)
+
+A walk-forward pass is strong evidence, not a guarantee. The paper account gives a live check that costs nothing.
+
+- **Starts:** only after the delay check passes and G4 has been read, on the first rebalance day after that. Not before.
+- **What runs:** the model exactly as tested, retrained each January as the plan says, and the same 20-stock book rule as G4. No changes while the record runs; a change ends this record and starts a new one.
+- **What is recorded each 21 trading days:** the same measure as G1 (top fifth against similar stocks, before costs), and the paper book against the equal-weight universe and SPY after costs.
+- **How it is read.** Live noise is about 1.1% a period, so the record is slow: 12 periods give an SE of about 0.32%, 24 about 0.22%, 36 about 0.19%. It cannot re-prove +0.39% in a year. Its job is to catch a model that has stopped working. It is flagged for review if the live average of the G1 measure is more than two SEs below +0.39% at a scheduled look: below −0.25% after 12 periods, below −0.05% after 24, below 0.00% after 36. Looks happen only at those three points.
+- **Real money:** nothing in this record authorises real money. That is Derek's decision, and the drawdown rule for going live (R11-4) has to be written first.
