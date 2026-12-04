@@ -13,6 +13,7 @@ One honest caveat shapes everything below: **diversifying only helps when each p
 | Sleeve | What it does | Why it's in | Status | Judged on |
 |---|---|---|---|---|
 | **A. Core: volatility-managed index** | Hold SPY (or an equal-weight index ETF). Scale down to cash when volatility is high (R11-1 rule) | Earns the market return, which is the only premium we're sure of. Vol targeting cuts crash losses (Harvey et al. 2018) | **Can start now**; no edge test needed, it's the benchmark plus a risk rule | Drawdown and Sharpe vs plain SPY |
+| **A2. Volatility premium (put-write / covered calls)** | Part of the core held as an S&P put-write or covered-call position, rolled monthly | Options are overpriced on average, so selling them earns a premium. Historically about SPY's return with less day-to-day swing | Backlog (R14-3): testable now with free CBOE index history | Risk-tool family: Sharpe and worst month vs SPY. **It still loses heavily in crashes**, so it's never more than half the core |
 | **B. Trend across ETFs** | Sector, bond, gold and cash ETFs: hold the ones in an uptrend (e.g. above their 10-month average), otherwise cash. Monthly | Pays off in long bear markets, when everything else hurts (crisis alpha, book ch. 1–2). It's a diversifier, not a return engine | Backlog: one test as a risk tool (R12-2) | Drawdown in SPY's worst months; Sharpe not lower than A |
 | **C. Stock picker (R9-1 combined model)** | 20 stocks from the wide model, signal-based exits | The main hoped-for edge | Waiting: built after R8-1 | Its own pre-registered test |
 | **D. Insider clusters (R8-1)** | Buy names where 2+ insiders bought | Non-price information; next test | SE check is in morning.sh | Test 41 |
@@ -47,3 +48,8 @@ Long-only sleeves all move with the market, so their raw returns will be 0.8–0
 ## What changes for Derek now
 
 The near-term useful step isn't another signal. It's sleeve A: a vol-managed index core that can run now, plus a test of sleeve B. That turns the paper account into something sensible today, while C, D and E are tested.
+
+## Added after Derek's volatility and calendar tables (2026-12-04)
+
+- **Volatility:** only the put-write/covered-call premium (A2) and vol targeting (A) fit. Short-VIX products and pre-earnings straddle selling are dropped: in Feb 2018 a popular short-VIX fund lost about 96% in one day.
+- **Calendar:** these are one family, one test. The best survivor (turn of the month) has expected t ≈ 1.8 on post-2005 data, below the bar, so no calendar sleeve for now (R14-4). The pre-earnings premium is already an input to the combined model (R14-5).
