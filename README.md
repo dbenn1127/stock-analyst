@@ -11,7 +11,7 @@ Requires Python 3.11 or newer.
 ```bash
 pip install -r requirements.txt       # pyarrow is optional but makes storage faster
 python -m analyst fetch --source synthetic   # fake market: 400 stocks + 15 ETFs, 2014-2026, works offline
-python -m pytest                      # 53 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
+python -m pytest                      # 55 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
 ```
 
 ## The loop
@@ -36,6 +36,10 @@ python -m analyst log
 # 6. Trade it: run the portfolio manager over the test years and compare settings
 python -m analyst portfolio config/experiments/baseline.yaml
 python -m analyst portfolio config/experiments/baseline.yaml --vary max_positions=10,20,30
+
+# 6b. Check the stop-loss: stopped-out trades vs holding to the planned exit (not counted as a test)
+python -m analyst stopcheck config/experiments/baseline.yaml
+python -m analyst stopcheck config/experiments/baseline.yaml --set stop_atr=3
 
 # 7. Once, when everything is final: test it on the locked holdout years
 python -m analyst holdout config/experiments/baseline.yaml
@@ -225,6 +229,7 @@ analyst/backtest.py             walk-forward, purging, models, calibration
 analyst/experiments.py          screen, setup, model, sweep, portfolio, holdout
 analyst/conviction.py           conviction scores and tiers
 analyst/portfolio.py            portfolio simulator and risk monitor
+analyst/stopcheck.py            did the stop help? stop-outs vs holding to the planned exit
 analyst/live.py                 tonight's scores and the write-once prediction log
 analyst/macro.py                market check and each stock's sensitivity to macro series
 analyst/brief.py                the HTML brief
