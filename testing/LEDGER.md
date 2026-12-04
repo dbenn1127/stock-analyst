@@ -26,7 +26,7 @@ This file is the human-readable judgement on top of it.
 
 | As of | Tests in the log | Bar (Sidak, alpha 5%) | Distinct ideas actually tried |
 |---|---|---|---|
-| 2026-12-04 | 38 | p < 0.00135 | about 14 (23 of the 35 screens ran on prices before the cleaning fix, and 11 of those repeat each other exactly) |
+| 2026-12-04 | 39 | p < 0.0013 | about 14 (23 of the 35 screens ran on prices before the cleaning fix, and 11 of those repeat each other exactly) |
 
 Every further test lowers the bar a little: test 50 needs p < 0.00103, test 100 needs p < 0.00051.
 Spend tests on ideas research scored highest, one pre-registered version each.
@@ -84,3 +84,17 @@ p = 0.75. Test 37 was the same run with a benchmark bug, fixed in `707566f`.
   distorts CAGR, Sharpe and drawdown. The model test is unaffected (it scores the top 10%
   every day regardless of conviction).
 - **Verdict:** no stop-width tests on combo_v1. Revisit stops on the first strategy with an edge.
+
+### 2026-12-04 · R1-1 quiet sector-relative reversal, rules version (test 39) · KILLED
+744,357 matches on 4,751 days (about 157 a day). -0.30% vs market per 10 days after costs (90%
+range -0.41% to -0.19%); -0.55% with costs doubled, so costs average about 0.25% a round trip
+and the return before costs is about -0.05%. Negative in all three market regimes, win rate
+48.5% vs 49.4% base, p = 1.0. Pre-registered expectation was +0.10%; it came in below zero
+before costs, so there is nothing for a filter (R4-1 8-K flag) to sharpen. R4-1 is not run.
+
+**What this says about the queue.** Average round-trip cost on these picks is about 0.25%, but
+every pre-registered expectation in `research/ideas.csv` is 0.10% or less per 10 days. By
+research's own numbers, no idea in the queue can clear costs at a 10-day hold. Until that
+changes, further tests are expected to fail. The free diagnostics (edge-decay curve, swap check,
+measured cost) should come first, and research should look for signals that are larger, last
+longer (so the cost is spread over more days), or trade less.
