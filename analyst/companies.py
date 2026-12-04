@@ -153,25 +153,65 @@ def tags(snap: pd.DataFrame) -> pd.Series:
     return t.apply(lambda r: " ".join(c for c in t.columns if r[c]), axis=1)
 
 
-def screen(day=None) -> Path:
+class _Prices:
+    """Wide recent prices for the screen, with the attributes xbrl.ticker_ciks reads."""
+
+    def __init__(self, close_raw, close, dollar_volume, settings):
+        self.close_raw, self.close, self.dollar_volume, self.settings = close_raw, close, dollar_volume, settings
+        self.tickers, self.dates = close.columns, close.index
+
+
+def recent_prices(settings: dict, years: int = 4) -> _Prices | None:
+    """The last `years` of EODHD prices under the research zone's looser rules. The project's panel
+    keeps only tickers that at some point passed the main universe ($5 price, $5M a day, a year of
+    history), which leaves out most small and newly listed companies: exactly the ones this screen
+    is for. Returns None when the prices aren't EODHD's (synthetic data), so the panel is used."""
+    import copy
+
+    from analyst.data import eodhd
+    from analyst.data.panel import _allowed_tickers
+
+    if settings.get("source") != "eodhd" or not eodhd.price_files(settings):
+        return None
+    s = copy.deepcopy(settings)
+    s["universe"].update({"min_price": LIMITS["min_price"], "min_dollar_volume": LIMITS["min_dv"],
+                          "min_history_days": MIN_DV_DAYS})
+    since = pd.Timestamp.today().normalize() - pd.DateOffset(years=years)
+    long = eodhd.load_long(s, _allowed_tickers(s), since=since)
+    wide = {f: long.pivot(index="date", columns="ticker", values=f).sort_index() for f in ("close", "close_raw", "volume")}
+    for w in wide.values():
+        w.index = pd.DatetimeIndex(w.index)
+        w.columns = w.columns.astype(str)
+    # adjusted close x volume: the vendor's volume is split-adjusted, so this is the documented reading
+    return _Prices(wide["close_raw"], wide["close"], wide["close"] * wide["volume"], s)
+
+
+def screen(day=None, settings: dict | None = None, out_dir: Path | None = None) -> Path:
     from analyst.config import load_settings
     from analyst.data import insiders, xbrl
-    from analyst.data.panel import load_panel
+    from analyst.data.panel import _load_assets, load_panel
 
-    s = load_settings()
-    panel = load_panel(s, verbose=False)
-    day = pd.Timestamp(day) if day else panel.dates[-1]
-    facts, ciks = xbrl.load_for_panel(panel)
+    s = settings or load_settings()
+    px = recent_prices(s)
+    if px is None:
+        panel = load_panel(s, verbose=False)
+        px = _Prices(panel.close_raw if panel.close_raw is not None else panel.close, panel.close,
+                     panel.dollar_volume, s)
+    else:
+        print(f"Recent prices: {len(px.tickers):,} tickers under the research-zone rules.")
+    day = pd.Timestamp(day) if day else px.dates[-1]
+    facts = xbrl.load(s)
+    ciks = xbrl.ticker_ciks(px, xbrl.sec_current_map(s), insiders.load_symbols(s)) if facts is not None else {}
     if facts is None:
         print("No SEC company data yet, so no market caps. Run the XBRL fetch first (see analyst/data/xbrl.py).")
     buys = insiders.load(s)
-    raw = panel.close_raw if panel.close_raw is not None else panel.close
-    types = panel.assets["type"] if panel.assets is not None and "type" in panel.assets else None
-    snap = snapshot(raw, panel.close, panel.dollar_volume, day, ciks, facts, buys, types)
+    assets = _load_assets(s)
+    types = assets.set_index("ticker")["type"] if assets is not None and "type" in assets else None
+    snap = snapshot(px.close_raw, px.close, px.dollar_volume, day, ciks, facts, buys, types)
     zone = snap[in_zone(snap)].copy()
     zone["hints"] = tags(zone)
     zone = zone.sort_values(["hints", "market_cap"], ascending=[False, True])
-    out = ROOT / "screens" / f"{zone['date'].iloc[0] if len(zone) else pd.Timestamp(day).date()}.csv"
+    out = (out_dir or ROOT / "screens") / f"{zone['date'].iloc[0] if len(zone) else pd.Timestamp(day).date()}.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     num = zone.select_dtypes("number").columns
     zone[num] = zone[num].round(4)

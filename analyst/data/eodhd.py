@@ -290,10 +290,11 @@ def price_files(settings: dict) -> list[Path]:
     return store.data_files(root / "history") + store.data_files(root / "daily")
 
 
-def load_long(settings: dict, tickers_ok: set | None = None) -> pd.DataFrame:
+def load_long(settings: dict, tickers_ok: set | None = None, since=None) -> pd.DataFrame:
     """Every ticker's rows: its downloaded history, then any later days from the bulk files,
     with open/high/low/close fully adjusted and the raw close kept. Tickers that never meet
-    the universe rules (price, dollar volume, history) are dropped to save memory."""
+    the universe rules (price, dollar volume, history) are dropped to save memory. With `since`,
+    only rows from that date on are kept (and the rules are applied to those rows only)."""
     root = _root(settings)
     u = settings["universe"]
     daily_files = store.data_files(root / "daily")
@@ -324,6 +325,8 @@ def load_long(settings: dict, tickers_ok: set | None = None) -> pd.DataFrame:
             if len(newer):
                 df = pd.concat([df[~df["date"].isin(newer["date"])], newer[COLUMNS]], ignore_index=True)
         seen.add(t)
+        if since is not None:
+            df = df[pd.to_datetime(df["date"]) >= pd.Timestamp(since)]
         part = _adjust(df, t, u)
         if part is not None:
             parts.append(part)
@@ -332,6 +335,7 @@ def load_long(settings: dict, tickers_ok: set | None = None) -> pd.DataFrame:
     for t, g in by_ticker.items():  # new listings that only exist in the bulk files
         if t in seen or (tickers_ok is not None and t not in tickers_ok):
             continue
+        g = g if since is None else g[g["date"] >= pd.Timestamp(since)]
         part = _adjust(g[COLUMNS].copy(), t, u)
         if part is not None:
             parts.append(part)

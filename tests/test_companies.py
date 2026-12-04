@@ -76,3 +76,8 @@ def test_share_change_across_a_reverse_split():
     snap = companies.snapshot(raw, adj, dv, dates[-1], {"R": "9"}, facts)
     assert snap.loc["R", "shares"] == pytest.approx(10e6)
     assert abs(snap.loc["R", "share_change_3y"]) < 1e-9  # a reverse split is not a buyback
+
+
+def test_screen_runs_on_synthetic_data(settings, tmp_path):
+    out = companies.screen(settings=settings, out_dir=tmp_path)  # synthetic: no SEC data, so the zone is empty
+    assert out.exists()
