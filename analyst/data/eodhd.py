@@ -15,8 +15,10 @@ Files: data/raw/eodhd/history/<TICKER>, data/raw/eodhd/daily/<DATE>, and the ass
 labels in data/raw/reference/assets.
 
 EODHD returns raw open/high/low/close, a close adjusted for splits and dividends, and
-volume adjusted for splits. The panel builds fully adjusted prices from that and keeps
-the raw close for the $5 price filter.
+volume it documents as adjusted for splits. The panel builds fully adjusted prices from that,
+keeps the raw close for the $5 price filter, and keeps share volume as it traded
+(`volume_traded`, see analyst/data/splits.py) so dollar volume is the money that changed
+hands on the day: raw close x shares as traded, unmoved by later splits and dividends.
 """
 from __future__ import annotations
 
@@ -342,8 +344,12 @@ def _adjust(df: pd.DataFrame, ticker: str, u: dict) -> pd.DataFrame | None:
     df = df[(df["close"] > 0) & (df["adjusted_close"] > 0)].drop_duplicates("date", keep="last").sort_values("date")
     if len(df) < u["min_history_days"]:
         return None
+    from analyst.data import splits
+
     w = u["dollar_volume_window"]
-    dv = (df["adjusted_close"] * df["volume"]).rolling(w, min_periods=w).mean()
+    column = lambda name: df[name].to_numpy(dtype="float64")[:, None]  # noqa: E731
+    traded = splits.traded(column("adjusted_close"), column("close"), column("volume"))[0][:, 0]
+    dv = pd.Series(df["close"].to_numpy() * traded).rolling(w, min_periods=w).mean().to_numpy()
     if not ((df["close"] > u["min_price"]) & (dv > u["min_dollar_volume"])).any():
         return None  # never tradable under the universe rules
     f = df["adjusted_close"] / df["close"]
@@ -351,4 +357,4 @@ def _adjust(df: pd.DataFrame, ticker: str, u: dict) -> pd.DataFrame | None:
     return pd.DataFrame({"date": df["date"].to_numpy(), "ticker": ticker,
                          "open": f32(df["open"] * f), "high": f32(df["high"] * f), "low": f32(df["low"] * f),
                          "close": f32(df["adjusted_close"]), "volume": f32(df["volume"]),
-                         "close_raw": f32(df["close"])})
+                         "close_raw": f32(df["close"]), "volume_traded": traded.astype("float32")})

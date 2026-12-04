@@ -28,6 +28,11 @@ US_EXCHANGES = {"NYSE", "NASDAQ", "NYSE ARCA", "NYSE MKT", "AMEX", "BATS", "NYSE
 IMPLAUSIBLE_MEDIAN = 15e9   # no US stock has a median daily dollar volume this high over its life
 FOREIGN_LOOKING_MEDIAN = 1e9  # no ISIN, no SEC company id, yet trades like a blue chip
 TWIN_PRICE_RATIO = 8.0        # same company name as another member, price level this many times apart
+# Proposed, not switched on: lines that aren't a company's shares (warrants, units, rights, baby bonds),
+# recognised by the ticker's suffix or by the security's name. The vendor files them as common stock.
+NOT_SHARES_SUFFIX = r"-(?:WS|WT|W|U|UN|R|RT)(?:-[A-Z])?$"
+NOT_SHARES_NAME = (r"\bwarrants?\b|\bunits\b|\bunit$|\brights?$|\bnotes?\b.*\bdue\b|\bsenior notes\b"
+                   r"|\bdebentures?\b|\bsubordinated\b|\bequity units?\b")
 NAME_NOISE = {"adr", "ads", "plc", "inc", "corp", "corporation", "ltd", "limited", "sa", "ag", "nv", "holdings",
               "holding", "group", "co", "company", "the", "class", "a", "b", "c", "common", "stock", "ordinary",
               "shares", "share", "sponsored", "new", "de", "se", "spa", "ab", "asa", "oyj"}
@@ -53,7 +58,39 @@ def _symbol_meta(settings: dict) -> pd.DataFrame | None:
     if not rows:
         return None
     df = pd.DataFrame(rows)
-    return df.sort_values("active").drop_duplicates("ticker", keep="last").set_index("ticker")
+    df = df.sort_values("active").drop_duplicates("ticker", keep="last")
+    store.save(df.reset_index(drop=True), _meta_path(settings))  # kept so other checks can read it without a call
+    return df.set_index("ticker")
+
+
+def _meta_path(settings: dict) -> Path:
+    from analyst.data import eodhd
+
+    return eodhd._root(settings) / "symbol_meta"  # outside raw/reference, so saving it doesn't change the data version
+
+
+def stored_meta(settings: dict) -> pd.DataFrame | None:
+    """The symbol list the last listing check downloaded (currency, country, ISIN), or None."""
+    df = store.load(_meta_path(settings)) if store.exists(_meta_path(settings)) else None
+    return None if df is None else df.set_index("ticker")
+
+
+def funds_without_isin(panel, meta: pd.DataFrame | None) -> np.ndarray | None:
+    """Per ticker: True for a fund-labelled member of the universe (at any time) that has no ISIN.
+    A US fund has one; a fund-labelled line without it is most likely a foreign line under a US
+    label. None when there's no symbol list to read ISINs from."""
+    if meta is None or "isin" not in meta:
+        return None
+    fund = (panel.assets["type"].reindex(panel.tickers).astype(str) == "etf").to_numpy()
+    isin = meta["isin"].reindex(panel.tickers).fillna("").astype(str).str.strip().to_numpy()
+    return fund & (isin == "") & panel.universe.any(axis=0).to_numpy()
+
+
+def not_shares(members: pd.DataFrame) -> pd.Series:
+    """True for members that look like warrants, units, rights or baby bonds rather than shares."""
+    ticker = pd.Series(members.index.astype(str), index=members.index)
+    name = members["name"].fillna("").astype(str) if "name" in members else pd.Series("", index=members.index)
+    return ticker.str.contains(NOT_SHARES_SUFFIX, regex=True) | name.str.contains(NOT_SHARES_NAME, case=False, regex=True)
 
 
 def flag(members: pd.DataFrame) -> pd.Series:
@@ -122,7 +159,8 @@ def suspects(members: pd.DataFrame) -> pd.Series:
         out[hit] = "priced far above its namesake " + twin[hit] + ": likely pence or another currency"
     if "volume vs SPY" in members:
         out[stock & (members["volume vs SPY"].astype(float) > 1)] = "trades more dollars than SPY on a typical day"
-    out[stock & (med > IMPLAUSIBLE_MEDIAN)] = "median volume over $15B a day: beyond any US stock"
+    out[stock & (med > IMPLAUSIBLE_MEDIAN)] = ("median volume over $15B a day: beyond any US stock (a wrong series, "
+                                               "or price and volume on different split bases)")
     return out
 
 
@@ -193,9 +231,12 @@ def run(settings: dict, panel=None) -> pd.DataFrame:
               f"**{len(odd):,} stocks.** Four catches: a median daily dollar volume over $15B; more dollars traded "
               "than SPY on a typical day; no ISIN and no SEC company id while trading over $1B a day; or a price "
               f"level {TWIN_PRICE_RATIO:.0f}x or more above another member with the same company name while "
-              "lacking an ISIN or an SEC company id (London quotes are in pence). Any of these usually means a "
-              "foreign listing priced in another currency. Nothing is excluded automatically: the testing lead "
-              "reviews this list, then confirmed names go in config/universe_exclusions.yaml."
+              "lacking an ISIN or an SEC company id (London quotes are in pence). The last three usually mean a "
+              "foreign listing priced in another currency. An impossible dollar volume on its own usually means "
+              "the price and the volume were on different split bases (a real US company with a huge later "
+              "reverse split), which `python -m analyst volume-check` covers; such a company is not a wrong "
+              "series and isn't excluded. Nothing is excluded automatically: the testing lead reviews this list, "
+              "then confirmed wrong series go in config/universe_exclusions.yaml."
               + ("" if "isin" in members and "sec id" in members else
                  " Only the volume rule was checked (no ISIN or no SEC company ids available)."), ""]
     if len(odd):
@@ -212,6 +253,27 @@ def run(settings: dict, panel=None) -> pd.DataFrame:
                   md_table(blank.sort_values("median $ volume (M)", ascending=False).head(40)[
                       [c for c in ("name", "type", "exchange", "active", "years in universe", "last in universe",
                                    "median $ volume (M)", "peak $ volume (M)") if c in blank]]), ""]
+    if "isin" in members and "type" in members:
+        funds = members[members["type"].astype(str).eq("etf") & members["isin"].fillna("").astype(str).str.strip().eq("")]
+        lines += ["## Fund-labelled members with no ISIN", "",
+                  f"**{len(funds):,} fund-labelled tickers with no ISIN were in the universe at some point.** A US "
+                  f"fund has an ISIN, so these are most likely foreign lines under a US label. Rule set before this "
+                  f"count was seen: above 25, all of them leave the R9-1 model's rows; at 25 or fewer the testing "
+                  f"lead reads the names and the foreign ones go in the exclusions file. The 40 most traded:", "",
+                  md_table(funds.sort_values("median $ volume (M)", ascending=False).head(40)[
+                      [c for c in ("name", "exchange", "currency", "country", "active", "years in universe",
+                                   "first in universe", "last in universe", "median $ volume (M)",
+                                   "peak $ volume (M)") if c in funds]]), ""]
+    odd_kind = members[not_shares(members)]
+    lines += ["## Warrants, units, rights and baby bonds (a proposed rule, not switched on)", "",
+              f"**{len(odd_kind):,} members** have a ticker ending in -WS, -WT, -W, -U, -UN, -R or -RT (with or "
+              f"without a series letter), or a name that says warrant, units, rights, notes due, senior notes, "
+              f"debentures, subordinated or equity units. The vendor files them as common stock. Nothing is "
+              f"removed: this is the count the rule would take out, for the testing lead to approve. The 40 most "
+              f"traded:", "",
+              md_table(odd_kind.sort_values("median $ volume (M)", ascending=False).head(40)[
+                  [c for c in ("name", "type", "exchange", "years in universe", "first in universe",
+                               "last in universe", "median $ volume (M)") if c in odd_kind]]), ""]
     named = members.reindex([t for t in ("HSBA", "SBER") if t in members.index])
     if len(named):
         lines += ["## Tickers named in the news probe", "",
@@ -227,5 +289,5 @@ def run(settings: dict, panel=None) -> pd.DataFrame:
                                .sort_values("peak $ volume (M)", ascending=False).head(30)), ""]
     save_report(settings, "diagnostic", "listing_check", "\n".join(lines),
                 {"universe_members.csv": members.reset_index(), "flagged.csv": bad.reset_index(),
-                 "suggested_exclusions.csv": odd.reset_index()})
+                 "suggested_exclusions.csv": odd.reset_index(), "not_shares.csv": odd_kind.reset_index()})
     return bad

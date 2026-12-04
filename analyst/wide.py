@@ -94,7 +94,8 @@ COMPOSITE = {"gross_profitability": 1, "accruals": -1, "asset_growth": -1, "shar
 SURVIVOR_RATIO = 0.8      # a family is left out if later-delisted names have under 80% of the survivors' coverage
 MIN_DELISTED_ROWS = 100   # ...in any training year with at least this many later-delisted rows
 FAMILY_OF = {"XBRL": "fundamental", "8-K": "filings", "insider": "insider"}  # survivor-table column -> family
-MUST_MATCH = ("matched_only", "exclusions", "blanked", "left_out")  # `wide --log` vs the last noise run
+MUST_MATCH = ("matched_only", "fund_rule", "exclusions", "blanked", "left_out")  # `wide --log` vs the last noise run
+FUND_LIMIT = 25           # more fund-labelled tickers with no ISIN than this: all of them leave the rows
 MATCH_GAP = 0.0005        # matched-vs-unmatched spread beyond this per period: unmatched stocks leave the rows
 COMPOSITE_MIN = 4   # with fewer of the ten, a name gets the neutral rank 0.5 and stays in the cross-section
 
@@ -304,11 +305,15 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
               f"test-period days, {panel.dates[days[0]].date()} to {panel.dates[days[-1]].date()}.")
     match = match_decision(panel, labels, periods)
     keep = allowed(panel, match["restricted"])
+    funds = fund_decision(panel)
+    if funds["rule"] == "removed":
+        keep = ~funds["tickers"] if keep is None else keep & ~funds["tickers"]
     rows = build_rows(panel, labels, days, keep)
     match |= {"rows_before": int(rows.attrs["rows_before"]), "rows_after": int(len(rows)),
-              "stocks_removed": int((~keep).sum()) if keep is not None else 0}
+              "stocks_removed": int(match["restricted"] and (~allowed(panel, True)).sum())}
     if verbose:
         print(describe_match(match))
+        print(describe_funds(funds))
         print(f"{len(rows):,} rows. Features, one at a time (the first run computes them; later runs read the cache):")
     F = add_features(panel, rows, features, verbose)
     surv, dropped = survivorship_check(panel, rows, F, grid, features)  # read before anything is blanked
@@ -325,6 +330,7 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
                          f"(see the survivor table in `wide --se-only`). The plan only allows the test with "
                          f"every family in. Nothing was fitted and nothing was logged.")
     setup = {"matched_only": bool(match["restricted"]), "match_check": _round(match["mean"]),
+             "fund_rule": funds["rule"], "funds_without_isin": funds["count"],
              "exclusions": exclusions_id(settings), "blanked": {f: int(y) for f, y in masked.items()},
              "left_out": list(dropped)}
     if expect is not None:
@@ -345,7 +351,7 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
     return {"panel": panel, "labels": labels, "pred": pred, "folds": folds, "coverage": coverage,
             "by_year": family_coverage(panel, rows, F, grid, features), "survivorship": surv, "dropped": dropped,
             "survivorship_stocks": surv_stocks, "dropped_stocks": dropped_stocks, "plan": cfg,
-            "masked": masked, "masked_stocks": masked_stocks, "match": match, "setup": setup,
+            "masked": masked, "masked_stocks": masked_stocks, "match": match, "setup": setup, "funds": funds,
             "model_spread": spreads(panel, labels, pred, "forecast", keep),
             "composite_spread": spreads(panel, labels, comp, "score", keep), "settings": s}
 
@@ -572,6 +578,32 @@ def describe_match(match: dict) -> str:
             f"Rows before: {match['rows_before']:,}; after: {match['rows_after']:,}.")
 
 
+def fund_decision(panel) -> dict:
+    """Fund-labelled tickers with no ISIN (most likely foreign lines under a US label) and what the
+    rule does with them. Set by the testing lead on 2026-12-04 before the count was seen: more than
+    FUND_LIMIT ever in the universe and they all leave the rows; at FUND_LIMIT or fewer they stay
+    and the testing lead reviews the names. The ISINs come from the last listing check's symbol list."""
+    from analyst.data import listingcheck
+
+    flagged = listingcheck.funds_without_isin(panel, listingcheck.stored_meta(panel.settings))
+    if flagged is None:
+        return {"rule": "not checked", "count": None, "tickers": None}
+    count = int(flagged.sum())
+    return {"rule": "removed" if count > FUND_LIMIT else "kept", "count": count, "tickers": flagged}
+
+
+def describe_funds(funds: dict) -> str:
+    if funds["rule"] == "not checked":
+        return ("Fund-labelled tickers with no ISIN: not checked (no stored symbol list; `python -m analyst "
+                "listing-check` saves one). None were removed.")
+    head = f"Fund-labelled tickers with no ISIN ever in the universe: {funds['count']:,}. "
+    if funds["rule"] == "removed":
+        return head + (f"That is more than {FUND_LIMIT}, so by the rule set before the count was seen all of "
+                       f"them are taken out of the rows (they are most likely foreign lines under a US label).")
+    return head + (f"That is {FUND_LIMIT} or fewer, so by the rule set before the count was seen they stay in "
+                   f"the rows and the testing lead reviews the names.")
+
+
 def _round(x: float) -> float | None:
     return round(float(x), 6) if np.isfinite(x) else None
 
@@ -701,8 +733,8 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
              f"{HORIZON}-day periods, before costs. Median names scored per period: {ms['scored'].median():.0f}."
              + f" Training rows start {b['plan']['train_start']} (plan setting train_start in config/r9_1_wide.yaml)."
              + f" Feature families {describe_rule(b['masked'], b['dropped'])} (survivor check below)."
-             + "\n\n" + describe_match(b["match"])
-             + " " + data_stamp(b["panel"]))
+             + "\n\n" + describe_match(b["match"]) + "\n\n" + describe_funds(b["funds"]) + "\n\n"
+             + data_stamp(b["panel"]))
     if se_only:
         n1, n2 = _noise(ms["neutral"]), _noise(cs["neutral"])
         line = lambda n: (f"- periods: {n['periods']}\n- SD per period: {pct(n['sd'])}\n"  # noqa: E731
@@ -724,7 +756,8 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
         return {"model": n1, "composite": n2, "folds": b["folds"], "coverage": b["coverage"], "by_year": b["by_year"],
                 "survivorship": sv, "dropped": b["dropped"], "survivorship_stocks": ss,
                 "dropped_stocks": b["dropped_stocks"], "plan": b["plan"], "masked": b["masked"],
-                "masked_stocks": b["masked_stocks"], "match": b["match"], "setup": b["setup"]}
+                "masked_stocks": b["masked_stocks"], "match": b["match"], "setup": b["setup"],
+                "funds": {k: v for k, v in b["funds"].items() if k != "tickers"}}
 
     from analyst.experiments import Result, finish
 
@@ -767,7 +800,8 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
                   "families_blanked_through": {f: f"{y}-12-31" for f, y in b["masked"].items()},
                   "matched_only": b["match"]["restricted"],
                   "match_check": {k: (_round(v) if isinstance(v, float) else v) for k, v in b["match"].items()},
-                  "exclusions": b["setup"]["exclusions"]}
+                  "exclusions": b["setup"]["exclusions"], "fund_rule": b["funds"]["rule"],
+                  "funds_without_isin": b["funds"]["count"]}
         if k == 0:
             record |= {"model": {**MODEL, **(model or {})},
                        "hypothesis": "Combinations of insider, filing, financial and price information predict 21-day "

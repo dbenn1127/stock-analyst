@@ -368,9 +368,14 @@ def market_cap(p):
 
 @indicator(family="fundamental")
 def turnover(p, window=21):
-    """Average daily share volume over `window` days / shares outstanding (both split-adjusted)."""
+    """Average daily share volume over `window` days / shares outstanding, both in today's shares.
+    The volume is the shares as they traded put on today's basis with the same split reading as the
+    share count, so a ticker whose vendor volume isn't really split-adjusted is still on one basis."""
+    from analyst.data import xbrl
+
     sh = _shares_today_basis(p)
-    return p.volume.rolling(window, min_periods=int(window * 0.66)).mean() / sh
+    volume = p.volume_traded * xbrl.split_factor(p) if p.volume_traded is not None else p.volume
+    return volume.rolling(window, min_periods=int(window * 0.66)).mean() / sh
 
 
 @indicator(family="fundamental")

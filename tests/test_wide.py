@@ -313,3 +313,34 @@ def test_the_match_rule_restricts_the_run_and_the_test_must_match_it(ctx, small_
     out = wide.run(s, se_only=True, model=SMALL)
     assert not out["match"]["restricted"] and "Rows: every liquid-half name" in capsys.readouterr().out
     assert wide.last_noise_setup(s)["matched_only"] is False
+
+
+def test_fund_rule_reads_the_count_and_is_part_of_the_setup(ctx, small_buckets, monkeypatch, capsys):
+    from analyst.data import listingcheck
+
+    s, panel, labels, hstart = ctx
+    ever = panel.universe.any(axis=0).to_numpy()
+    fund = (~wide.is_stock(panel)) & ever
+    assert fund.sum() >= 4
+    blank = np.flatnonzero(fund)[:3]  # three funds the symbol list has no ISIN for
+    meta = pd.DataFrame({"isin": "US0000000000"}, index=panel.tickers)
+    meta.iloc[blank, 0] = ""
+    meta.iloc[np.flatnonzero(wide.is_stock(panel))[:5], 0] = ""  # stocks without an ISIN don't count
+    assert wide.fund_decision(panel)["rule"] == "not checked"  # no symbol list stored
+    monkeypatch.setattr(listingcheck, "stored_meta", lambda settings: meta)
+    kept = wide.fund_decision(panel)
+    assert kept["rule"] == "kept" and kept["count"] == 3  # 25 or fewer: they stay, the testing lead reviews
+    monkeypatch.setattr(wide, "FUND_LIMIT", 2)
+    gone = wide.fund_decision(panel)
+    assert gone["rule"] == "removed" and set(np.flatnonzero(gone["tickers"])) == set(blank)
+    monkeypatch.setattr(wide, "START", "2017-01-02")
+    monkeypatch.setattr(wide, "MIN_TRAIN_YEARS", 1)
+    out = wide.run(s, se_only=True, model=SMALL)
+    text = capsys.readouterr().out
+    assert "no ISIN ever in the universe: 3. That is more than 2" in text
+    assert out["setup"]["fund_rule"] == "removed" and out["match"]["rows_after"] < out["match"]["rows_before"]
+    monkeypatch.setattr(wide, "FUND_LIMIT", 25)  # the rule would now keep them: not the setup the noise run saw
+    before = runlog.tests_so_far(s)
+    with pytest.raises(SystemExit, match="fund_rule"):
+        wide.run(s, se_only=False, log=True, model=SMALL)
+    assert runlog.tests_so_far(s) == before

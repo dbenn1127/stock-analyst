@@ -332,17 +332,18 @@ def field_frame(panel, facts: pd.DataFrame, field: str, ciks: dict[str, str], ca
 
 def split_factor(panel) -> np.ndarray:
     """Multiply a share count reported on day t by this to put it on today's (split-adjusted) basis.
-    Splits are read from jumps of more than 20% in raw close / adjusted close; dividends are ignored."""
+    Splits are read from steps of more than 20% in adjusted close / raw close; dividends are ignored
+    (analyst/data/splits.py, the same reading that gives volume as traded)."""
+    from analyst.data import splits
+
     if panel.close_raw is None:
         return np.ones(panel.close.shape, dtype=np.float32)
-    q = (panel.close_raw / panel.close).to_numpy(dtype="float64")
-    q = pd.DataFrame(q).ffill().to_numpy()
-    r = np.ones_like(q)
-    r[1:] = q[1:] / q[:-1]
-    r = np.where(np.isfinite(r) & (np.abs(np.log(np.where(r > 0, r, 1))) > np.log(1.2)), r, 1.0)
-    after = np.cumsum(np.log(r)[::-1], axis=0)[::-1]  # log of all jumps from t on (including t)
-    after = np.vstack([after[1:], np.zeros((1, q.shape[1]))])  # jumps strictly after t
-    return np.exp(-after).astype(np.float32)
+    out = np.empty(panel.close.shape, dtype=np.float32)
+    for a in range(0, out.shape[1], 500):  # a block of tickers at a time keeps memory flat
+        cols = slice(a, a + 500)
+        step = splits.steps(panel.close.iloc[:, cols].to_numpy(), panel.close_raw.iloc[:, cols].to_numpy())
+        out[:, cols] = np.exp(splits.later(step))
+    return out
 
 
 def load_for_panel(panel) -> tuple[pd.DataFrame | None, dict]:

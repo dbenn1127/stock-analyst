@@ -62,6 +62,12 @@ class Panel:
         return self._field("close_raw")
 
     @property
+    def volume_traded(self) -> pd.DataFrame | None:
+        """Share volume as it traded on the day (the vendor's volume with later splits undone), when
+        the source has a raw close to read splits from. Missing where the basis is unclear."""
+        return self._field("volume_traded")
+
+    @property
     def breaks(self) -> pd.DataFrame | None:
         """True where the close jumped 10x or more in a day and stayed: a likely data error."""
         return self._field("breaks")
@@ -86,7 +92,17 @@ class Panel:
 
     @property
     def dollar_volume(self) -> pd.DataFrame:
+        """Dollars that changed hands that day: the price as it traded x the shares as they traded.
+        Later splits and dividends don't move it. Without a raw close (synthetic data has no splits
+        or dividends) it's close x volume, which is the same thing there."""
+        if self.close_raw is not None and self.volume_traded is not None:
+            return self.close_raw * self.volume_traded
         return self.close * self.volume  # not cached: cheap to redo, expensive to keep
+
+    def dollar_volume_of(self, ticker: str) -> pd.Series:
+        if self.close_raw is not None and self.volume_traded is not None:
+            return self.close_raw[ticker] * self.volume_traded[ticker]
+        return self.close[ticker] * self.volume[ticker]
 
     @cached_property
     def avg_dollar_volume(self) -> pd.DataFrame:
@@ -184,7 +200,7 @@ class Panel:
         """The panel as it would have looked on `end` (used by the lookahead test)."""
         end = pd.Timestamp(end)
         fields = {f: getattr(self, f).loc[:end] for f in FIELDS}
-        for extra in ("close_raw", "breaks"):
+        for extra in ("close_raw", "volume_traded", "breaks"):
             if self._field(extra) is not None:
                 fields[extra] = self._field(extra).loc[:end]
         return Panel(self.settings, fields, self.macro.loc[:end], f"{self.version}-to-{end.date()}", self.assets)
@@ -354,7 +370,7 @@ def load_panel(settings: dict, rebuild: bool = False, verbose: bool = True) -> P
     # sector labels and overrides are applied at load time, so changing them needs no rebuild
     price_version = store.stable_hash(store.fingerprint(price_files + store.data_files(macro_dir) + asset_files),
                                       settings.get("source"), settings["universe"],
-                                      settings.get("panel", {}).get("start_date"), "clean-v1")[:12]
+                                      settings.get("panel", {}).get("start_date"), "clean-v1", "traded-v1")[:12]
     exclusions = _exclusions_path(settings)
     version = store.stable_hash(price_version, store.fingerprint(label_files + ([overrides] if overrides.exists() else [])
                                                                  + ([exclusions] if exclusions.exists() else [])),
@@ -386,7 +402,7 @@ def load_panel(settings: dict, rebuild: bool = False, verbose: bool = True) -> P
     if first:  # a later start makes every table smaller
         long = long[long["date"] >= pd.Timestamp(first)]
     long = long.drop_duplicates(["date", "ticker"], keep="last")
-    names = list(FIELDS) + (["close_raw"] if "close_raw" in long.columns else [])
+    names = list(FIELDS) + [f for f in ("close_raw", "volume_traded") if f in long.columns]
     fields = {}
     for f in names:
         # float32 halves memory; prices don't need more precision than that

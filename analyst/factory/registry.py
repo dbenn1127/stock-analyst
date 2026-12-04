@@ -52,7 +52,7 @@ def refresh(settings: dict, panel, extra: list[str] | None = None) -> pd.DataFra
         valid = c.notna()
         first, last = c.index[valid.argmax()], c.index[len(c) - 1 - valid[::-1].argmax()]
         life = valid.loc[first:last]
-        dv = (c * panel.volume[src]).loc[last - pd.DateOffset(years=1):].median()
+        dv = panel.dollar_volume_of(src).loc[last - pd.DateOffset(years=1):].median()
         row.update({"type": a["type"], "leveraged": bool(a["leveraged"]), "inverse": bool(a["inverse"]),
                     "first": str(first.date()), "last": str(last.date()),
                     "missing_share": round(float(1 - life.mean()), 4),

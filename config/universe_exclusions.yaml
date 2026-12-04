@@ -3,3 +3,44 @@
 # Changing this file gives the panel a new data version, so cached features recompute once.
 HSBA: HSBC's London ticker filed under NYSE and USD by the data vendor; prices are London pence (listing check 2026-12-04)
 SBER: Sberbank's Moscow ticker filed under NYSE and USD by the data vendor, no ISIN, peak volume $72B a day; prices are roubles (morning run 2026-12-04, approved by the testing lead)
+
+# Reviewed and approved by the testing lead on 2026-12-04 from Derek's clean morning run's listing check.
+# Wrong series under a US label: no ISIN, no SEC company id, impossible dollar volume, and dates that
+# don't fit the US company named, or plainly a foreign line, or an exchange test symbol.
+HVN: foreign line under a US label (testing lead's review 2026-12-04)
+KLS: foreign line under a US label (testing lead's review 2026-12-04)
+KDH: foreign line under a US label (testing lead's review 2026-12-04)
+ISA: foreign line under a US label (testing lead's review 2026-12-04)
+CELSIA: foreign line under a US label (testing lead's review 2026-12-04)
+CMPC: foreign line under a US label (testing lead's review 2026-12-04)
+HAI: foreign line under a US label (testing lead's review 2026-12-04)
+TNI: foreign line under a US label (testing lead's review 2026-12-04)
+CDO: foreign line under a US label (testing lead's review 2026-12-04)
+TNT: foreign line under a US label (testing lead's review 2026-12-04)
+PVX: foreign line under a US label (testing lead's review 2026-12-04)
+ISF-CL: foreign line under a US label (testing lead's review 2026-12-04)
+ZBZZT: exchange test symbol, not a security (testing lead's review 2026-12-04)
+ZAZZT: exchange test symbol, not a security (testing lead's review 2026-12-04)
+PVD: foreign line labelled as a fund, no ISIN (testing lead's review 2026-12-04)
+VGS: foreign line labelled as a fund, no ISIN (testing lead's review 2026-12-04)
+DXP: foreign line labelled as a fund, no ISIN (testing lead's review 2026-12-04)
+IVL: foreign line under a US label (testing lead's review 2026-12-04)
+NIND: foreign line under a US label (testing lead's review 2026-12-04)
+HUMANSOFT: foreign line under a US label (testing lead's review 2026-12-04)
+MABANEE: foreign line under a US label (testing lead's review 2026-12-04)
+BOUBYAN: foreign line under a US label (testing lead's review 2026-12-04)
+NLMK: foreign line under a US label (testing lead's review 2026-12-04)
+PLZL: foreign line under a US label (testing lead's review 2026-12-04)
+BDO: foreign line under a US label (testing lead's review 2026-12-04)
+KAHOT: foreign line under a US label (testing lead's review 2026-12-04)
+DMC_old: foreign line under a US label (testing lead's review 2026-12-04)
+SHA: foreign line under a US label (testing lead's review 2026-12-04)
+EOAN: foreign line under a US label (testing lead's review 2026-12-04)
+UCG: foreign line under a US label (testing lead's review 2026-12-04)
+# Spliced series: one ticker holding two different companies' prices.
+ACL: spliced series, not Alcon after 2011 (testing lead's review 2026-12-04)
+GEG_old: spliced series (testing lead's review 2026-12-04)
+RENX_old: spliced series (testing lead's review 2026-12-04)
+# Not excluded on purpose: DRYS, IGOI, PACD, WFT, PSTV, NVIV, DCAR, KEG, FBNK, OCNW, OCHTQ, SDRL_old, GRTUF.
+# They are real US companies with huge later reverse splits. Their impossible dollar volume was a
+# split-basis error, fixed by measuring dollar volume as traded; removing them would be hindsight.

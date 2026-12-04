@@ -59,3 +59,14 @@ def test_pence_twin_and_more_volume_than_spy():
     assert "SPY" in why["LONE"] and why["HSBC"] == "" and why["BRKB"] == ""
     inside["HSBA"] = np.arange(100) < 30  # too few shared days to compare
     assert listingcheck.price_twins(m, price, inside)["HSBA"] == ""
+
+
+def test_proposed_rule_spots_warrants_units_and_baby_bonds():
+    from analyst.data import listingcheck
+
+    members = pd.DataFrame({"name": ["Bank of America Warrants Class A", "Shell Midstream Acquisition Units", "Unit Corporation",
+                                     "Berkshire Hathaway Inc Class B", "DTE Energy 2016 Series F 6% Junior Subordinated Debentures",
+                                     "QuantumScape Corp", "United Rentals Inc", "Citigroup Inc"]},
+                           index=["BAC-WS-A", "SHLL-U", "UNT", "BRK-B", "DTY", "QS-WT", "URI", "C"])
+    hit = listingcheck.not_shares(members)
+    assert list(hit[hit].index) == ["BAC-WS-A", "SHLL-U", "DTY", "QS-WT"]
