@@ -138,3 +138,22 @@ volatility signal, but much less for momentum-type signals. Round 6 spends test 
 only if its SE is 0.10% or lower. For a composite that leans on momentum-type parts, 0.10-0.15% is
 more likely, which would put its expected t near 1.7-2.5. The composite's own SE should be measured,
 with its average hidden so the pre-registration stays clean, before deciding.
+
+### 2026-12-04 · R6-2 six-signal composite, style-neutral (test 40) · KILLED
+Style-neutral top quintile vs similar stocks: -0.03% per 21 days before costs, SE 0.10%, t = -0.29,
+202 periods (2008 to Oct 2024), p = 0.74. Pre-registered: +0.25%. The 90% range (about -0.20% to
++0.13%) includes zero but excludes the expected edge, and the kill rule (spread at or below zero)
+is met.
+
+**Version note.** Derek ran it on commit 00a34c4, a few minutes before the spec was frozen at
+e030467. Two definitions differ: the 52-week high used daily highs instead of closes, and
+information discreteness was signed by the sector-relative return instead of the stock's own. These
+are small changes to two of six parts, and they can't plausibly move a -0.03% result to +0.25%. The
+result stands as test 40. The frozen version is **not** rerun: rerunning after seeing a result is
+the kind of retry the test count exists to stop.
+
+**What it means.** Six published price-and-volume signals, combined and measured fairly against
+similar stocks, show no edge in liquid US stocks since 2008. Together with tests 36 and 39, that
+closes off price-and-volume signals as a buy-side edge for this system. The remaining route is
+information that isn't in prices: filings, news, insider trades, fundamentals (research rounds 2, 4
+and 7).
