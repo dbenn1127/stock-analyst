@@ -14,6 +14,11 @@ it measures the return of three portfolios minus the liquid-half average, before
   decile     top 10%
   top 20     the 20 highest names (a book like the portfolio)
 
+  neutral    (with --neutral) the round-6 style-neutral spread: inside buckets of 5
+             63-day-volatility groups x sector (at least 20 names; small sectors merged
+             into "other" within their volatility group), top quintile minus the bucket
+             average, buckets weighted by their number of names
+
 and reports the standard deviation per period and the standard error of the average.
 "edge for t=2.5" is the smallest true average edge per period that a test would expect to
 show at t = 2.5 (the research rule for spending a test); "t=3.0" is about our current
@@ -50,6 +55,31 @@ def spreads(values: np.ndarray, excess: np.ndarray, top_n: int = 20) -> tuple[fl
     return q, d, t
 
 
+def neutral_spread(values: np.ndarray, excess: np.ndarray, vol: np.ndarray, sector: np.ndarray,
+                   min_names: int = 20) -> float:
+    """Round-6 style-neutral top-quintile spread for one date (see the module notes)."""
+    ok = np.isfinite(values) & np.isfinite(excess) & np.isfinite(vol)
+    v, x, s = values[ok], excess[ok], sector[ok]
+    if len(v) < 5 * min_names:
+        return np.nan
+    volq = np.minimum((pd.Series(vol[ok]).rank(method="first").to_numpy() - 1) * 5 // len(v), 4).astype(int)
+    total, weight = 0.0, 0
+    for q in range(5):
+        inq = volq == q
+        secs = pd.Series(s[inq])
+        counts = secs.value_counts()
+        label = secs.where(secs.map(counts).to_numpy() >= min_names, "other").to_numpy()
+        for g in np.unique(label):
+            members = np.flatnonzero(inq)[label == g]
+            if len(members) < min_names:
+                continue
+            gv, gx = v[members], x[members]
+            top = np.argsort(-gv, kind="stable")[: len(members) // 5]
+            total += len(members) * (gx[top].mean() - gx.mean())
+            weight += len(members)
+    return total / weight if weight else np.nan
+
+
 def summarize(rows: pd.DataFrame) -> pd.DataFrame:
     out = []
     for (sig, kind), g in rows.groupby(["signal", "portfolio"], sort=False):
@@ -68,7 +98,8 @@ def summarize(rows: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def collect(panel, excess: pd.DataFrame, dates_idx: np.ndarray, signals: list[str], seed: int = 0) -> pd.DataFrame:
+def collect(panel, excess: pd.DataFrame, dates_idx: np.ndarray, signals: list[str], seed: int = 0,
+            neutral: bool = False) -> pd.DataFrame:
     from analyst.features import feature
 
     uni = panel.universe.to_numpy()
@@ -82,12 +113,24 @@ def collect(panel, excess: pd.DataFrame, dates_idx: np.ndarray, signals: list[st
         cut = np.nanmedian(adv[di][members])
         liquid[di] = members & (adv[di] >= cut)
     rows = []
+    vol, sector = {}, None
+    if neutral:
+        R = panel.ret.to_numpy()
+        sector = panel.assets["sector"].fillna("Unknown").astype(str).to_numpy()
+        for di in liquid:
+            with np.errstate(all="ignore"), __import__("warnings").catch_warnings():
+                __import__("warnings").simplefilter("ignore", RuntimeWarning)
+                win = R[max(0, di - 62):di + 1]
+                vol[di] = np.where(np.isfinite(win).sum(axis=0) >= 42, np.nanstd(win, axis=0), np.nan)
+        del R
 
     def add(name, value_rows):
         for di, vals in value_rows:
             m = liquid[di]
             q, d, t = spreads(vals[m], X[di][m])
             rows.extend([(name, "quintile", di, q), (name, "decile", di, d), (name, "top 20", di, t)])
+            if neutral:
+                rows.append((name, "neutral", di, neutral_spread(vals[m], X[di][m], vol[di][m], sector[m])))
 
     rng = np.random.default_rng(seed)
     for k in range(RANDOM_DRAWS):
@@ -114,6 +157,7 @@ def main(argv: list[str]) -> None:
     ap.add_argument("--horizon", type=int, default=21)
     ap.add_argument("--signals", nargs="*", default=DEFAULT_SIGNALS)
     ap.add_argument("--start", default="2008-01-01")
+    ap.add_argument("--neutral", action="store_true", help="add the round-6 style-neutral spread")
     a = ap.parse_args(argv)
 
     settings = copy.deepcopy(load_settings())
@@ -128,7 +172,7 @@ def main(argv: list[str]) -> None:
     idx = np.arange(first, max(first, last), a.horizon)
     print(f"{len(idx)} non-overlapping {a.horizon}-day periods, {dates[idx[0]].date()} to {dates[idx[-1]].date()}, "
           f"liquid half of the universe")
-    rows = collect(panel, labels.excess, idx, a.signals)
+    rows = collect(panel, labels.excess, idx, a.signals, neutral=a.neutral)
     table = summarize(rows)
     table["periods"] = table["periods"].astype(int)
     for c in ["average", "sd per period", "standard error", "edge for t=2.5", "edge for t=3.0"]:
