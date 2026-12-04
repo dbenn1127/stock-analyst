@@ -578,16 +578,9 @@ error next to scoring them at zero, and the count bounds it.
 
 `python -m analyst wide --log` is cleared when A to F hold on one run.
 
-### 2026-12-04 · Sleeve A2 (covered calls): judging on PBP is PROPOSED, WAITING FOR DEREK
-Research couldn't get the Cboe covered-call index history and has asked Derek to choose: judge A2
-on PBP, keep the Cboe index rule and wait, or drop the sleeve. Nothing about PBP against SPY is
-to be printed until he answers. If he picks PBP, these are the terms, written before any A2
-number has been looked at:
-- The judge is PBP (Invesco S&P 500 BuyWrite ETF), a fund Derek could hold, with fees already in
-  its prices. The Cboe index is not used for the verdict even if it turns up later, so there is
-  no second source to pick from.
-- Window: January 2008 (PBP's first full month) to the day before the holdout; SPY over the same
-  dates. Halves: 2008-2015 and 2016 to the holdout.
-- Returns include distributions for both. The risk-tool rule is unchanged, and A2 is still one
-  trial; a put-write version is not a later second attempt.
-- Caution: the window opens in 2008, so there is no calm pre-crisis stretch. Not adjusted for.
+### 2026-12-04 · Sleeve A2 (covered calls): the Cboe index rule stays (Derek)
+Research couldn't get the Cboe covered-call index history and asked Derek whether to judge A2 on
+the PBP fund instead. Derek chose to keep the Cboe index rule, as research reported to me. So the
+rule in `research/plans/r14-multi-strategy.md` is unchanged, PBP is not the judge, and nothing
+about PBP against SPY is run or printed for a verdict. A2 waits until development can pull the
+Cboe history from Derek's machine. Nothing about A2 has been run or looked at.
