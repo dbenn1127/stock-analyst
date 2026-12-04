@@ -70,6 +70,16 @@ p = 0.75. Test 37 was the same run with a benchmark bug, fixed in `707566f`.
   training window, which is the 2008-09 crash and rebound, so calm-market predictions in
   2010-11 look weak by comparison. Next check: `python testing/conviction_years.py
   config/experiments/combo_v1.yaml` shows which filter shut the door.
+- **Cause found (2026-12-04, `testing/conviction_years.py`):** the "chance of beating the
+  market above the base rate" filter passed almost no stock-day in 2010 (under 0.05%) and 2011,
+  against 54-96% in other years. Expected value and conviction looked normal. That filter compares
+  a probability calibrated on the late training window (2008-09 for these folds) with a base rate
+  from the earlier, fitting part of the window. In 2008-09 the model's ranking did not line up
+  with winners (risky, beaten-down stocks led the rebound; the model prefers calm ones), so the
+  calibration went flat at a win rate just below the base rate, and nothing qualified. It is not
+  lookahead. It is partly the filter doing its job (the model had no recent evidence of an edge)
+  and partly a mismatch (two different windows). Asked development to take the base rate from the
+  same window as the calibration and to warn when a fold's calibration is flat.
 - **Consequence:** 2 of the 17 years in every portfolio result so far were held in cash, which
   distorts CAGR, Sharpe and drawdown. The model test is unaffected (it scores the top 10%
   every day regardless of conviction).
