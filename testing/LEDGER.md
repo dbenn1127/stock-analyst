@@ -62,9 +62,15 @@ p = 0.75. Test 37 was the same run with a benchmark bug, fixed in `707566f`.
   stop is for: insurance, which costs a little in normal years.
 - The comparison assumes the trade would have been held to day 10, but 75% of trades are swapped
   out after about 6.5 days, so the real alternative is shorter.
-- **Data check open:** 0 stop-outs in 2010 and 1 in 2011, against ~100 a year elsewhere. Either
-  the book was empty (no picks cleared conviction 60 in those folds) or frozen (holdings bought in
-  the 2008-09 crash have stops set from crash-sized ATR, far below, and "extend if high
-  conviction" keeps them for years). Until this is explained, no portfolio result is trusted.
-  Check: `python testing/years.py` on the combo_v1 portfolio run.
+- **Data check (2026-12-04, `testing/years.py`):** the book was **empty**, not frozen. 2010 had
+  3 buys and 0.4 positions on average (3% invested); 2011 had 4 buys and 0.2 positions (1%).
+  Every other year: 400-750 buys, 12-18 positions, ~99% invested. No sell in any year was held
+  60+ days, so the "stale stop" idea is ruled out. Almost no stock reached conviction 60 in the
+  2010 and 2011 test folds. Likely cause: those folds calibrate on the late part of their
+  training window, which is the 2008-09 crash and rebound, so calm-market predictions in
+  2010-11 look weak by comparison. Next check: `python testing/conviction_years.py
+  config/experiments/combo_v1.yaml` shows which filter shut the door.
+- **Consequence:** 2 of the 17 years in every portfolio result so far were held in cash, which
+  distorts CAGR, Sharpe and drawdown. The model test is unaffected (it scores the top 10%
+  every day regardless of conviction).
 - **Verdict:** no stop-width tests on combo_v1. Revisit stops on the first strategy with an edge.
