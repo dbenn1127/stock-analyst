@@ -176,7 +176,7 @@ def stats(s: pd.Series) -> dict:
 
 
 def run(settings: dict, spec: str, sign: float = 1.0, horizon: int = 21, start: str = "2008-01-01",
-        select: bool = False, log: bool = False, note: str = "") -> dict:
+        select: bool = False, log: bool = False, note: str = "", se_only: bool = False) -> dict:
     from analyst import runlog
     from analyst.data.panel import load_panel
     from analyst.diagnostics import md_table, save_report
@@ -195,6 +195,19 @@ def run(settings: dict, spec: str, sign: float = 1.0, horizon: int = 21, start: 
         raise SystemExit(f"{spec} is market-wide (same for every stock), so it can't rank stocks.")
     idx = period_dates(panel, hstart, horizon, start)
     rows = measure(panel, labels, sig, idx, sign, select)
+    if se_only:  # the noise level only, so a test can be sized without seeing its result
+        if log:
+            raise SystemExit("--se-only can't be logged as a test.")
+        col = "raw" if select else "neutral"
+        x = rows[col].dropna()
+        sd = float(x.std(ddof=1))
+        se = sd / np.sqrt(len(x))
+        text = (f"# Noise level only: {spec}\n\n{'Raw flagged-group' if select else 'Style-neutral'} spread per "
+                f"{horizon}-day period, before costs. Mean, t and p are hidden on purpose.\n\n"
+                f"- periods: {len(x)}\n- SD per period: {pct(sd)}\n- SE of the average: {pct(se)}\n"
+                f"- an edge of {pct(2.5 * se)} would show at t = 2.5, {pct(3.0 * se)} at t = 3.0\n")
+        print(text)
+        return {"periods": len(x), "sd": sd, "se": se}
     neutral, raw = stats(rows["neutral"]), stats(rows["raw"])
     head = raw if select else neutral
     what = "flagged names minus the liquid-half average (raw)" if select else "style-neutral top quintile"

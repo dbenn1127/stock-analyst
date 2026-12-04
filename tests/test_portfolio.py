@@ -127,3 +127,20 @@ def test_band_exit_sells_when_a_holding_leaves_the_band(panel, settings, pred):
     for _, s in sells[sells["reason"] == "left the hold band"].head(20).iterrows():
         decided = pos[pd.Timestamp(s["date"])] - 1
         assert rank.get((decided, s["ticker"]), 10**9) > 15
+
+
+def test_veto_and_buy_rank(panel, settings, pred):
+    from analyst.features import feature
+    labels = compute_labels(panel)
+    sim = simulate(panel, labels, pred, settings, {"veto": ["avoid_list"], "buy_rank": 10})
+    flag = feature(panel, "avoid_list")
+    pos = {d: i for i, d in enumerate(panel.dates)}
+    buys = sim.trades[sim.trades["side"] == "buy"]
+    assert len(buys)
+    for _, b in buys.iterrows():
+        decided = pos[pd.Timestamp(b["date"])] - 1
+        assert not flag[b["ticker"]].iloc[decided] > 0.5
+    p = pred.sort_values(["di", "conviction", "ev"], ascending=[True, False, False])
+    p["rank"] = p.groupby("di").cumcount() + 1
+    rank = {(int(di), t): r for di, t, r in zip(p["di"], p["ticker"].astype(str), p["rank"])}
+    assert all(rank[(pos[pd.Timestamp(b["date"])] - 1, b["ticker"])] <= 10 for _, b in buys.iterrows())

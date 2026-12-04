@@ -157,7 +157,7 @@ def _cmd_costcheck(s, a):
 
 def _cmd_neutral(s, a):
     from analyst import neutral
-    neutral.run(s, a.spec, a.sign, a.horizon, a.start, a.select, a.log, a.note)
+    neutral.run(s, a.spec, a.sign, a.horizon, a.start, a.select, a.log, a.note, a.se_only)
 
 
 def _cmd_brief(s, a):
@@ -273,6 +273,7 @@ def main(argv=None) -> None:
     p.add_argument("--start", default="2008-01-01")
     p.add_argument("--select", action="store_true", help="measure names with signal > 0.5 vs the liquid half, raw")
     p.add_argument("--log", action="store_true", help="count it as a test in the run log")
+    p.add_argument("--se-only", action="store_true", help="print only the noise level (periods, SD, SE); hide the result")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_neutral)
 

@@ -64,7 +64,7 @@ def _cfg(settings: dict, overrides: dict | None = None) -> dict:
     return cfg
 
 
-PLAN_KEYS = {"hold_days", "hold_rank", "band_exit", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
+PLAN_KEYS = {"hold_days", "hold_rank", "band_exit", "buy_rank", "veto", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
              "extend_if_high", "exit_conviction", "min_conviction"}
 
 
@@ -76,6 +76,8 @@ def plan_overrides(exp: dict) -> dict:
                                       # add only_when: stress to act only in a falling, stressed market
           hold_rank: 60               # protect a holding from swaps while it ranks in the top 60
           band_exit: true             # and sell it once it ranks below 60 (a signal-based exit)
+          buy_rank: 20                # only buy names ranked in the day's top 20
+          veto: [avoid_list]          # never buy a name whose indicator reads 1 that day
           hold_days: 20               # time limit, a backstop when band_exit is on
 
     Order of precedence: settings.yaml, then the plan, then --vary / --set on the command line.
@@ -129,6 +131,17 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
     band_exit = bool(cfg.get("band_exit")) and bool(hold_rank)  # sell when a holding leaves the top hold_rank
     if cfg.get("band_exit") and not hold_rank:
         raise SystemExit("band_exit needs hold_rank (e.g. 60 for 20 slots).")
+    buy_rank = cfg.get("buy_rank")
+    vetoes = cfg.get("veto") or []
+    if isinstance(vetoes, str):
+        vetoes = [vetoes]
+    veto = None
+    for spec in vetoes:  # a name is unbuyable on days any veto indicator reads above 0.5
+        v = feature(panel, spec)
+        if isinstance(v, pd.Series):
+            raise SystemExit(f"veto {spec} is market-wide; a veto must be a per-stock 0/1 indicator.")
+        hit = np.nan_to_num(v.to_numpy(dtype="float32")) > 0.5
+        veto = hit if veto is None else (veto | hit)
     if cfg.get("stop_only_when") == "stress":  # stops act only when the market is falling and stressed
         mi = panel.market_index
         stop_live = ((mi < mi.rolling(50).mean()).to_numpy() & _stress(panel, brake))
@@ -259,8 +272,9 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
             elif exit_conv is not None and conv_now < exit_conv:
                 exits[j] = "conviction faded"
 
-        cands = [(cj[i], cconv[i]) for i in order
-                 if cconv[i] >= cfg["min_conviction"] and cj[i] not in book and np.isfinite(C[d, cj[i]])]
+        cands = [(cj[i], cconv[i]) for r, i in enumerate(order, start=1)
+                 if cconv[i] >= cfg["min_conviction"] and cj[i] not in book and np.isfinite(C[d, cj[i]])
+                 and (buy_rank is None or r <= buy_rank) and (veto is None or not veto[d, cj[i]])]
         free = max_pos - (len(book) - len(exits))
         chosen = cands[:max(0, free)]
         rest = cands[max(0, free):]

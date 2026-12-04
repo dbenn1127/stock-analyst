@@ -167,6 +167,125 @@ def bb_width(p, window=20):
     return 4 * p.close.rolling(window, min_periods=window).std() / _sma(p.close, window)
 
 
+@indicator(family="volatility")
+def realized_vol(p, window=21):
+    """Standard deviation of daily returns over `window` days."""
+    return p.ret.rolling(window, min_periods=int(window * 0.66)).std()
+
+
+@indicator(family="volatility")
+def max_ret(p, window=21):
+    """Largest daily return over `window` days (the 'MAX' or lottery measure)."""
+    return p.ret.rolling(window, min_periods=int(window * 0.66)).max()
+
+
+def _liquid_half(p) -> pd.DataFrame:
+    """Universe names with 20-day dollar volume at or above that day's universe median."""
+    adv = p.avg_dollar_volume.where(p.universe)
+    return p.universe & adv.ge(adv.median(axis=1), axis=0)
+
+
+def _top_of_liquid(values: pd.DataFrame, liquid: pd.DataFrame, top: float, chunk: int = 512) -> pd.DataFrame:
+    """True where a value is at or above the liquid half's (1 - top) quantile that day."""
+    v = values.to_numpy(dtype="float32")
+    m = liquid.to_numpy()
+    out = np.zeros(v.shape, dtype=bool)
+    for r0 in range(0, len(v), chunk):
+        block = np.where(m[r0:r0 + chunk], v[r0:r0 + chunk], np.nan)
+        with np.errstate(all="ignore"), __import__("warnings").catch_warnings():
+            __import__("warnings").simplefilter("ignore", RuntimeWarning)
+            cut = np.nanquantile(block, 1 - top, axis=1)
+        out[r0:r0 + chunk] = v[r0:r0 + chunk] >= cut[:, None]
+    return pd.DataFrame(out, index=values.index, columns=values.columns)
+
+
+@indicator(family="veto")
+def avoid_list(p, window=21, top=0.1):
+    """1 if the stock is in the liquid half's top `top` on any of: realized volatility, largest daily
+    return (MAX), or return over `window` days. Research R6-1: names to refuse to buy."""
+    liquid = _liquid_half(p)
+    vol = p.ret.rolling(window, min_periods=int(window * 0.66)).std()
+    mx = p.ret.rolling(window, min_periods=int(window * 0.66)).max()
+    r = p.close / p.close.shift(window) - 1
+    flag = _top_of_liquid(vol, liquid, top) | _top_of_liquid(mx, liquid, top) | _top_of_liquid(r, liquid, top)
+    known = vol.notna() & mx.notna() & r.notna()
+    return flag.astype("float32").where(known)
+
+
+@indicator(family="composite")
+def composite_r6_2(p, min_bucket=0):
+    """Research R6-2, frozen: equal-weight average of six signals' ranks inside style buckets
+    (liquid half, 63-day volatility quintile x sector). Higher = buy. See composite_parts."""
+    from analyst import neutral
+
+    parts = composite_parts(p)
+    liquid = _liquid_half(p).to_numpy()
+    vol = p.ret.rolling(63, min_periods=int(63 * 0.66)).std().to_numpy()
+    sectors = neutral.sector_codes(p)
+    size = min_bucket or neutral.MIN_BUCKET
+    total = np.zeros(liquid.shape, dtype="float64")
+    count = np.zeros(liquid.shape, dtype="int8")
+    for di in range(len(p.dates)):
+        if liquid[di].sum() < neutral.VOL_BUCKETS * size:
+            continue
+        bucket = neutral.buckets_row(liquid[di], vol[di], sectors, min_size=size)
+        if not (bucket >= 0).any():
+            continue
+        for name, values, keep in parts:
+            v = values[di].astype("float64")
+            if keep is None:
+                r = neutral.bucket_rank(v, bucket)
+            else:  # a conditional signal: ranked among the names meeting it; the rest get the middle
+                r = neutral.bucket_rank(np.where(keep[di], v, np.nan), bucket)
+                r = np.where(np.isfinite(r), r, np.where((bucket >= 0) & np.isfinite(v), 0.5, np.nan))
+            ok = np.isfinite(r)
+            total[di, ok] += r[ok]
+            count[di] += ok
+    out = np.where(count >= 4, total / np.maximum(count, 1), np.nan).astype("float32")
+    return pd.DataFrame(out, index=p.dates, columns=p.tickers)
+
+
+def composite_parts(p) -> list[tuple[str, np.ndarray, np.ndarray | None]]:
+    """The six frozen R6-2 components as (name, values with higher = better, condition or None).
+
+    1. sector-relative return over days t-24..t-3, only for high-turnover names (top 30% of the
+       liquid half by turnover; turnover proxy = 21-day over 252-day average volume, because the
+       data has no shares outstanding). Other names score the middle of their bucket.
+    2. smooth path: minus information discreteness over the same days, where
+       ID = sign(return) x (share of down days - share of up days)
+    3. price over the 52-week high
+    4. minus the sector-relative 5-day return (short-term reversal)
+    5. minus MAX, the largest daily return in 21 days
+    6. calm volume shock: in the last 5 days, a day whose dollar volume was in the top 10% of its
+       50-day window while the price moved less than 1 ATR (1 if so, else 0)
+    """
+    f32 = lambda df: df.to_numpy(dtype="float32")  # noqa: E731
+    r = p.ret
+    out = []
+    mom = rel_strength(p, window=21).shift(3)
+    turnover = p.volume.rolling(21, min_periods=15).mean() / p.volume.rolling(252, min_periods=126).mean()
+    high_turnover = _top_of_liquid(turnover, _liquid_half(p), 0.3).to_numpy() & turnover.notna().to_numpy()
+    out.append(("momentum_x_turnover", f32(mom), high_turnover))
+    del turnover
+    past = r.shift(3)
+    up = (past > 0).astype("float32").where(past.notna()).rolling(21, min_periods=15).mean()
+    down = (past < 0).astype("float32").where(past.notna()).rolling(21, min_periods=15).mean()
+    out.append(("smoothness", f32(-(np.sign(mom) * (down - up))), None))
+    del past, up, down, mom
+    high = p.high.rolling(252, min_periods=200).max()
+    out.append(("near_52w_high", f32(p.close / high), None))
+    del high
+    out.append(("reversal_5d", f32(-rel_strength(p, window=5)), None))
+    out.append(("minus_max", f32(-max_ret(p, window=21)), None))
+    dv = p.dollar_volume
+    shock = dv >= dv.rolling(50, min_periods=40).quantile(0.9)
+    calm = (p.close - p.close.shift(1)).abs() < _atr(p).shift(1)
+    known = dv.notna() & r.notna()
+    event = (shock & calm & known).astype("float32").rolling(5, min_periods=5).max()
+    out.append(("calm_volume_shock", f32(event.where(known)), None))
+    return out
+
+
 # --- market-wide context --------------------------------------------------------------
 @indicator(family="market")
 def market_trend(p, window=200):
