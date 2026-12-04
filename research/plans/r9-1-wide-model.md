@@ -98,3 +98,5 @@ Also added before any run (round 13): value (`book_to_market`, `earnings_yield`)
 **Matched-company check (testing lead's ask to development).** 8-K and insider matching covers 85% of survivor rows against 76% of later-delisted rows through 2017. Research agrees with the free check: if "matched to an SEC company" against unmatched stocks shows a neutral spread outside about plus or minus 0.05% a period, the model's rows are restricted to matched stocks before the test. That is decided now, before the check's number is seen.
 
 **Order before `wide --log`:** exclusions reviewed (HSBA, SBER and anything else the listing check suggests), matched-company check read, then one fresh `wide --se-only` on the cleaned universe with the masking in place. The test is spent only if that SE is at or below 0.12% and the survivor table shows no family removed.
+
+**Accepted by the testing lead, 2026-12-04:** phase-in masking stands (the fallback is not needed). Development builds it by rule from the survivor table, not from hand-set dates, with a test that masked dates are blank for every row.
