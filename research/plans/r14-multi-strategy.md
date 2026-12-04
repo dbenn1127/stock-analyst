@@ -53,3 +53,15 @@ The near-term useful step isn't another signal. It's sleeve A: a vol-managed ind
 
 - **Volatility:** only the put-write/covered-call premium (A2) and vol targeting (A) fit. Short-VIX products and pre-earnings straddle selling are dropped: in Feb 2018 a popular short-VIX fund lost about 96% in one day.
 - **Calendar:** these are one family, one test. The best survivor (turn of the month) has expected t ≈ 1.8 on post-2005 data, below the bar, so no calendar sleeve for now (R14-4). The pre-earnings premium is already an input to the combined model (R14-5).
+
+## Ledger details (testing lead, 2026-12-04; frozen before any sleeve runs)
+
+- **Risk-tool family:** its own count, 3 trials (A, A2, B), p < 0.017. A pass needs all three of:
+  - the lower end of the 90% bootstrap range of (sleeve Sharpe − SPY Sharpe) above −0.10;
+  - a better worst drawdown than SPY;
+  - a better worst month than SPY.
+  These ideas were published with history we've already seen, so a pass means "consistent with the papers", not new proof.
+- **A2** is judged on PUT/BXM index history with a cost haircut, then checked against the tradable ETF from its launch date.
+- **The combination rule is not a trial.** Changing it after seeing any sleeve result counts as a new trial.
+- **Holdout:** one look at the whole portfolio vs SPY once all sleeves are final. Over 24 months the SE of a Sharpe difference is about 0.7, so this look is a safety check, not proof. It fails if the portfolio's Sharpe is more than 0.5 below SPY's, or its drawdown is more than 1.5× SPY's.
+- The diversification tables (active-return correlations, all months and SPY-down months) are descriptive only.
