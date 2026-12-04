@@ -45,7 +45,7 @@ This is the R5-2 exit with one cost rule, a light version of learning the portfo
 - **Kill if:** ≤ 0, or ≤ 0 after 2015.
 - **Inconclusive if:** the 90% range includes both 0 and +0.30%.
 - **G4:** the 20-stock book net of the cost model, with turnover, beta, and up-market and down-market results.
-- **The holdout:** the project's one look happens here, if G1–G4 pass, on the whole system: this model, the avoid list and the R5-2 exit.
+- **The holdout:** not used here. R9-1 is judged on walk-forward G1 and G4 only. It reaches the holdout only as a sleeve of the final multi-strategy portfolio, in the one look defined in `r14-multi-strategy.md` (changed 2026-12-04, before any R9-1 run).
 
 ## Memory budget
 
@@ -69,3 +69,12 @@ Also added before any run (round 13): value (`book_to_market`, `earnings_yield`)
 - A feature with no values in a fold's training years is left out of that fold.
 - R13-6 benchmark = equal-weight average of ten signed ranks (+gross profitability, −accruals, −asset growth, −share issuance, +book-to-market, +earnings yield, +ROE, −leverage, +SUE, +12-1 momentum). A name with fewer than 4 of them gets the neutral rank and stays in the cross-section (it isn't dropped).
 - The cost-aware portfolio layer (G4) is built only if G1 clears.
+
+## Rules added 2026-12-04 at the testing lead's request (before any real-data run)
+
+- **R13-6 counts as a trial.** Its mean is seen on the same run, so the ledger count goes up by 2. What its result can be used for:
+  - To answer "do the trees add anything over a simple composite?" (R9-1's spread minus R13-6's).
+  - It is **not promoted to a strategy on this result** unless it clears the full Sidak bar on its own as a counted trial (written down: +0.15% per 21 days, SE 0.08%, expected t ≈ 1.9, so that's unlikely). A result between zero and the bar means "not shown", and it stays a benchmark.
+  - If R9-1 passes G1 but doesn't beat R13-6, R9-1 still stands on its own result; the note for Derek is that the extra complexity isn't proven to help.
+- **Survivorship rule for feature families.** A family is left out of R9-1 if, in any training year, its coverage among names that later delisted is below 80% of its coverage among names that survived. That stops the trees learning "has data = survived". It's checked and printed before the test; the 8-K family is the one at risk (its data exists mainly for currently listed tickers) unless it's mapped through the historical CIK links.
+- **SE gate:** the test is spent only if the SE-only run shows an SE at or below 0.12% per 21 days.
