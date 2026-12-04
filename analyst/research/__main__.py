@@ -16,13 +16,27 @@ import pandas as pd
 
 ROOT = Path("research")
 WEIGHTS = {"evidence": 25, "fit": 20, "cost": 20, "data": 15, "mechanism": 10, "novelty": 10}
-STATUSES = {"backlog", "building", "testing", "passed", "killed", "parked", "dropped"}
-ORDER = ["testing", "building", "backlog", "parked", "passed", "killed", "dropped"]
+STATUSES = {"backlog", "building", "testing", "passed", "killed", "inconclusive", "parked", "dropped"}
+ORDER = ["testing", "building", "backlog", "parked", "passed", "inconclusive", "killed", "dropped"]
 
 
 def score(df: pd.DataFrame) -> pd.Series:
     tot = sum(df[k].astype(float) * w for k, w in WEIGHTS.items())
     return (tot / 5).round(0)
+
+
+T_SPEND = 2.5   # spend a test only when the expected t-stat is at least this
+
+
+def expected_t(df: pd.DataFrame) -> pd.Series:
+    """Expected t-stat of the planned test: expected net edge per period divided
+    by the standard error of that period's mean over the test sample. Ideas
+    without both numbers get NaN (not yet sized)."""
+    if "expected_net_pct" not in df or "se_assumed_pct" not in df:
+        return pd.Series(float("nan"), index=df.index)
+    net = pd.to_numeric(df["expected_net_pct"], errors="coerce")
+    se = pd.to_numeric(df["se_assumed_pct"], errors="coerce")
+    return (net / se).round(2)
 
 
 def band(s: float) -> str:
@@ -38,11 +52,13 @@ def status(root=ROOT, show_all=False) -> pd.DataFrame:
     ideas, papers = load(root)
     ideas["score"] = score(ideas)
     ideas["band"] = ideas["score"].map(band)
+    ideas["exp_t"] = expected_t(ideas)
+    ideas["detectable"] = ideas["exp_t"].map(lambda t: "" if pd.isna(t) else ("yes" if t >= T_SPEND else "no"))
     if not show_all:
         ideas = ideas[~ideas.status.isin(["dropped"])]
     ideas["_o"] = ideas.status.map({s: i for i, s in enumerate(ORDER)})
     ideas = ideas.sort_values(["_o", "score"], ascending=[True, False])
-    return ideas[["id", "score", "band", "status", "title", "expected_10d_pct", "data_needed", "next_step"]]
+    return ideas[["id", "score", "band", "detectable", "exp_t", "status", "title", "expected_net_pct", "next_step"]]
 
 
 def check(root=ROOT) -> list[str]:

@@ -80,3 +80,11 @@ R2-2 is the only other idea that passes on paper. It needs the data built first:
 - Low-turnover stock selection with post-2010 large-cap evidence: quality and profitability from free SEC XBRL data, held 3–12 months.
 - Sector and ETF rotation at a monthly horizon (few names, low cost) with post-2010 evidence.
 - Whether to make the project's target horizon 21 days, not 10, if R5-1 passes. That changes the label, the brief and the portfolio defaults, so it's Derek's call.
+
+## Addendum: the power check (same day)
+
+The testing lead pointed out that at test 40 the bar is about t ≥ 3. A 20-stock monthly book's excess return has a monthly standard deviation of about 2.5–3.5%, so its standard error over roughly 200 months is about 0.2% a month. R5-1's expected net of +0.10–0.20% a month gives an expected t of about 0.5–1.0, so even a real edge would pass less than 5% of the time. R2-2 is weaker still: about +0.07% a month net, expected t about 0.35.
+
+**So neither is spent as a 20-stock book.** The method now has a "detectable?" check (research/README.md): spend a test only when expected t ≥ 2.5. Kills should say whether the range ruled out the edge (`killed`) or just couldn't see it (`inconclusive`). R1-1's range (−0.41% to −0.19%) excludes zero and its expected edge, so `killed` stands.
+
+**Where R5-1 goes instead:** a signal-level test (the top-decile or top-quintile spread vs the universe across the whole liquid half, about 200–400 stocks a side each month) has a much smaller standard error than a 20-stock book. Or it becomes one part of a pre-registered composite. Round 6 designs that composite and sizes its expected t from the testing lead's standard errors.

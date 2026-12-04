@@ -61,6 +61,17 @@ Each criterion is scored 0 to 5. The total is a weighted average on a 0–100 sc
 
 Bands: 75+ test next; 60–74 queue; 45–59 keep as a feature idea; under 45 drop.
 
+### Detectable? (the power check)
+
+A good score isn't enough to spend a test. Before a test, write down the **expected net edge per period** (`expected_net_pct`) and the **standard error of that period's average over the test sample** (`se_assumed_pct`; the testing lead supplies it from real runs). `status` shows expected t = edge ÷ standard error. **Spend a test only when expected t ≥ 2.5.** The bar at around test 40 is t ≥ 3, so an idea below 2.5 will almost never pass even if it's real.
+
+If an idea is real but too small to detect, it has three routes:
+- test it at the **signal level**, across thousands of stocks a day (top-minus-universe spread), where the standard error is far smaller, and keep the 20-stock book for the economics gate
+- or test it as one component of a **pre-registered composite** of several weak signals, which counts as a single test
+- or leave it in `backlog` with a note
+
+When a test's confidence range includes both zero and the expected edge, record it as `inconclusive` ("can't tell"), not `killed`. `killed` means the range rules out the expected edge.
+
 ## Statuses in `ideas.csv`
 
 `backlog` (scored, not built) → `building` → `testing` → `passed` or `killed`. `parked` means waiting on data or on another idea. `dropped` means rejected at review, never built. Killed and dropped ideas stay in the file forever, with the reason, so the group doesn't rediscover them.
