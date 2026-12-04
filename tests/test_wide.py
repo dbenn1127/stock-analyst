@@ -117,8 +117,16 @@ def test_logged_run_counts_two_tests(ctx, small_buckets, monkeypatch, capsys):
     monkeypatch.setattr(wide, "START", "2017-01-02")
     monkeypatch.setattr(wide, "MIN_TRAIN_YEARS", 1)
     before = runlog.tests_so_far(s)
+    wide._state_path(s).unlink(missing_ok=True)
+    with pytest.raises(SystemExit, match="no `wide --se-only` run"):
+        wide.run(s, se_only=False, log=True, model=SMALL)  # the test must follow a noise run
+    wide.run(s, se_only=True, model=SMALL)
+    assert runlog.tests_so_far(s) == before
     out = wide.run(s, se_only=False, log=True, model=SMALL)
     assert runlog.tests_so_far(s) == before + 2 and out["tests"] == [before + 1, before + 2]
+    from pathlib import Path
+    reports = sorted(Path(s["runs_dir"]).glob("*r13-6-composite*/report.md"))
+    assert reports and "matched_only: false" in reports[-1].read_text()  # the decision is in the run record
 
 
 def test_match_check_sees_a_planted_gap_and_leaves_funds_out(ctx, small_buckets, monkeypatch):
@@ -246,3 +254,62 @@ def test_the_counted_test_is_refused_when_a_family_is_left_out(ctx, small_bucket
         wide.run(s, se_only=False, log=True, model=SMALL)
     assert runlog.tests_so_far(s) == before
     assert wide.run(s, se_only=True, model=SMALL)["dropped"] == ["fundamental"]  # the noise run still reports it
+
+
+def _half_matched(panel):
+    stock = wide.is_stock(panel)
+    return stock & (np.arange(len(panel.tickers)) % 2 == 0)  # every other stock has an SEC match; no fund does
+
+
+def test_restricted_rows_drop_unmatched_stocks_and_keep_funds(ctx, small_buckets):
+    _, panel, labels, hstart = ctx
+    grid, periods = wide.row_days(panel, hstart, start="2017-01-02")
+    matched, stock = _half_matched(panel), wide.is_stock(panel)
+    assert wide.allowed(panel, False) is None
+    full = wide.build_rows(panel, labels, grid[:60])
+    keep = ~(stock & ~matched)
+    rows = wide.build_rows(panel, labels, grid[:60], keep)
+    tj = rows["tj"].to_numpy()
+    assert not (stock[tj] & ~matched[tj]).any()  # no unmatched stock in any row
+    assert (~stock[tj]).sum() == (~stock[full["tj"].to_numpy()]).sum() > 0  # every fund row is still there
+    assert rows.attrs["rows_before"] == len(full) > len(rows)
+    ok = rows[rows["y"].notna()]
+    assert np.allclose(ok.groupby(["di", "bucket"])["y"].mean(), 0, atol=1e-6)  # buckets formed inside the kept set
+    signal = rows[["di", "tj"]].assign(v=np.random.default_rng(0).random(len(rows)))
+    signal = signal[np.isin(signal["di"], periods)]
+    inside = wide.spreads(panel, labels, signal, "v", keep)
+    everyone = wide.spreads(panel, labels, signal, "v")
+    assert len(inside) and (inside["names"].to_numpy() < everyone["names"].to_numpy()[:len(inside)]).all()
+
+
+def test_the_match_rule_restricts_the_run_and_the_test_must_match_it(ctx, small_buckets, monkeypatch, capsys):
+    s, panel, _, _ = ctx
+    monkeypatch.setattr(wide, "START", "2017-01-02")
+    monkeypatch.setattr(wide, "MIN_TRAIN_YEARS", 1)
+    monkeypatch.setattr(neutral, "MIN_MATCHED", 3)
+    monkeypatch.setattr(wide, "sec_matched", _half_matched)
+    monkeypatch.setattr(wide, "MATCH_GAP", 0.0)  # any gap at all trips the rule
+    out = wide.run(s, se_only=True, model=SMALL)
+    text = capsys.readouterr().out
+    m = out["match"]
+    assert m["restricted"] and m["rows_after"] < m["rows_before"] and m["stocks_removed"] > 0
+    assert "Rows: RESTRICTED" in text and f"after: {m['rows_after']:,}" in text
+    assert wide.last_noise_setup(s)["matched_only"] is True
+    # the counted test refuses a setup that differs from the last noise run
+    before = runlog.tests_so_far(s)
+    monkeypatch.setattr(wide, "MATCH_GAP", 1.0)  # now the rule says unrestricted
+    with pytest.raises(SystemExit, match="differs from the last"):
+        wide.run(s, se_only=False, log=True, model=SMALL)
+    monkeypatch.setattr(wide, "MATCH_GAP", 0.0)
+    monkeypatch.setattr(wide, "exclusions_id", lambda settings: "changed")
+    with pytest.raises(SystemExit, match="exclusions"):
+        wide.run(s, se_only=False, log=True, model=SMALL)
+    assert runlog.tests_so_far(s) == before
+    # an unrestricted noise run says so
+    monkeypatch.undo()
+    monkeypatch.setattr(wide, "START", "2017-01-02")
+    monkeypatch.setattr(wide, "MIN_TRAIN_YEARS", 1)
+    monkeypatch.setattr(neutral, "MIN_BUCKET", 3)
+    out = wide.run(s, se_only=True, model=SMALL)
+    assert not out["match"]["restricted"] and "Rows: every liquid-half name" in capsys.readouterr().out
+    assert wide.last_noise_setup(s)["matched_only"] is False

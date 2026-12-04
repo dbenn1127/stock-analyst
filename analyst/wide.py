@@ -94,6 +94,8 @@ COMPOSITE = {"gross_profitability": 1, "accruals": -1, "asset_growth": -1, "shar
 SURVIVOR_RATIO = 0.8      # a family is left out if later-delisted names have under 80% of the survivors' coverage
 MIN_DELISTED_ROWS = 100   # ...in any training year with at least this many later-delisted rows
 FAMILY_OF = {"XBRL": "fundamental", "8-K": "filings", "insider": "insider"}  # survivor-table column -> family
+MUST_MATCH = ("matched_only", "exclusions", "blanked", "left_out")  # `wide --log` vs the last noise run
+MATCH_GAP = 0.0005        # matched-vs-unmatched spread beyond this per period: unmatched stocks leave the rows
 COMPOSITE_MIN = 4   # with fewer of the ten, a name gets the neutral rank 0.5 and stays in the cross-section
 
 
@@ -123,17 +125,22 @@ def row_days(panel, hstart, start: str | None = None, horizon: int = HORIZON, st
     return grid, periods
 
 
-def build_rows(panel, labels, days: np.ndarray) -> pd.DataFrame:
+def build_rows(panel, labels, days: np.ndarray, keep: np.ndarray | None = None) -> pd.DataFrame:
     """One row per liquid-half name per day: di, tj, bucket, the label (bucket-neutral return) and
-    its rank within the day. Names without a bucket or a label keep NaN (predicted, not trained on)."""
+    its rank within the day. Names without a bucket or a label keep NaN (predicted, not trained on).
+    `keep` (per ticker) takes names out of the rows and out of the buckets their returns are measured
+    against; `attrs["rows_before"]` is the count with nobody taken out."""
     uni = panel.universe.to_numpy()
     adv = panel.avg_dollar_volume.to_numpy()
     R = panel.ret.to_numpy()
     X = labels.excess.to_numpy()
     sectors = neutral.sector_codes(panel)
-    parts = []
+    parts, before = [], 0
     for di in days:
         liquid = neutral.liquid_half(adv[di], uni[di])
+        before += int(liquid.sum())
+        if keep is not None:
+            liquid = liquid & keep
         tj = np.flatnonzero(liquid)
         if len(tj) < 5 * neutral.MIN_BUCKET:
             continue
@@ -150,7 +157,9 @@ def build_rows(panel, labels, days: np.ndarray) -> pd.DataFrame:
                                    "y_rank": rank.astype("float32")}))
     if not parts:
         raise SystemExit("No day has enough liquid names for the style buckets; nothing to build.")
-    return pd.concat(parts, ignore_index=True)
+    out = pd.concat(parts, ignore_index=True)
+    out.attrs["rows_before"] = before
+    return out
 
 
 def add_features(panel, rows: pd.DataFrame, features=None, verbose: bool = True) -> pd.DataFrame:
@@ -244,9 +253,9 @@ def walk_forward(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndarray, p
     return pd.concat(preds, ignore_index=True), pd.DataFrame(info).set_index("test year")
 
 
-def spreads(panel, labels, signal: pd.DataFrame, value: str) -> pd.DataFrame:
+def spreads(panel, labels, signal: pd.DataFrame, value: str, keep: np.ndarray | None = None) -> pd.DataFrame:
     """The style-neutral top-quintile spread per period for a sparse signal (columns di, tj, value),
-    measured as `neutral.measure` does."""
+    measured as `neutral.measure` does. With `keep`, the buckets and the comparison hold only those names."""
     uni = panel.universe.to_numpy()
     adv = panel.avg_dollar_volume.to_numpy()
     R = panel.ret.to_numpy()
@@ -256,6 +265,8 @@ def spreads(panel, labels, signal: pd.DataFrame, value: str) -> pd.DataFrame:
     out = []
     for di, g in signal.groupby("di", sort=True):
         liquid = neutral.liquid_half(adv[di], uni[di])
+        if keep is not None:
+            liquid = liquid & keep
         if liquid.sum() < 5 * neutral.MIN_BUCKET:
             continue
         vals = np.full(m, np.nan)
@@ -269,9 +280,10 @@ def spreads(panel, labels, signal: pd.DataFrame, value: str) -> pd.DataFrame:
 
 # --- the run ---------------------------------------------------------------------------------------
 def build(settings: dict, features=None, model: dict | None = None, verbose: bool = True,
-          require_all: bool = False) -> dict:
+          require_all: bool = False, expect: dict | None = None) -> dict:
     """Everything up to the per-period spreads; nothing is printed about the mean. `require_all`
-    stops before any model is fitted if the survivor rule leaves a family out (the counted test)."""
+    stops before any model is fitted if the survivor rule leaves a family out (the counted test).
+    `expect` is the last noise run's setup: any difference stops the run before fitting."""
     from analyst import runlog
     from analyst.data.panel import load_panel
     from analyst.labels import compute_labels
@@ -290,8 +302,13 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
         print(f"Training rows start {cfg['train_start']} (plan setting train_start).")
         print(f"Rows: the liquid half on {len(grid):,} training days (every {STEP}th) and {len(periods):,} "
               f"test-period days, {panel.dates[days[0]].date()} to {panel.dates[days[-1]].date()}.")
-    rows = build_rows(panel, labels, days)
+    match = match_decision(panel, labels, periods)
+    keep = allowed(panel, match["restricted"])
+    rows = build_rows(panel, labels, days, keep)
+    match |= {"rows_before": int(rows.attrs["rows_before"]), "rows_after": int(len(rows)),
+              "stocks_removed": int((~keep).sum()) if keep is not None else 0}
     if verbose:
+        print(describe_match(match))
         print(f"{len(rows):,} rows. Features, one at a time (the first run computes them; later runs read the cache):")
     F = add_features(panel, rows, features, verbose)
     surv, dropped = survivorship_check(panel, rows, F, grid, features)  # read before anything is blanked
@@ -307,6 +324,16 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
         raise SystemExit(f"The test is not run: the survivor-coverage rule leaves out {', '.join(dropped)} "
                          f"(see the survivor table in `wide --se-only`). The plan only allows the test with "
                          f"every family in. Nothing was fitted and nothing was logged.")
+    setup = {"matched_only": bool(match["restricted"]), "match_check": _round(match["mean"]),
+             "exclusions": exclusions_id(settings), "blanked": {f: int(y) for f, y in masked.items()},
+             "left_out": list(dropped)}
+    if expect is not None:
+        diff = [k for k in MUST_MATCH if setup[k] != expect.get(k)]
+        if diff:
+            was = "; ".join(f"{k}: noise run {expect.get(k)!r}, now {setup[k]!r}" for k in diff)
+            raise SystemExit(f"The test is not run: the setup differs from the last `wide --se-only` ({was}). "
+                             f"Run `wide --se-only` again and have the testing lead read it first. "
+                             f"Nothing was fitted and nothing was logged.")
     if verbose:
         print("Walk-forward, one model per test year:")
     pred, folds = walk_forward(panel, rows, F[used], grid, periods, model, verbose=verbose)
@@ -318,9 +345,9 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
     return {"panel": panel, "labels": labels, "pred": pred, "folds": folds, "coverage": coverage,
             "by_year": family_coverage(panel, rows, F, grid, features), "survivorship": surv, "dropped": dropped,
             "survivorship_stocks": surv_stocks, "dropped_stocks": dropped_stocks, "plan": cfg,
-            "masked": masked, "masked_stocks": masked_stocks,
-            "model_spread": spreads(panel, labels, pred, "forecast"),
-            "composite_spread": spreads(panel, labels, comp, "score"), "settings": s}
+            "masked": masked, "masked_stocks": masked_stocks, "match": match, "setup": setup,
+            "model_spread": spreads(panel, labels, pred, "forecast", keep),
+            "composite_spread": spreads(panel, labels, comp, "score", keep), "settings": s}
 
 
 def family_coverage(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndarray, features=None) -> pd.DataFrame:
@@ -481,7 +508,7 @@ def sec_matched(panel) -> np.ndarray:
     return out
 
 
-def match_spreads(panel, labels, periods: np.ndarray, matched: np.ndarray, min_names: int = neutral.MIN_MATCHED) -> pd.DataFrame:
+def match_spreads(panel, labels, periods: np.ndarray, matched: np.ndarray, min_names: int | None = None) -> pd.DataFrame:
     """Per period: the average style-neutral return of matched stocks minus unmatched stocks.
     Liquid-half stocks only (funds left out); each return is taken against the average of the
     stocks in its volatility x sector bucket. A period needs `min_names` on each side."""
@@ -492,6 +519,7 @@ def match_spreads(panel, labels, periods: np.ndarray, matched: np.ndarray, min_n
     sectors = neutral.sector_codes(panel)
     stock = is_stock(panel)
     gone = later_delisted(panel)
+    min_names = neutral.MIN_MATCHED if min_names is None else min_names
     out = []
     for di in periods:
         liquid = neutral.liquid_half(adv[di], uni[di])
@@ -509,6 +537,65 @@ def match_spreads(panel, labels, periods: np.ndarray, matched: np.ndarray, min_n
         out.append(row)
     return pd.DataFrame(out, columns=["date", "matched", "unmatched", "unmatched that later delisted",
                                       "matched that later delisted", "spread"])
+
+
+def match_decision(panel, labels, periods: np.ndarray) -> dict:
+    """The matched-vs-unmatched spread and what the pre-committed rule does with it (plan, settled
+    2026-12-04 before the check ran on real data): outside +/-MATCH_GAP a period, unmatched stocks
+    leave the model's rows. Too few periods to measure counts as no restriction."""
+    st = neutral.stats(match_spreads(panel, labels, periods, sec_matched(panel))["spread"])
+    mean = float(st["mean"]) if st["periods"] and np.isfinite(st["mean"]) else np.nan
+    return {"mean": mean, "se": float(st["se"]), "periods": int(st["periods"]),
+            "restricted": bool(np.isfinite(mean) and abs(mean) > MATCH_GAP)}
+
+
+def allowed(panel, restricted: bool) -> np.ndarray | None:
+    """Per ticker, who may be in the rows. Restricted: stocks not matched to an SEC company leave
+    (failing to match is tied to delisting later, which is hindsight). Funds stay: being a fund is
+    known on the day. Unrestricted: None, everyone."""
+    return ~(is_stock(panel) & ~sec_matched(panel)) if restricted else None
+
+
+def describe_match(match: dict) -> str:
+    from analyst.metrics import pct
+
+    if not np.isfinite(match["mean"]):
+        return ("Rows: every liquid-half name. The matched-vs-unmatched check had too few periods to measure, "
+                "so nothing is restricted.")
+    gap = f"{pct(match['mean'])} per period over {match['periods']} periods"
+    if not match["restricted"]:
+        return (f"Rows: every liquid-half name ({match['rows_after']:,} rows). The matched-vs-unmatched check "
+                f"gave {gap}, inside +/-{pct(MATCH_GAP)}, so nothing is restricted.")
+    return (f"Rows: RESTRICTED. The matched-vs-unmatched check gave {gap}, outside +/-{pct(MATCH_GAP)}, so by the "
+            f"plan's rule the {match['stocks_removed']:,} stocks not matched to an SEC company are taken out of "
+            f"the training rows, the test rows and the buckets returns are compared within (funds stay). "
+            f"Rows before: {match['rows_before']:,}; after: {match['rows_after']:,}.")
+
+
+def _round(x: float) -> float | None:
+    return round(float(x), 6) if np.isfinite(x) else None
+
+
+def exclusions_id(settings: dict) -> str:
+    """A fingerprint of the exclusions file's content (not its timestamp)."""
+    import hashlib
+
+    from analyst.data.panel import universe_exclusions
+
+    return hashlib.sha1(repr(sorted(universe_exclusions(settings).items())).encode()).hexdigest()[:12]
+
+
+def _state_path(settings: dict):
+    from pathlib import Path
+
+    return Path(settings["runs_dir"]) / "r9_1_noise_setup.json"
+
+
+def last_noise_setup(settings: dict) -> dict | None:
+    import json
+
+    path = _state_path(settings)
+    return json.loads(path.read_text()) if path.exists() else None
 
 
 def match_check(settings: dict) -> dict:
@@ -539,9 +626,10 @@ def match_check(settings: dict) -> dict:
             "matched": "matched stocks", "unmatched": "unmatched stocks",
             "gone_u": "unmatched that later delisted", "gone_m": "matched that later delisted"})
     verdict = ("not enough periods to say" if not np.isfinite(st["mean"]) else
-               "inside +/-0.05%: the gap is harmless" if abs(st["mean"]) <= 0.0005 else
-               "outside +/-0.05%: the model's rows need restricting to matched stocks, or the features must "
-               "stop revealing the match")
+               "inside +/-0.05%: the gap is harmless, the model's rows are not restricted"
+               if abs(st["mean"]) <= MATCH_GAP else
+               "outside +/-0.05%: by the plan's rule `wide --se-only` and `wide --log` take unmatched stocks out "
+               "of the model's rows (funds stay)")
     text = "\n".join([
         "# Matched vs unmatched stocks (data-quality check)", "",
         f"Style-neutral {HORIZON}-day return of liquid-half stocks matched to an SEC company minus unmatched "
@@ -575,7 +663,13 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
     if se_only == log:
         raise SystemExit("Use --se-only (the noise level, mean hidden) or --log (the test, counted in the run log "
                          "as two: R9-1 and the R13-6 composite). There's no unlogged look at the result.")
-    b = build(settings, features, model, require_all=log)
+    expect = None
+    if log:
+        expect = last_noise_setup(settings)
+        if expect is None:
+            raise SystemExit("The test is not run: there's no `wide --se-only` run to compare the setup with. "
+                             "Run it first and have the testing lead read it. Nothing was logged.")
+    b = build(settings, features, model, require_all=log, expect=expect)
     ms, cs = b["model_spread"], b["composite_spread"]
     first, last = ms["date"].min().date(), ms["date"].max().date()
     cov = md_table(b["coverage"][["family", "share of training rows with a value"]],
@@ -607,6 +701,7 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
              f"{HORIZON}-day periods, before costs. Median names scored per period: {ms['scored'].median():.0f}."
              + f" Training rows start {b['plan']['train_start']} (plan setting train_start in config/r9_1_wide.yaml)."
              + f" Feature families {describe_rule(b['masked'], b['dropped'])} (survivor check below)."
+             + "\n\n" + describe_match(b["match"])
              + " " + data_stamp(b["panel"]))
     if se_only:
         n1, n2 = _noise(ms["neutral"]), _noise(cs["neutral"])
@@ -623,10 +718,13 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
                 f"## What the training rows hold, by year (share of liquid-half rows, after any blanking)\n\n{by_year}\n\n"
                 f"## Feature coverage\n\n{cov}\n")
         save_report(settings, "diagnostic", "r9_1_noise", text, None)  # prints it too
+        import json
+
+        _state_path(settings).write_text(json.dumps(b["setup"], indent=1))  # what `wide --log` must match
         return {"model": n1, "composite": n2, "folds": b["folds"], "coverage": b["coverage"], "by_year": b["by_year"],
                 "survivorship": sv, "dropped": b["dropped"], "survivorship_stocks": ss,
                 "dropped_stocks": b["dropped_stocks"], "plan": b["plan"], "masked": b["masked"],
-                "masked_stocks": b["masked_stocks"]}
+                "masked_stocks": b["masked_stocks"], "match": b["match"], "setup": b["setup"]}
 
     from analyst.experiments import Result, finish
 
@@ -666,7 +764,10 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
         metrics = {f"neutral_{m}": v for m, v in st.items()} | {"after_2015": aft}
         record = {"type": "neutral", "feature": name, "horizon": HORIZON, "idea_id": idea,
                   "families_left_out": b["dropped"], "plan": b["plan"],
-                  "families_blanked_through": {f: f"{y}-12-31" for f, y in b["masked"].items()}}
+                  "families_blanked_through": {f: f"{y}-12-31" for f, y in b["masked"].items()},
+                  "matched_only": b["match"]["restricted"],
+                  "match_check": {k: (_round(v) if isinstance(v, float) else v) for k, v in b["match"].items()},
+                  "exclusions": b["setup"]["exclusions"]}
         if k == 0:
             record |= {"model": {**MODEL, **(model or {})},
                        "hypothesis": "Combinations of insider, filing, financial and price information predict 21-day "

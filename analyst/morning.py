@@ -18,7 +18,8 @@ Steps (none spends a test: nothing is logged, no run, portfolio or holdout):
 6. wide --se-only: the R9-1 model's noise level, mean hidden. The first run computes about 38
    features (30-60 min); later runs read the cache
    Before it, a data-quality check: the style-neutral return gap between stocks matched to an SEC
-   company and unmatched ones (not a model result)
+   company and unmatched ones (not a model result). If that gap is outside +/-0.05% a period,
+   the noise run takes unmatched stocks out of its rows by the plan's rule and says so
 7. cache cleanup: deletes cache files not used in the last 5 days (old data versions)
 """
 from __future__ import annotations
