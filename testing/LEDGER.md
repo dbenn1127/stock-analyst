@@ -190,3 +190,21 @@ rebalance cycle (spread evenly across it), counted as **one** test. The headline
 (equivalent to one book split into four staggered parts), shown with the best and worst offset. A
 result that only works on some offsets is treated as luck. Scope: end-of-day strategies only (Derek,
 2026-12-04); intraday ideas are parked.
+
+### Multi-strategy portfolio (R14, 2026-12-04)
+- **Risk-tool family (own Sidak count, 3 trials, p < 0.017):** A vol-managed SPY core (R11-1), A2
+  put-write / covered-call (R14-3), B ETF trend (R12-2). These aren't claims to beat the market,
+  so each is judged as "not worse than SPY": the 90% bootstrap range of (sleeve Sharpe minus SPY
+  Sharpe) must have its lower end above -0.10, and the worst drawdown and worst month must improve
+  on SPY's. All three ideas are published and their history has been seen, so a pass means
+  "consistent with the papers", nothing stronger. A2 is judged on index history (CBOE PUT, BXM)
+  with a cost haircut, and on the tradable ETF from its launch as a check.
+- **Combination rule, fixed before any sleeve result (not a trial):** equal active risk across
+  the active sleeves that passed, each capped at 40%, core at least 40%, rebalanced quarterly
+  with a 5-point band. Changing it after seeing sleeve results would count as a new trial.
+- **Holdout:** one look, at the whole combined portfolio vs SPY, after every sleeve is final. Two
+  years is too short to prove an edge (a Sharpe gap's error over 24 months is about 0.7), so this
+  look is a **guard, not a proof**. Pre-registered fail: portfolio Sharpe more than 0.5 below
+  SPY's, or a drawdown more than 1.5 times SPY's in the same window.
+- **Diversification** is measured on monthly active returns (sleeve minus beta times SPY), over
+  all months and separately over months when SPY fell. It's descriptive, not a test.
