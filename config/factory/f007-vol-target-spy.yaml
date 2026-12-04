@@ -1,0 +1,24 @@
+id: f007-vol-target-spy
+title: Hold less SPY when the market is jumpy, more when it is calm (never above 100%)
+idea: >
+  Each day set the share of the sleeve held in SPY to a target volatility divided by SPY's
+  recent volatility, capped at 100%. The rest sits in cash. In calm markets it is fully
+  invested; in stormy ones it may hold half or less.
+edge: >
+  Volatility clusters: a jumpy market tends to stay jumpy for weeks, and average returns have
+  not been higher in those spells to pay for the extra risk. Cutting exposure then has made
+  the worst losses smaller. With no borrowing allowed, expect smaller drops more than a higher
+  return. This is sleeve A in research/plans/r14-multi-strategy.md (idea R11-1).
+who_loses: >
+  Nobody obvious; it is a risk rule. Investors who hold a constant amount through storms carry
+  the drawdowns this avoids. A factory pass here is supporting evidence only: the shuffle test
+  breaks the link between falling prices and rising volatility that the rule relies on.
+source: >
+  Harvey, Hoyle, Korgaonkar, Rattray, Sargaison and van Hemert (2018) The Impact of Volatility
+  Targeting; Moreira and Muir (2017) Volatility-Managed Portfolios.
+rule: vol_target
+tickers: [SPY]
+grid:
+  lookback: [10, 20, 40, 60, 90]
+  target: [0.10, 0.12, 0.15, 0.18]
+fixed: {}
