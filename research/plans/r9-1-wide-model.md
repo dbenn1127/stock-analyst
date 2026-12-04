@@ -152,7 +152,7 @@ G1 measures about 280 stocks at a time against similar stocks, before costs. The
 2. The same comparison is at or below zero after 2015.
 3. Costs take more than half of what the book earns over the universe before costs.
 
-**What would change how it is used, without dropping it:** if the book trails SPY by more than 3% a year after costs, I will not recommend it as a stand-alone account. It would then only be considered as a capped slice beside the index core, which is what the sleeve plan (`r14-multi-strategy.md`) already says for any stock picker.
+**Against SPY (worded to match the ledger's rule 6, which is Derek's; tightened 2026-12-04 before the delay check or G4 has run):** if the four-offset average trails SPY after costs, by any amount, the book is not recommended stand-alone. Whether it enters as a capped sleeve is decided by the combination rule in `r14-multi-strategy.md`, which was fixed before any sleeve result. The testing lead also treats a result that holds on only some of the four start dates as luck.
 
 ### Forward paper record (outside the F1 to F3 family; rules written before it starts)
 
