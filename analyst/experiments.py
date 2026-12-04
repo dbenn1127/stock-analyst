@@ -79,8 +79,58 @@ def _regime_gate(daily: pd.Series, panel, need: int):
     return reg, (f"Positive in at least {need} of 3 market regimes", positive >= need, detail)
 
 
+def liquidity_third(panel, di: np.ndarray, tj: np.ndarray, chunk: int = 256) -> np.ndarray:
+    """1 (least liquid) to 3 (most liquid) for each row: its average dollar volume ranked within
+    that day's universe. Only the days asked for are ranked, a block of days at a time."""
+    adv = panel.avg_dollar_volume.to_numpy()
+    uni = panel.universe.to_numpy()
+    days = np.unique(di)
+    out = np.full(len(di), np.nan, dtype="float32")
+    order = np.argsort(di, kind="stable")
+    sdi = di[order]
+    for c0 in range(0, len(days), chunk):
+        block = days[c0:c0 + chunk]
+        ranks = pd.DataFrame(np.where(uni[block], adv[block], np.nan)).rank(axis=1, pct=True).to_numpy("float32")
+        lo, hi = np.searchsorted(sdi, block[0]), np.searchsorted(sdi, block[-1], side="right")
+        rows = order[lo:hi]
+        out[rows] = ranks[np.searchsorted(block, di[rows]), tj[rows]]
+    return np.clip(np.ceil(out * 3), 1, 3)
+
+
+STRESS_YEARS = (2008, 2020)
+
+
+def _robustness_tables(panel, date, excess, cost, picks, di, tj) -> tuple[dict, dict]:
+    """Picks by liquidity third, and the net result with each stress year left out."""
+    m, tables = {}, {}
+    net = excess - cost
+    if di is not None and tj is not None and picks.any():
+        third = liquidity_third(panel, di[picks], tj[picks])
+        d = pd.DataFrame({"date": date[picks], "third": third, "gross": excess[picks], "net": net[picks]})
+        per_day = d.groupby(["third", "date"])[["gross", "net"]].mean()
+        t = per_day.groupby(level="third").agg(gross=("gross", "mean"), net=("net", "mean"), days=("net", "size"))
+        t["picks per day"] = d.groupby("third").size() / t["days"]
+        t.index = t.index.map({1.0: "1 (least liquid)", 2.0: "2", 3.0: "3 (most liquid)"}).rename("liquidity third")
+        tables["By liquidity third (picks; 20-day dollar volume ranked within the day's universe)"] = t
+        for i, (_, row) in enumerate(t.iterrows(), 1):
+            m[f"net_liq{i}"] = float(row["net"])
+            m[f"gross_liq{i}"] = float(row["gross"])
+    d_net = daily_mean(net[picks], date[picks])
+    year = pd.DatetimeIndex(d_net.index).year
+    rows = {"all years": d_net}
+    for y in STRESS_YEARS:
+        rows[f"without {y}"] = d_net[year != y]
+    rows["without " + " and ".join(map(str, STRESS_YEARS))] = d_net[~np.isin(year, STRESS_YEARS)]
+    t = pd.DataFrame({"net": [v.mean() for v in rows.values()], "days": [len(v) for v in rows.values()]},
+                     index=pd.Index(list(rows), name="period"))
+    tables["Leaving out the stress years (picks, after costs)"] = t
+    for y in STRESS_YEARS:
+        m[f"net_ex_{y}"] = float(rows[f"without {y}"].mean())
+    return m, tables
+
+
 def _evaluate_picks(panel, exp, date, excess, cost, picks, horizon, test_no, prob=None, score=None,
-                    holdout=False) -> tuple[dict, list, dict]:
+                    holdout=False, di=None, tj=None) -> tuple[dict, list, dict]:
     s = panel.settings
     g = s["gates"]
     win = excess > 0
@@ -110,6 +160,9 @@ def _evaluate_picks(panel, exp, date, excess, cost, picks, horizon, test_no, pro
          + f" (p < {bar:.4f})", bool(np.isfinite(m["p"]) and m["p"] < bar), f"p = {fmt_p(m['p'])}"),
     ]
     tables = {"By market regime (picks, after costs)": reg, "By year (picks, after costs)": years}
+    rm, rt = _robustness_tables(panel, date, excess, cost, picks, di, tj)
+    m.update(rm)
+    tables.update(rt)
     if prob is not None:
         cal, ece = calibration_table(prob, win)
         m["calibration_error"] = ece
@@ -199,7 +252,8 @@ def run_model(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = Fa
     date, excess, cost = pred["date"].to_numpy(), pred["excess"].to_numpy(), pred["cost"].to_numpy()
     score, prob = pred["score"].to_numpy(), pred["prob"].to_numpy()
     picks = pick_mask(score, date, s["backtest"]["top_quantile"])
-    m, gates, tables = _evaluate_picks(panel, exp, date, excess, cost, picks, h, test_no, prob, score, holdout)
+    m, gates, tables = _evaluate_picks(panel, exp, date, excess, cost, picks, h, test_no, prob, score, holdout,
+                                       di=pred["di"].to_numpy(), tj=pred["tj"].to_numpy())
     tier_table, tier_gate = _tier_table(pred, panel)
     gates.insert(-1, tier_gate)
     tables["Conviction tiers (realized, after costs)"] = tier_table
@@ -236,7 +290,8 @@ def run_setup(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = Fa
         match &= _condition(ds.X[spec.id].to_numpy(dtype=float), c["op"], c["value"])
     if match.sum() == 0:
         raise SystemExit("The setup never matched. Loosen a condition.")
-    m, gates, tables = _evaluate_picks(panel, exp, ds.date, ds.excess, ds.cost, match, h, test_no, holdout=holdout)
+    m, gates, tables = _evaluate_picks(panel, exp, ds.date, ds.excess, ds.cost, match, h, test_no, holdout=holdout,
+                                       di=ds.di, tj=ds.tj)
     m["matches"] = int(match.sum())
     m["signal_days"] = int(len(np.unique(ds.date[match])))
     headline = (f"{m['matches']:,} matches on {m['signal_days']:,} days: {pct(m['net_mean'])} vs market per {h} days "

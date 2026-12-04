@@ -115,3 +115,14 @@ def test_one_missing_day_does_not_empty_the_universe(panel):
     hurt = Panel(copy.deepcopy(panel.settings), fields, panel.macro, panel.version + "-gap", panel.assets)
     after = panel.dates[805]
     assert hurt.universe.loc[after].sum() >= 0.9 * panel.universe.loc[after].sum()
+
+
+def test_liquidity_thirds_split_each_day_evenly(panel):
+    from analyst.experiments import liquidity_third
+    di = 700
+    tj = np.flatnonzero(panel.universe.iloc[di].to_numpy())
+    third = liquidity_third(panel, np.full(len(tj), di), tj)
+    counts = np.bincount(third.astype(int), minlength=4)[1:]
+    assert counts.sum() == len(tj) and counts.max() - counts.min() <= 1
+    adv = panel.avg_dollar_volume.iloc[di].to_numpy()[tj]
+    assert adv[third == 3].min() > adv[third == 1].max()
