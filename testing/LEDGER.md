@@ -660,3 +660,8 @@ The plan's expected +0.30% sits between the two bars, so a result exactly as exp
   own rules written before it starts. It will be slow. One period's spread has an SD of about
   1.1%, so a year of paper (12 periods) has an SE of about 0.32% and three years about 0.19%.
   A marginal result therefore means "unproven for a long time", with no money on it meanwhile.
+
+**Derek chose option 1 (2026-12-04, about 20:44 UTC): run now with the stricter pass mark.**
+`python -m analyst wide --log` may be run once, as tests 41 and 42, on the data as it stands.
+The pass mark above applies. Rules A and F stay recorded as missed. No result existed when this
+was written.
