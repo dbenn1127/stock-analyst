@@ -328,6 +328,9 @@ real slow rule sits near 0.7, and a longer window doesn't fix that.
   real-order result. A spec is tested only if the expected Sharpe research wrote in it beforehand
   is at or above the level the shuffles reach at the trial's bar. Otherwise it is marked "not
   testable here" and costs no trial.
+- A spec marked "not testable here" may not come back under a new id with a higher expected
+  Sharpe. The same idea returns only with a changed rule or instrument and new published evidence
+  named in the spec. Raising the number alone is treated as a spent trial.
 
 ### 2026-12-04 · Risk-tool rule corrected (before any sleeve was judged)
 My first rule asked for the lower end of the 90% range of (sleeve Sharpe minus SPY Sharpe) to be
