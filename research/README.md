@@ -89,3 +89,15 @@ Every idea gets a `speed`: how soon after the information appears most of the pr
 - Every variant tested counts as a trial for the multiple-testing bar, including the ones that fail and quick checks run in any tool.
 - The holdout years are opened once, only after an idea passes everything else.
 - An idea's expected return and kill rule are written before its first test and never edited afterwards. If you change your mind, add a new idea row.
+
+## Sources to scan (Derek's list, 2026-12-04)
+
+| Source | What it's good for | Expect |
+|---|---|---|
+| SSRN (ssrn.com) and arXiv q-fin (arxiv.org/archive/q-fin) | Academic papers, free | The main source; check sample, liquid stocks, costs, out-of-sample |
+| Concretum Group (concretumgroup.com/papers) | Practitioner papers, many intraday (ORB, intraday momentum, VWAP) | Mostly the intraday or live bucket under the speed rule |
+| Quantocracy (quantocracy.com) | Daily aggregator of quant blogs | Discovery of new authors |
+| QuantConnect research (quantconnect.com/research) | Community replications of papers | Useful as a second opinion; usually no cost model |
+| Alvarez Quant Trading, Ernie Chan, Robot Wealth, Unger Academy | Tested short-term equity, mean reversion and futures ideas | Mostly price-only; round 8 rule applies |
+
+Blog backtests are treated like unrefereed working papers: halve the result, and require costs and a period after the idea was written down.
