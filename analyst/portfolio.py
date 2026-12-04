@@ -64,7 +64,7 @@ def _cfg(settings: dict, overrides: dict | None = None) -> dict:
     return cfg
 
 
-PLAN_KEYS = {"hold_days", "hold_rank", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
+PLAN_KEYS = {"hold_days", "hold_rank", "band_exit", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
              "extend_if_high", "exit_conviction", "min_conviction"}
 
 
@@ -75,7 +75,8 @@ def plan_overrides(exp: dict) -> dict:
           stop: {kind: atr, atr: 4}   # or {kind: none}: hold to the planned exit
                                       # add only_when: stress to act only in a falling, stressed market
           hold_rank: 60               # protect a holding from swaps while it ranks in the top 60
-          hold_days: 10
+          band_exit: true             # and sell it once it ranks below 60 (a signal-based exit)
+          hold_days: 20               # time limit, a backstop when band_exit is on
 
     Order of precedence: settings.yaml, then the plan, then --vary / --set on the command line.
     """
@@ -125,6 +126,9 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
     stop_atr = cfg.get("stop_atr")
     stop_mult = float(stop_atr) if stop_atr is not None else np.inf  # None: no stop, hold to the planned exit
     hold_rank = cfg.get("hold_rank")
+    band_exit = bool(cfg.get("band_exit")) and bool(hold_rank)  # sell when a holding leaves the top hold_rank
+    if cfg.get("band_exit") and not hold_rank:
+        raise SystemExit("band_exit needs hold_rank (e.g. 60 for 20 slots).")
     if cfg.get("stop_only_when") == "stress":  # stops act only when the market is falling and stressed
         mi = panel.market_index
         stop_live = ((mi < mi.rolling(50).mean()).to_numpy() & _stress(panel, brake))
@@ -240,18 +244,21 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
             continue
         cj, cconv, cev = by_day[d]
         today = dict(zip(cj, cconv))
+        order = np.lexsort((-cev, -cconv))
+        rank_today = {j: r for r, j in enumerate(cj[order], start=1)} if hold_rank else {}
         exits = {}
         for j, h in book.items():
             conv_now = today.get(j, 0.0)
             held = d - h.entry_di
             if stop_live[d] and np.isfinite(C[d, j]) and C[d, j] <= h.stop:
                 exits[j] = "stop"
+            elif band_exit and rank_today.get(j, np.inf) > hold_rank:
+                exits[j] = "left the hold band"  # the reason to own it is gone
             elif held >= hold_days and not (cfg.get("extend_if_high", True) and conv_now >= conv_cfg["high"]):
                 exits[j] = "hold period over"
             elif exit_conv is not None and conv_now < exit_conv:
                 exits[j] = "conviction faded"
 
-        order = np.lexsort((-cev, -cconv))
         cands = [(cj[i], cconv[i]) for i in order
                  if cconv[i] >= cfg["min_conviction"] and cj[i] not in book and np.isfinite(C[d, cj[i]])]
         free = max_pos - (len(book) - len(exits))
@@ -259,7 +266,6 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
         rest = cands[max(0, free):]
         min_age = int(cfg.get("min_days_before_swap", 0))
         if hold_rank:  # buy/hold gap: a holding still ranked in the top `hold_rank` can't be swapped out
-            rank_today = {j: r for r, j in enumerate(cj[order], start=1)}
             protected = {j for j in book if rank_today.get(j, np.inf) <= hold_rank}
         else:
             protected = set()

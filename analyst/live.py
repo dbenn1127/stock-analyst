@@ -78,11 +78,20 @@ def enrich(df: pd.DataFrame, panel, features: list[str]) -> pd.DataFrame:
     return df
 
 
+# Bump when the scoring rules change (how scores turn into probabilities and conviction), so the
+# paper track record starts fresh instead of mixing two rules.
+#   2: the conviction bar compares probabilities with the calibration window's base rate
+SCORING_RULES = 2
+
+
 def version(exp: dict, horizon: int) -> str:
     """Short id for what makes two runs of an experiment the same model."""
     model = exp.get("model") or {}
-    return store.stable_hash(sorted(exp.get("features", [])), model.get("kind", "linear"),
-                             model.get("target", "excess"), model.get("params") or {}, horizon)[:8]
+    parts = [sorted(exp.get("features", [])), model.get("kind", "linear"), model.get("target", "excess"),
+             model.get("params") or {}, horizon]
+    if SCORING_RULES > 1:  # rule 1 keeps its original ids, so earlier logs stay readable
+        parts.append(f"scoring-{SCORING_RULES}")
+    return store.stable_hash(*parts)[:8]
 
 
 # --- the write-once log ------------------------------------------------------------------

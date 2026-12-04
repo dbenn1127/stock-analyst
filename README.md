@@ -11,7 +11,7 @@ Requires Python 3.11 or newer.
 ```bash
 pip install -r requirements.txt       # pyarrow is optional but makes storage faster
 python -m analyst fetch --source synthetic   # fake market: 400 stocks + 15 ETFs, 2014-2026, works offline
-python -m pytest                      # 74 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
+python -m pytest                      # 75 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
 ```
 
 ## The loop
@@ -171,13 +171,17 @@ Write a one-line `hypothesis:` for each experiment. It's one of the gates.
 
 **Exit rules per strategy.** A model experiment can carry its own exit rules in a `plan:` block. They override `portfolio:` in the settings for that experiment's portfolio runs, stop check and brief; `--vary` still overrides both.
 
+The default exit design for new experiments is signal-based (see `config/experiments/_template.yaml`): keep a holding while it ranks in the day's top `hold_rank`, sell it the day it drops out (`band_exit: true`), with `hold_days` only as a backstop.
+
 ```yaml
 plan:
+  hold_rank: 60               # keep while ranked in the day's top 60 (about 3x the slots)
+  band_exit: true             # sell the day it drops out of the top 60
+  hold_days: 20               # backstop: about 2x the label horizon
+  extend_if_high: false
   stop: {kind: atr, atr: 4}   # or {kind: none} to hold to the planned exit;
                               # add only_when: stress for a crash-only stop (market below its 50-day
                               # average and the stress brake's conditions on)
-  hold_rank: 60               # buy/hold gap: a holding still ranked in the day's top 60 can't be swapped out
-  hold_days: 10
 ```
 
 ## Real data

@@ -109,3 +109,21 @@ def test_crash_only_stop_fires_only_in_stress(panel, settings, pred):
     crash = simulate(panel, labels, pred, settings, ov)
     n = lambda sim: int((sim.trades["reason"] == "stop").sum())  # noqa: E731
     assert n(crash) < n(always)
+
+
+def test_band_exit_sells_when_a_holding_leaves_the_band(panel, settings, pred):
+    labels = compute_labels(panel)
+    ov = {"max_positions": 5, "hold_rank": 15, "band_exit": True, "hold_days": 20, "extend_if_high": False,
+          "stop_atr": None}
+    sim = simulate(panel, labels, pred, settings, ov)
+    sells = sim.trades[sim.trades["side"] == "sell"]
+    assert (sells["reason"] == "left the hold band").any()
+    assert sells["days_held"].max() <= 21 + 1  # the time limit still backs it up
+    # every band exit was ranked outside the top 15 on its decision day
+    p = pred.sort_values(["di", "conviction", "ev"], ascending=[True, False, False])
+    p["rank"] = p.groupby("di").cumcount() + 1
+    rank = {(int(di), t): r for di, t, r in zip(p["di"], p["ticker"].astype(str), p["rank"])}
+    pos = {d: i for i, d in enumerate(panel.dates)}
+    for _, s in sells[sells["reason"] == "left the hold band"].head(20).iterrows():
+        decided = pos[pd.Timestamp(s["date"])] - 1
+        assert rank.get((decided, s["ticker"]), 10**9) > 15

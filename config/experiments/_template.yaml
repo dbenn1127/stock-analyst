@@ -1,0 +1,29 @@
+# Template for a new experiment. Copy it, rename it, fill it in. (Files starting with _ are templates.)
+#
+# The plan block below is the project's default exit design (research idea R5-2, chosen
+# 2026-12-04): sell when the reason to own the stock is gone, not on a fixed clock.
+#   - a holding is kept while it ranks in the day's top `hold_rank` (about 3x the slots),
+#     and sold the day it drops out (band_exit)
+#   - hold_days is only a backstop: about 2x the label horizon
+#   - no tight stop: one catastrophe stop at most
+#   - swap_margin only breaks ties when the book is full
+
+name: my_idea
+type: model
+idea_id: R0-0                      # from research/ideas.csv, so results feed back to the research log
+hypothesis: One sentence on why this should work, written before it is run.
+
+features:
+  - ret:window=5@rank
+
+model:
+  kind: linear
+  target: excess
+
+plan:
+  hold_rank: 60                    # 3x the 20 slots
+  band_exit: true
+  hold_days: 20                    # 2x a 10-day label; 42 for a 21-day label
+  extend_if_high: false            # the band does the extending
+  stop: {kind: none}               # or {kind: atr, atr: 4} as a catastrophe stop
+  swap_margin: 15
