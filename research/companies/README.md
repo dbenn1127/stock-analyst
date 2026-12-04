@@ -122,6 +122,9 @@ formally; he wants good ideas to dig into and to decide allocations himself. So:
 - Twice a year Claude adds a short look-back to `batches/`: how each idea did against IWM (the
   Russell 2000 ETF) and whether its "proves it wrong" list fired. That's a reading aid, not a verdict.
 - Allocation, position size and whether to put real money in are Derek's calls, idea by idea.
+- A formal trial (F4) was drafted with the testing lead and never started. Nothing here is tested,
+  and a look-back never says an idea "beat" anything in a way that counts as evidence. If Derek
+  later wants the reading tested, a trial is registered first and only ideas written after that count.
 
 ## Changelog
 
