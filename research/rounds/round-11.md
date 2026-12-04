@@ -76,3 +76,18 @@ Reviewed from the table of contents, the publisher's description and the free sa
 - The book's advice to log every trade's reason, conviction and outcome is already how the paper book and the test ledger work.
 
 The book fits Derek's macro context reading (Capital Flows) better than the stock picker.
+
+## Sixth and seventh items: two books from Derek's screenshot
+
+Reviewed from what's publicly known about both books and from the research they rest on. Neither has trading rules, so uploading copies wouldn't change the verdict.
+
+**A History of Interest Rates (Homer & Sylla, 4th ed., 2005):** a reference record of interest rates over 4,000 years. Its lesson is that rate regimes last decades and turn rarely. That's background for Derek's macro view; there's nothing in it for a 21-day stock picker.
+
+**Manias, Panics, and Crashes (Kindleberger & Aliber):** a history of bubbles, built on Minsky's sequence: something new appears, credit expands, euphoria sets in, insiders sell, then distress and panic. The research version with numbers is Greenwood, Shleifer & You (2019, "Bubbles for Fama"):
+- Industries that **double in two years** (and beat the market by 100%) crashed by 40% or more within two years about **half the time**, against a 14% base rate. After a 150% run-up, it was about 80%.
+- The odds of a crash were higher when volatility was rising, the climb was speeding up, firms were issuing lots of new stock, and the industry was full of young firms.
+- But the **average** return after a run-up was about zero, because the half that didn't crash kept rising. So it's a warning light, not a reason to bet against.
+
+**What we take: R11-7 (parked):** add these bubble signs to R9-1's context (the sector's two-year return over the market, how fast it's accelerating, the change in sector volatility, and share issuance from R8-2), before R9-1's first run. Since 2005 there have been only a handful of such episodes, so the flag can't be tested on its own. It could also become a hard filter on the avoid list later, without spending a test.
+
+Credit-boom crisis warnings (rapid credit growth plus rising asset prices) are market-wide and happen about once a decade, so they belong with the R11-1 risk layer and Derek's macro reading, not the picker.
