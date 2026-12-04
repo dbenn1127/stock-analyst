@@ -349,3 +349,72 @@ evidence, and it cut risk in our data"** when all of these hold:
    Derek to decide; it is a price, not a failure.
 A pass never reads "proven". These sleeves are adopted on long published histories; our data is
 only asked whether it contradicts them.
+
+### 2026-12-04 · Clean morning run (free) · TEST 41 NOT CLEARED: DOLLAR VOLUME IS ON THE WRONG BASIS
+Derek reran the morning checks with HSBA and SBER excluded (data version 6a3e28798021). No result
+was shown; every figure below is a noise level or a data check.
+
+**The four agreed conditions were met.**
+- Noise level: R9-1 SE 0.10% over 154 periods (gate 0.12%); expected +0.30% would show at t about
+  3.0. R13-6 SE 0.08%.
+- Matched-company check: matched minus unmatched stocks +0.20% a period (SE 0.17%). That is
+  outside the pre-set 0.05% band, so by the plan's rule the 1,716 unmatched stocks left the rows
+  (funds stay). Unmatched stocks are 86-100% later-delisted in every year, so this removes a
+  hindsight channel. The cost is a universe slightly tilted to survivors; the effect on the
+  bucket average is about 0.02% a period (9% of names x 0.20%), small against 0.30%.
+- Survivor table: nothing blanked and nothing left out. The amendment expected the accounting
+  family to be blank before 2011. With the unmatched stocks gone, the pre-registered table (all
+  names) no longer trips, so the rule as written blanks nothing. The stocks-only table still
+  shows a gap in 2009 (17% against 22%) and 2010 (54% against 66%). That gap is the SEC's
+  size-based phase-in of XBRL, which was public at the time, and it is gone by 2011, before the
+  first test year. Accepted as written; research accepts it too.
+- Exclusions reviewed: see below.
+
+**Why the test is still not cleared.** The review of the 37 suggested exclusions found a data
+problem that is not about foreign listings. Eleven of them (DRYS, IGOI, PACD, WFT, PSTV, NVIV,
+DCAR, KEG, FBNK, OCNW, OCHTQ, probably SDRL_old) are real US companies that later did very large
+reverse splits. The panel computes dollar volume as the adjusted close times the vendor's volume
+(`analyst/data/panel.py:88`, `analyst/data/eodhd.py:346`). For these names the product is
+impossible ($3.3 trillion a day for DryShips), so price and volume are not on the same split
+basis for at least some tickers. Only the extreme cases were caught (over $15B a day); milder
+ones are invisible in this report. Dollar volume decides three things:
+1. the $5M universe filter,
+2. the liquid half that every style-neutral test (39, 40, and 41) ranks inside,
+3. the `turnover` feature in R9-1 (share volume over shares outstanding).
+A stock that will reverse-split later (usually a future loser) gets an inflated past dollar
+volume; later forward splits and dividends push the other way. That is hindsight in who is
+eligible, and possibly in a model feature. Its size is unknown, and test 41 can't be rerun once
+its result is seen, so it is fixed first. Research raised the same point independently.
+
+**Asked of development (free, no returns):**
+- A volume-basis check: around each split, is the vendor's share volume as traded or
+  split-adjusted? Then, per year, how many liquid-half rows and universe rows change when dollar
+  volume is rebuilt as traded (raw close x shares as traded), and how many `turnover` values
+  differ by more than 2x.
+- The fix: dollar volume as traded everywhere it is used, `turnover` on one basis.
+- This is a correction to how "20-day dollar volume" is measured, made after seeing only noise
+  levels. The plan's other settings don't change.
+
+**Exclusions decided (wrong series, not a company we could have traded):**
+- Approved, foreign lines or test symbols with no ISIN and no SEC company id, and dates that
+  don't match the US company named: HVN, KLS, KDH, ISA, CELSIA, CMPC, HAI, TNI, CDO, TNT, PVX,
+  ISF-CL, ZBZZT. From the wider no-id list: PVD, VGS, DXP (labelled funds, so they were still in
+  R9-1's rows), ZAZZT, IVL, NIND, HUMANSOFT, MABANEE, BOUBYAN, NLMK, PLZL, BDO, KAHOT, DMC_old,
+  SHA, EOAN, UCG. Spliced series: ACL (not Alcon after 2011), GEG_old, RENX_old.
+- **Not approved: the reverse-split US companies above, and GRTUF until the fix shows what it
+  is.** They were real and tradable. Removing them would delete known future losers from history,
+  which is hindsight of its own. Their dollar volume gets fixed instead.
+- Not common stock (warrants, units, baby bonds: LHC-WS, LHC-UN, BAC-WS-A, BAC-WS-B, C-WS-A,
+  ACIC-WS, DTY, PCGU and others like them): to be removed by a rule on security type, not by a
+  hand list. They have no SEC id, so they are already outside R9-1's rows.
+- 847 other members have no ISIN and no SEC id. They are outside R9-1's rows by the matched rule.
+  They still sit in the universe average other tests use; better matching is development's to
+  improve over time, and the count of fund-labelled lines with no ISIN is to be printed.
+
+**Before `wide --log` (tests 41 and 42):** the fix and the approved exclusions are in, one more
+morning run, and on that run: SE at or below 0.12%, the matched check and survivor table read
+again with the rules as written, nothing left out.
+
+**Earlier tests.** Tests 36-40 used the old dollar volume. They all failed and are not rerun. If
+the volume check shows the liquid half changed by more than a few percent of rows, tests 39 and
+40 get a note here saying so.
