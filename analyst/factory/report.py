@@ -157,7 +157,7 @@ def gate_rows(r: dict) -> list[tuple[str, str, str]]:
 
 
 def verdict_class(r: dict) -> str:
-    return "muted" if r.get("held") else "good" if r["verdict"].startswith("passed") else ("muted" if r["verdict"] == "not run" else "bad")
+    return "muted" if r.get("held") or r["verdict"] == "not testable here" else "good" if r["verdict"].startswith("passed") else ("muted" if r["verdict"] == "not run" else "bad")
 
 
 CSS = """
@@ -198,7 +198,7 @@ GLOSSARY = """
 def dashboard(settings: dict, night: dict) -> Path:
     results = sorted(gates.all_results(settings), key=lambda r: r["time"], reverse=True)
     fam = gates.family_count(settings)
-    tested = [r for r in results if r["verdict"] != "not run"]
+    tested = [r for r in results if r["verdict"] not in ("not run", "not testable here")]
     passed = [r for r in tested if r["verdict"] == "passed all 4 gates"]
     held = [r for r in tested if r.get("held")]
     p = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -272,6 +272,11 @@ def dashboard(settings: dict, night: dict) -> Path:
                      f"{w['walk_forward'][1]}; nothing from {w['holdout_start']} on (locked holdout). Trial {r['family']['trial']} "
                      f"of the factory family, bar p &lt; {r['family']['sidak_bar']:.4f}.</dd>")
         p.append("</dl>")
+        if "power" in r:
+            pw = r["power"]
+            p.append(f"<p><b>Power check</b> (done before looking at the real history): luck alone typically gives a Sharpe of "
+                     f"{pw['luck_median']:.2f} on these years, and {pw['needed']:.2f} is needed to beat it at p &lt; {pw['threshold']:.4f} "
+                     f"({pw['shuffles']} shuffles). Research expected {pw['expected']:.2f}.</p>")
         if r["gates"]:
             p.append("<div class='tablewrap'><table><tr><th>Gate</th><th>Result</th><th>In plain words</th></tr>")
             for name, status, detail in gate_rows(r):
@@ -355,6 +360,10 @@ def brief(settings: dict, night: dict) -> Path:
     lines += ["", "## Rejections", ""]
     lines += [f"- **{r['spec']['title']}** (`{r['id']}`): {r['verdict']}. {r['reason']}"
               + (f" Against holding: {bench_words(r)}" if "walk_forward" in r else "") for r in rej] or ["None."]
+    weak = [r for r in ran if r["verdict"] == "not testable here"]
+    if weak:
+        lines += ["", "## Not testable here (no trial spent, real history not looked at)", ""]
+        lines += [f"- **{r['spec']['title']}** (`{r['id']}`): {r['reason']}" for r in weak]
     if skipped:
         lines += ["", "## Could not run (no trial spent)", ""] + [f"- `{r['id']}`: {r['reason']}" for r in skipped]
     ps = night["paper"]["strategies"]
