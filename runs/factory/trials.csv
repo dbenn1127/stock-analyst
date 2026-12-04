@@ -1,0 +1,4 @@
+time,trial,id,spec_hash,gate_config,sidak_bar,g1,g2,g3,g4,verdict,reason
+2026-12-04 12:02,1,f004-asset-trend,9393013a2c,37e75fc4,0.050000000000000044,pass 0.69,fail p=0.1447 n=75,,,rejected at gate 2,"10 of the first 75 shuffled histories of the development window did as well, so luck explains it (p at least 0.145, needed < 0.0100)"
+2026-12-04 12:02,2,f001-rsi-dip-spy,ca98ea9a5d,37e75fc4,0.025320565519103666,pass 0.74,fail p=0.0701 n=156,,,rejected at gate 2,"10 of the first 156 shuffled histories of the development window did as well, so luck explains it (p at least 0.070, needed < 0.0100)"
+2026-12-04 12:02,3,f002-vix-curve-spy,adc13c9b2b,37e75fc4,0.016952427508441503,fail 0.16,,,,rejected at gate 1,single spike or no plateau: middle of the best plateau has Sharpe 0.16 (needs 0.5); 52% of settings positive (needs 50%); plateau / best cell 0.25 (needs 0.5); all neighbours positive

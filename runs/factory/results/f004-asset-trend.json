@@ -1,0 +1,233 @@
+{
+ "id": "f004-asset-trend",
+ "spec_hash": "9393013a2c",
+ "spec": {
+  "id": "f004-asset-trend",
+  "title": "Hold each of five big asset classes only while it is above its long-term average",
+  "idea": "Split the sleeve equally across US stocks (SPY), foreign stocks (EFA), Treasury bonds (IEF), gold (GLD) and real estate (VNQ). Hold each one only while its price is above its long-term moving average; that slice sits in cash otherwise. Trades are rare (a few per asset per year).\n",
+  "edge": "Big asset classes trend: bear markets unfold over many months because the forces behind them (recessions, rate cycles, deleveraging) are slow. Stepping out below the average has cut the deep drawdowns while keeping most of the gains. Expect a smaller worst drop more than a higher return. This is sleeve B in research/plans/r14-multi-strategy.md.\n",
+  "who_loses": "Investors who must add to falling assets or hold through them: pension funds rebalancing back to fixed weights, target-date funds, and holders anchored on old prices who sell too slowly.\n",
+  "rule": "trend_ma",
+  "tickers": [
+   "SPY",
+   "EFA",
+   "IEF",
+   "GLD",
+   "VNQ"
+  ],
+  "grid": {
+   "lookback": [
+    100,
+    150,
+    200,
+    250,
+    300
+   ],
+   "band": [
+    0.0,
+    0.01,
+    0.02
+   ]
+  },
+  "fixed": {},
+  "source": "Faber (2007) A Quantitative Approach to Tactical Asset Allocation; Moskowitz, Ooi and Pedersen (2012) Time Series Momentum; Harvey, Rattray and van Hemert (2021) Strategic Risk Management ch. 1 and 4; Concretum Group (2026) GTAA update. Idea R12-2.\n",
+  "shuffle": null
+ },
+ "time": "2026-12-04 12:02",
+ "data_version": "c2985eee5964",
+ "code_hash": "1f8bdfdb4c",
+ "gates": {
+  "g1": {
+   "pass": true,
+   "value": 0.690073884817338,
+   "why": "broad plateau: middle of the best plateau has Sharpe 0.69 (needs 0.5); 100% of settings positive (needs 50%); plateau / best cell 0.95 (needs 0.5); all neighbours positive"
+  },
+  "g2": {
+   "p": 0.14473684210526316,
+   "beats": 10,
+   "perms": 75,
+   "planned": 1000,
+   "stopped_early": true,
+   "threshold": 0.01,
+   "pass": false,
+   "real": 0.690073884817338,
+   "values": [
+    0.0609,
+    0.1178,
+    -0.2002,
+    -0.1805,
+    0.7244,
+    0.3872,
+    -0.3168,
+    0.7681,
+    0.3246,
+    -0.0769,
+    0.1482,
+    1.154,
+    0.6755,
+    0.5046,
+    0.2917,
+    0.2716,
+    0.0003,
+    0.7262,
+    0.3,
+    0.0955,
+    0.5409,
+    0.2527,
+    0.0209,
+    0.1346,
+    0.4825,
+    -0.0485,
+    0.1357,
+    0.817,
+    0.3233,
+    0.2712,
+    -0.4119,
+    0.1527,
+    0.2582,
+    0.1666,
+    -0.3169,
+    -0.1745,
+    -0.013,
+    0.5541,
+    0.4481,
+    0.0425,
+    0.706,
+    -0.4885,
+    -0.0305,
+    0.2755,
+    -0.1728,
+    -0.0794,
+    0.0787,
+    0.3606,
+    0.3527,
+    0.6933,
+    -0.3086,
+    0.5426,
+    0.4101,
+    0.7726,
+    -0.326,
+    0.6842,
+    -0.0637,
+    0.4794,
+    0.4198,
+    0.3905,
+    0.3044,
+    0.4003,
+    0.2698,
+    0.2275,
+    -0.1705,
+    0.6145,
+    0.2433,
+    0.8134,
+    0.6228,
+    -0.1385,
+    0.2228,
+    -0.3888,
+    0.0533,
+    0.5383,
+    0.9041
+   ]
+  }
+ },
+ "verdict": "rejected at gate 2",
+ "reason": "10 of the first 75 shuffled histories of the development window did as well, so luck explains it (p at least 0.145, needed < 0.0100)",
+ "gate_config": "37e75fc4",
+ "windows": {
+  "data_start": "2005-01-03",
+  "dev": [
+   "2006-04-11",
+   "2010-04-13"
+  ],
+  "walk_forward": [
+   "2010-04-14",
+   "2024-11-26"
+  ],
+  "holdout_start": "2024-12-02",
+  "filled_days": 0
+ },
+ "family": {
+  "trial": 1,
+  "sidak_bar": 0.050000000000000044
+ },
+ "grid": {
+  "names": [
+   "lookback",
+   "band"
+  ],
+  "shape": [
+   5,
+   3
+  ],
+  "values": [
+   [
+    100,
+    150,
+    200,
+    250,
+    300
+   ],
+   [
+    0.0,
+    0.01,
+    0.02
+   ]
+  ]
+ },
+ "shuffle": "vol",
+ "sweep": {
+  "deflated_sharpe": {
+   "dsr": 0.8212278995434201,
+   "trials": 15,
+   "luck_sharpe": 0.2518852250216461
+  },
+  "sharpe": [
+   0.412,
+   0.366,
+   0.415,
+   0.455,
+   0.356,
+   0.33,
+   0.676,
+   0.661,
+   0.621,
+   0.617,
+   0.679,
+   0.728,
+   0.564,
+   0.606,
+   0.716
+  ],
+  "sharpe_2x_cost": [
+   0.347,
+   0.292,
+   0.341,
+   0.395,
+   0.293,
+   0.268,
+   0.636,
+   0.612,
+   0.565,
+   0.576,
+   0.646,
+   0.686,
+   0.536,
+   0.576,
+   0.688
+  ],
+  "chosen": {
+   "lookback": 300,
+   "band": 0.02
+  },
+  "chosen_index": 14,
+  "chosen_value": 0.690073884817338,
+  "best_cell": 11,
+  "best_value": 0.7279963806966916,
+  "neighbours_min": 0.6059500424419342,
+  "positive_share": 1.0,
+  "ratio": 0.9479084005293243,
+  "plateau": true,
+  "buy_hold_sharpe": 0.21829714429671215
+ },
+ "minutes": 0.0
+}

@@ -1,0 +1,167 @@
+{
+ "SPY": {
+  "ticker": "SPY",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.08,
+  "below_0.10": 0.13,
+  "below_0.50": 0.57,
+  "mean_p": 0.42719999999999997,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "EFA": {
+  "ticker": "EFA",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.08,
+  "below_0.10": 0.13,
+  "below_0.50": 0.58,
+  "mean_p": 0.46570000000000006,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "IEF": {
+  "ticker": "IEF",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.07,
+  "below_0.10": 0.1,
+  "below_0.50": 0.51,
+  "mean_p": 0.5027999999999999,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "GLD": {
+  "ticker": "GLD",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.01,
+  "below_0.10": 0.05,
+  "below_0.50": 0.43,
+  "mean_p": 0.5606,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "VNQ": {
+  "ticker": "VNQ",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.12,
+  "below_0.10": 0.17,
+  "below_0.50": 0.57,
+  "mean_p": 0.4502999999999999,
+  "watch": true,
+  "gate_config": "37e75fc4"
+ },
+ "XLK": {
+  "ticker": "XLK",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.04,
+  "below_0.10": 0.08,
+  "below_0.50": 0.58,
+  "mean_p": 0.47429999999999994,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "XLF": {
+  "ticker": "XLF",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.04,
+  "below_0.10": 0.13,
+  "below_0.50": 0.54,
+  "mean_p": 0.46279999999999993,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "XLE": {
+  "ticker": "XLE",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.04,
+  "below_0.10": 0.09,
+  "below_0.50": 0.53,
+  "mean_p": 0.4581,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "XLV": {
+  "ticker": "XLV",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.08,
+  "below_0.10": 0.14,
+  "below_0.50": 0.6,
+  "mean_p": 0.4469000000000001,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "XLI": {
+  "ticker": "XLI",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.05,
+  "below_0.10": 0.14,
+  "below_0.50": 0.54,
+  "mean_p": 0.451,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "XLY": {
+  "ticker": "XLY",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.02,
+  "below_0.10": 0.09,
+  "below_0.50": 0.52,
+  "mean_p": 0.4731000000000001,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "XLP": {
+  "ticker": "XLP",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.07,
+  "below_0.10": 0.13,
+  "below_0.50": 0.64,
+  "mean_p": 0.42219999999999996,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "XLU": {
+  "ticker": "XLU",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.05,
+  "below_0.10": 0.13,
+  "below_0.50": 0.54,
+  "mean_p": 0.45710000000000006,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "XLB": {
+  "ticker": "XLB",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.05,
+  "below_0.10": 0.1,
+  "below_0.50": 0.57,
+  "mean_p": 0.4623,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ },
+ "TLT": {
+  "ticker": "TLT",
+  "runs": 100,
+  "perms": 99,
+  "below_0.05": 0.02,
+  "below_0.10": 0.08,
+  "below_0.50": 0.44,
+  "mean_p": 0.5431,
+  "watch": false,
+  "gate_config": "37e75fc4"
+ }
+}

@@ -1,0 +1,166 @@
+{
+ "id": "f002-vix-curve-spy",
+ "spec_hash": "adc13c9b2b",
+ "spec": {
+  "id": "f002-vix-curve-spy",
+  "title": "Hold SPY only while the VIX curve is calm",
+  "idea": "Compare the VIX (expected swings over the next month) with the 3-month VIX. Normally the near-term number is lower. Hold SPY while the average ratio over the last few days is below a threshold, and move to cash when near-term fear rises above longer-term fear.\n",
+  "edge": "An inverted VIX curve marks stress, and stressed markets have had worse and far bumpier returns. Stepping aside trades a little return for much smaller drops.\n",
+  "who_loses": "Nobody obvious loses to this; it is a risk rule more than an edge. Holders who stay invested through stress carry the drawdown this rule avoids, and are paid for it over time. Expect it to fail the tests unless the stress signal really does lead price.\n",
+  "rule": "vix_curve",
+  "tickers": [
+   "SPY"
+  ],
+  "grid": {
+   "lookback": [
+    1,
+    3,
+    5,
+    10,
+    20
+   ],
+   "threshold": [
+    0.85,
+    0.9,
+    0.95,
+    1.0,
+    1.05
+   ]
+  },
+  "fixed": null,
+  "source": "VIX term-structure literature (e.g. Simon and Campasano 2014); the portfolio's market brake uses the same signal",
+  "shuffle": null
+ },
+ "time": "2026-12-04 12:02",
+ "data_version": "c2985eee5964",
+ "code_hash": "1f8bdfdb4c",
+ "gates": {
+  "g1": {
+   "pass": false,
+   "value": 0.16285846630243314,
+   "why": "single spike or no plateau: middle of the best plateau has Sharpe 0.16 (needs 0.5); 52% of settings positive (needs 50%); plateau / best cell 0.25 (needs 0.5); all neighbours positive"
+  }
+ },
+ "verdict": "rejected at gate 1",
+ "reason": "single spike or no plateau: middle of the best plateau has Sharpe 0.16 (needs 0.5); 52% of settings positive (needs 50%); plateau / best cell 0.25 (needs 0.5); all neighbours positive",
+ "gate_config": "37e75fc4",
+ "windows": {
+  "data_start": "2005-01-03",
+  "dev": [
+   "2006-04-11",
+   "2010-04-13"
+  ],
+  "walk_forward": [
+   "2010-04-14",
+   "2024-11-26"
+  ],
+  "holdout_start": "2024-12-02",
+  "filled_days": 0
+ },
+ "family": {
+  "trial": 3,
+  "sidak_bar": 0.016952427508441503
+ },
+ "grid": {
+  "names": [
+   "lookback",
+   "threshold"
+  ],
+  "shape": [
+   5,
+   5
+  ],
+  "values": [
+   [
+    1,
+    3,
+    5,
+    10,
+    20
+   ],
+   [
+    0.85,
+    0.9,
+    0.95,
+    1.0,
+    1.05
+   ]
+  ]
+ },
+ "shuffle": "vol",
+ "sweep": {
+  "deflated_sharpe": {
+   "dsr": 0.19142366711687592,
+   "trials": 25,
+   "luck_sharpe": 0.6300046454040366
+  },
+  "sharpe": [
+   -0.584,
+   -0.011,
+   0.389,
+   0.004,
+   -0.034,
+   -0.791,
+   0.349,
+   0.079,
+   -0.063,
+   -0.022,
+   -0.713,
+   0.053,
+   -0.022,
+   -0.11,
+   -0.024,
+   0.0,
+   0.661,
+   0.16,
+   0.078,
+   0.277,
+   0.0,
+   0.163,
+   0.035,
+   0.03,
+   0.194
+  ],
+  "sharpe_2x_cost": [
+   -0.697,
+   -0.136,
+   0.31,
+   -0.054,
+   -0.051,
+   -0.828,
+   0.291,
+   0.024,
+   -0.091,
+   -0.032,
+   -0.749,
+   0.005,
+   -0.058,
+   -0.13,
+   -0.032,
+   0.0,
+   0.633,
+   0.13,
+   0.067,
+   0.272,
+   0.0,
+   0.133,
+   0.016,
+   0.02,
+   0.192
+  ],
+  "chosen": {
+   "lookback": 20,
+   "threshold": 1.05
+  },
+  "chosen_index": 24,
+  "chosen_value": 0.16285846630243314,
+  "best_cell": 16,
+  "best_value": 0.6612666578739631,
+  "neighbours_min": 0.029636639866272695,
+  "positive_share": 0.52,
+  "ratio": 0.24628259169461078,
+  "plateau": false,
+  "buy_hold_sharpe": 0.009415137102573008
+ },
+ "minutes": 0.0
+}
