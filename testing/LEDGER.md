@@ -1098,3 +1098,39 @@ The data fits the rule as written. A2 still waits on the Sharpe-above-cash chang
 
 **Next:** development's reporting-only fix to the book, my check that it touches no trading
 rule, then Derek's one logged run (test 43).
+
+### 2026-12-04 · Test 43 (the R9-1 book) and sleeve A2 are cleared to run · CODE FROZEN AT 0a4763d
+Written before either run. Development's one commit 0a4763d is checked against the versions I
+reviewed (2621acc for the book, 1913c71 for A2). I ran both modules' tests (13 pass).
+
+**Book.** The diff to `analyst/widebook.py` is entirely in the report section: nothing changed in
+the trading simulator, the inputs, the top-fifth pick, the price tables, the count check, the
+reset rule or `analyst/wide.py`. The buy bar and every trading constant are as counted. The
+report now prints the cost rule on the whole book (1 minus the gain over the matched blend after
+costs / the gain before all trading costs; "no gain before costs" counts as failed) and the stock
+part against the universe only on days the book held stocks, per year invested, as description.
+One change beyond my ask, accepted: the money base of the stock-part description counted money
+sold and re-bought at the same open twice; it now counts it once. Description only, made on
+made-up data, before any result.
+
+**What research expects (plan b932db2, filled in from the counts with no return seen).** Whole
+book against the matched blend about +1.9% a year (wide range +0.8 to +3.0); stock part about
++3.5% a year over the universe after costs; costs a fifth to a quarter of the gain before costs;
+about level with SPY.
+
+**How test 43 is read (all written above, gathered here).** One run, four start days together,
+after costs. Not recommended stand-alone if the whole book trails SPY buy and hold (rule 6).
+Dropped if the whole book does not beat the matched blend, or is at or below zero against it
+after 2015, or costs take more than half the gain before costs. "Beats" needs the average and at
+least three of four start days. Economics, not a significance pass. The program's own gates line
+is not the verdict. Top-2%-against-top-fifth is description: shown higher, shown lower or not
+shown at two standard errors.
+
+**A2.** The change to `analyst/sleeve_a2.py` does what I ruled: Sharpe above the Fed funds rate
+(FRED DFF, each day's rate / 100 / 252, last value carried forward) for the sleeve and SPY, in
+the whole window, both halves, the resampling range and the description tables; yearly return,
+drawdown and worst month untouched; only that Sharpe printed; the run refuses if the rate does
+not cover the window. A half-and-half mix of SPY and cash scores exactly SPY's Sharpe in its
+test. Research expects BXM less 0.5% to show a gap of about -0.15 to -0.25, a drawdown of 65% to
+75% of SPY's and 4 to 5 points a year given up: more likely to miss the rule than meet it. One
+run; if it misses, the options bucket stays at 0% and no other index, window or haircut is tried.
