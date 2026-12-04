@@ -21,20 +21,25 @@ def _zip(sub, own, tr) -> bytes:
 
 def test_parse_keeps_officer_and_director_purchases_only():
     sub = [{"ACCESSION_NUMBER": a, "FILING_DATE": "05-MAR-2015", "DOCUMENT_TYPE": d,
-            "ISSUERTRADINGSYMBOL": "abc.b"} for a, d in [("1", "4"), ("2", "4"), ("3", "4/A"), ("4", "4"), ("5", "4")]]
+            "ISSUERTRADINGSYMBOL": "abc.b"} for a, d in [("1", "4"), ("2", "4"), ("3", "4/A"), ("4", "4"), ("5", "4"), ("6", "4"),
+                                                      ("7", "4")]]
     own = [{"ACCESSION_NUMBER": "1", "RPTOWNERCIK": "0009", "RPTOWNER_RELATIONSHIP": "Director"},
            {"ACCESSION_NUMBER": "2", "RPTOWNERCIK": "0008", "RPTOWNER_RELATIONSHIP": "TenPercentOwner"},
            {"ACCESSION_NUMBER": "3", "RPTOWNERCIK": "0007", "RPTOWNER_RELATIONSHIP": "Officer"},
            {"ACCESSION_NUMBER": "4", "RPTOWNERCIK": "0006", "RPTOWNER_RELATIONSHIP": "Officer"},
            {"ACCESSION_NUMBER": "5", "RPTOWNERCIK": "0005", "RPTOWNER_RELATIONSHIP": "Officer"},
-           {"ACCESSION_NUMBER": "5", "RPTOWNERCIK": "0004", "RPTOWNER_RELATIONSHIP": "Director"}]
+           {"ACCESSION_NUMBER": "5", "RPTOWNERCIK": "0004", "RPTOWNER_RELATIONSHIP": "Director"},
+           {"ACCESSION_NUMBER": "6", "RPTOWNERCIK": "0003", "RPTOWNER_RELATIONSHIP": "Director,TenPercentOwner"},
+           {"ACCESSION_NUMBER": "7", "RPTOWNERCIK": "0002", "RPTOWNER_RELATIONSHIP": "Officer"}]
     tr = [{"ACCESSION_NUMBER": a, "TRANS_DATE": "03-MAR-2015", "TRANS_CODE": c, "TRANS_SHARES": sh,
            "TRANS_PRICEPERSHARE": "10", "TRANS_ACQUIRED_DISP_CD": "A"}
           for a, c, sh in [("1", "P", "2000"), ("2", "P", "2000"), ("3", "P", "2000"), ("4", "P", "500"),
-                           ("5", "P", "5000"), ("1", "S", "2000")]]
+                           ("5", "P", "5000"), ("1", "S", "2000"), ("6", "P", "2000"),
+                           ("7", "P", "600"), ("7", "P", "600")]]
     out = insiders.parse_zip(_zip(sub, own, tr))
-    # 1: director buy kept; 2: 10% owner dropped; 3: amendment dropped; 4: under $10k; 5: joint filing once
-    assert sorted(out["accession"]) == ["1", "5"]
+    # 1: director kept; 2: pure 10% owner dropped; 3: amendment dropped; 4: under $10k; 5: joint filing
+    # once; 6: director who is also a 10% owner kept; 7: two $6k rows make $12k in one filing, kept
+    assert sorted(out["accession"]) == ["1", "5", "6", "7", "7"]
     assert set(out["ticker"]) == {"ABC-B"} and out.loc[out["accession"] == "5", "owner"].item() == "4"
     assert out["trans_date"].iloc[0] == pd.Timestamp("2015-03-03")
 
@@ -64,3 +69,19 @@ def test_matched_row_and_zero_exposure(monkeypatch):
     assert n == 2 and np.isclose(spread, ((0.03 - 0.01) + (0.05 - 0.03)) / 2)
     assert neutral.matched_row(np.array([1, 0, 0, 0, 0, 0, 0.0]), x, bucket) == (0.0, 1)
     assert np.isnan(neutral.matched_row(np.full(7, np.nan), x, bucket)[0])
+
+
+def test_tickers_by_company_id_and_reused_symbols():
+    dates = pd.bdate_range("2013-05-01", "2013-07-30")
+    tickers = pd.Index(["NEWNAME", "OLDSYM", "BBBY", "BBBY_old"])
+    close = np.ones((len(dates), 4))
+    d = pd.Timestamp("2013-06-04")
+    buys = pd.DataFrame({
+        "owner": ["a", "b", "c", "d"], "cik": ["1", "2", "3", "4"],
+        "ticker": ["OLDNAME", "OLDSYM", "BBBY", "TAKEN"], "sec_ticker": ["NEWNAME", "", "", ""],
+        "symbol_taken": [False, False, False, True],
+        "trans_date": [d] * 4, "filing_date": [d] * 4})
+    n = insiders.knowable_buyers(dates, tickers, close, buys, window=5)
+    day = dates.get_loc(pd.Timestamp("2013-06-05"))
+    # by CIK to today's ticker; filed symbol as fallback; a reused symbol (BBBY_old exists) is dropped
+    assert n[day].tolist() == [1, 1, 0, 0]

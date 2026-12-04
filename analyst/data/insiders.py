@@ -9,7 +9,9 @@ holds tab-separated tables; three are used:
 * NONDERIV_TRANS: the stock transactions (date, code, shares, price, acquired or disposed)
 
 Kept: Form 4 transactions with code P (an open-market or private purchase), acquired, by an
-officer or director who is not also a 10% owner, worth at least $10,000 (shares x price). Form
+officer or director (also when they are a 10% owner too; pure 10% owners are left out), from
+filings where that insider bought at least $10,000 in all (large buys are often split over
+several rows). Form
 4/A amendments are left out so a corrected filing isn't counted twice. A filing with several
 reporting owners (joint filings, usually funds or families) counts once, for its first
 eligible owner, so a joint filing can't fake a "cluster".
@@ -18,8 +20,11 @@ Dating: the tables carry the filing date but not the acceptance time, so every p
 counted on the first trading day *after* the filing date. That's a day late for filings
 accepted before 4 pm, never early, so there's no lookahead.
 
-Tickers: the issuer's trading symbol as written on the filing, so delisted companies are
-included. A symbol counts for a panel stock only on days that stock has a price.
+Tickers: by the issuer's SEC company id (CIK) through the SEC's current ticker list, when that
+ticker trades on the day. Otherwise the symbol written on the filing, so delisted companies
+stay, unless the symbol was reused by another company (the panel holds a renamed "X_old"
+listing, or the SEC lists the symbol under a different CIK today), since it could then point
+to the wrong company. Either way a ticker counts only on days it has a price.
 
 Zips are kept in data/raw/sec/form345 (about 80 files, 1-2 GB in all) so a rerun only fetches
 new quarters. The purchases are stored as data/raw/reference/insider_buys, which gives the
@@ -42,7 +47,7 @@ URLS = ("https://www.sec.gov/files/structureddata/data/insider-transactions-data
         "https://www.sec.gov/files/datastandardsinnovation/data/insider-transactions-data-sets/{q}_form345.zip")
 FIRST_QUARTER = (2006, 1)
 MIN_VALUE = 10_000
-COLUMNS = ["accession", "owner", "ticker", "trans_date", "filing_date", "shares", "price", "value"]
+COLUMNS = ["accession", "owner", "cik", "ticker", "sec_ticker", "trans_date", "filing_date", "shares", "price", "value"]
 
 
 def _zip_dir(settings: dict) -> Path:
@@ -81,7 +86,8 @@ def _date(s: pd.Series) -> pd.Series:
 def parse_zip(data: bytes) -> pd.DataFrame:
     """Officer/director open-market purchases of $10k+ in one quarter's zip."""
     z = zipfile.ZipFile(io.BytesIO(data))
-    sub = _table(z, "SUBMISSION", ["ACCESSION_NUMBER", "FILING_DATE", "DOCUMENT_TYPE", "ISSUERTRADINGSYMBOL"])
+    sub = _table(z, "SUBMISSION", ["ACCESSION_NUMBER", "FILING_DATE", "DOCUMENT_TYPE", "ISSUERCIK",
+                                   "ISSUERTRADINGSYMBOL"])
     own = _table(z, "REPORTINGOWNER", ["ACCESSION_NUMBER", "RPTOWNERCIK", "RPTOWNER_RELATIONSHIP"])
     tr = _table(z, "NONDERIV_TRANS", ["ACCESSION_NUMBER", "TRANS_DATE", "TRANS_CODE", "TRANS_SHARES",
                                       "TRANS_PRICEPERSHARE", "TRANS_ACQUIRED_DISP_CD"])
@@ -89,7 +95,7 @@ def parse_zip(data: bytes) -> pd.DataFrame:
         else sub[sub["DOCUMENT_TYPE"].str.strip().str.upper().isin(["FORM 4", "4"])]
     tr = tr[(tr["TRANS_CODE"].str.strip().str.upper() == "P") & (tr["TRANS_ACQUIRED_DISP_CD"].str.strip().str.upper() == "A")]
     rel = own["RPTOWNER_RELATIONSHIP"].str.upper().str.replace(" ", "", regex=False)
-    own = own.assign(ok=(rel.str.contains("DIRECTOR") | rel.str.contains("OFFICER")) & ~rel.str.contains("TENPERCENT"))
+    own = own.assign(ok=rel.str.contains("DIRECTOR") | rel.str.contains("OFFICER"))
     first = own.sort_values(["ACCESSION_NUMBER", "RPTOWNERCIK"]).groupby("ACCESSION_NUMBER", as_index=False).agg(
         owner=("RPTOWNERCIK", lambda c: c[own.loc[c.index, "ok"]].iloc[0] if own.loc[c.index, "ok"].any() else ""))
     first = first[first["owner"] != ""]
@@ -98,10 +104,12 @@ def parse_zip(data: bytes) -> pd.DataFrame:
     price = pd.to_numeric(df["TRANS_PRICEPERSHARE"], errors="coerce")
     out = pd.DataFrame({
         "accession": df["ACCESSION_NUMBER"].str.strip(), "owner": df["owner"].astype(str).str.strip().str.lstrip("0"),
+        "cik": df["ISSUERCIK"].str.strip().str.lstrip("0") if "ISSUERCIK" in df else "", "sec_ticker": "",
         "ticker": df["ISSUERTRADINGSYMBOL"].str.strip().str.upper().str.replace(".", "-", regex=False),
         "trans_date": _date(df["TRANS_DATE"]), "filing_date": _date(df["FILING_DATE"]),
         "shares": shares, "price": price, "value": shares * price})
-    out = out[(out["value"] >= MIN_VALUE) & (out["ticker"] != "") & out["trans_date"].notna() & out["filing_date"].notna()]
+    total = out.groupby("accession")["value"].transform("sum")  # one insider per filing (see above)
+    out = out[(total >= MIN_VALUE) & (out["value"] > 0) & (out["ticker"] != "") & out["trans_date"].notna() & out["filing_date"].notna()]
     return out[COLUMNS].reset_index(drop=True)
 
 
@@ -136,6 +144,15 @@ def fetch(settings: dict) -> pd.DataFrame:
         frames.append(part)
         print(f"  {i}/{len(qs)} {q}: {len(part):,} purchases")
     out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=COLUMNS)
+    from analyst.data.sectors import TICKERS_URL
+    resp = http.get(session, TICKERS_URL, headers=headers, limiter=limiter)
+    http.check(resp)
+    sec = pd.DataFrame(resp.json().values())
+    now = dict(zip(sec["cik_str"].astype(str), sec["ticker"].astype(str).str.upper().str.replace(".", "-", regex=False)))
+    out["sec_ticker"] = out["cik"].astype(str).map(now).fillna("")
+    owner_of = sec.assign(t=sec["ticker"].astype(str).str.upper().str.replace(".", "-", regex=False)
+                          ).drop_duplicates("t").set_index("t")["cik_str"].astype(str)
+    out["symbol_taken"] = out["ticker"].map(owner_of).fillna(out["cik"]).astype(str) != out["cik"].astype(str)
     out = out.drop_duplicates(["accession", "owner", "trans_date", "shares", "price"]).sort_values(
         ["ticker", "trans_date"]).reset_index(drop=True)
     store.save(out, _path(settings))
@@ -174,13 +191,22 @@ def knowable_buyers(dates: pd.DatetimeIndex, tickers: pd.Index, close: np.ndarra
         return out
     b = buys[~routine_flags(buys)]
     col = pd.Series(np.arange(m), index=tickers)
-    b = b[b["ticker"].isin(tickers)]
-    if not len(b):
-        return out
     di = dates.searchsorted(b["filing_date"].dt.normalize().to_numpy(), side="right")  # the next trading day
-    tj = col[b["ticker"]].to_numpy()
     ok = (di < n) & (b["filing_date"] >= dates[0]).to_numpy()
-    ok[ok] &= np.isfinite(close[di[ok], tj[ok]])  # the symbol must be trading then
+    trading = lambda t: np.array([ok[i] and t[i] in col.index and np.isfinite(close[di[i], col[t[i]]])  # noqa: E731
+                                  for i in range(len(t))], dtype=bool)
+    sec_t = (b["sec_ticker"] if "sec_ticker" in b else pd.Series("", index=b.index)).fillna("").astype(str).to_numpy()
+    filed = b["ticker"].astype(str).to_numpy()
+    reused = {str(t).split("_")[0] for t in tickers if "_" in str(t)}  # e.g. BBBY_old: the symbol now means another firm
+    taken = (b["symbol_taken"] if "symbol_taken" in b else pd.Series(False, index=b.index)).fillna(False).to_numpy(bool)
+    use_sec = trading(sec_t)
+    use_filed = ~use_sec & trading(filed) & ~np.isin(filed, list(reused)) & ~taken
+    if not (use_sec | use_filed).any():
+        return out
+    chosen = np.where(use_sec, sec_t, filed)
+    ok = use_sec | use_filed
+    tj = np.zeros(len(b), dtype=int)
+    tj[ok] = col[chosen[ok]].to_numpy()
     ev = pd.DataFrame({"di": di[ok], "tj": tj[ok], "owner": b["owner"].to_numpy()[ok]})
     first = ev.groupby(["tj", "owner"])["di"].apply(np.sort)  # each insider's knowable days, per stock
     for (j, _), days in first.items():

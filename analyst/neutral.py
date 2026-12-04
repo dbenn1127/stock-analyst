@@ -228,20 +228,28 @@ def run(settings: dict, spec: str, sign: float = 1.0, horizon: int = 21, start: 
         rows = rows[rows["neutral"].notna()]  # periods before the flag's data starts are left out
         f = rows["flagged"]
         exposure = (f"- flagged names per period: median {f.median():.0f}, fewest {f.min()}, most {f.max()}\n"
-                    f"- periods with fewer than {MIN_MATCHED} flagged names (counted as zero): "
-                    f"{(~rows['exposed']).mean():.0%} ({int((~rows['exposed']).sum())} of {len(rows)})\n")
+                    f"- periods with {MIN_MATCHED} or more flagged names (active): {rows['exposed'].mean():.0%} "
+                    f"({int(rows['exposed'].sum())} of {len(rows)}); the rest count as zero\n")
     if se_only:  # the noise level only, so a test can be sized without seeing its result
         if log:
             raise SystemExit("--se-only can't be logged as a test.")
         col = "raw" if select else "neutral"
         x = rows[col].dropna()
-        sd = float(x.std(ddof=1))
-        se = sd / np.sqrt(len(x))
+        zero_filled = ""
+        if matched and len(rows):  # headline: active periods only, as the expected edge assumes
+            zx = x
+            x = rows.loc[rows["exposed"], col].dropna()
+            zsd = float(zx.std(ddof=1))
+            zero_filled = (f"- zero-filled, all {len(zx)} periods (for reference): SD {pct(zsd)}, "
+                           f"SE {pct(zsd / np.sqrt(len(zx)))}\n")
+        sd = float(x.std(ddof=1)) if len(x) > 1 else np.nan
+        se = sd / np.sqrt(len(x)) if len(x) > 1 else np.nan
         kind = "Bucket-matched flagged-group" if matched else "Raw flagged-group" if select else "Style-neutral"
         text = (f"# Noise level only: {spec}\n\n{kind} spread per "
                 f"{horizon}-day period, before costs. Mean, t and p are hidden on purpose.\n\n" + exposure +
-                f"- periods: {len(x)}\n- SD per period: {pct(sd)}\n- SE of the average: {pct(se)}\n"
-                f"- an edge of {pct(2.5 * se)} would show at t = 2.5, {pct(3.0 * se)} at t = 3.0\n")
+                f"- periods{' (active only)' if matched else ''}: {len(x)}\n- SD per period: {pct(sd)}\n"
+                f"- SE of the average: {pct(se)}\n"
+                f"- an edge of {pct(2.5 * se)} would show at t = 2.5, {pct(3.0 * se)} at t = 3.0\n" + zero_filled)
         print(text)
         out = {"periods": len(x), "sd": sd, "se": se}
         if matched and len(rows):
