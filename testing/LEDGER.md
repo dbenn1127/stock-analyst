@@ -178,3 +178,11 @@ exposure. Killed if at or below zero at either read. Bar: Sidak over 3 trials (p
 across the two reads (p < 0.0085 at each), so the 12-month look can't pass an idea on a lucky
 year. With about 52 weekly periods by month 12, the first read is mainly a kill-or-continue check;
 a pass is realistic only at 24 months.
+
+### Book results use 4 rebalance offsets (R12-3, 2026-12-04)
+Which day a monthly book rebalances can move its yearly return by several points on luck alone. So
+every G4 book result is reported as four books, each starting on a different day of the
+rebalance cycle (spread evenly across it), counted as **one** test. The headline is their average
+(equivalent to one book split into four staggered parts), shown with the best and worst offset. A
+result that only works on some offsets is treated as luck. Scope: end-of-day strategies only (Derek,
+2026-12-04); intraday ideas are parked.
