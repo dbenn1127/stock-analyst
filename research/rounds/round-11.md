@@ -52,3 +52,12 @@ A working paper on how trading costs and order flow behave **within the day**, u
 - **R11-X2, intraday order-flow signals (parked):** a minutes-scale idea that needs tick data. Under the speed rule it belongs to the intraday phase, if Derek starts one.
 
 Source: an author-posted SSRN working paper (public). Only our summary is stored.
+
+## Fourth item: "The Impact of Volatility Targeting" (Harvey et al. 2018)
+
+This is the journal-article version of the book's chapter 3, by the same Man Group team. It adds the practical details needed to freeze R11-1:
+- **Estimate:** volatility from daily returns with exponentially fading weights. Any half-life from 10 to 90 days gave about the same Sharpe ratio (0.48–0.51, against 0.40 unscaled, US stocks 1927–2017).
+- **Cost:** about 1–5 round trips a year of the overall exposure, so costs barely register.
+- **Catch for us:** their version **borrows to hold more than 100%** when markets are calm. Ours holds cash only, so it can only cut exposure. Expect most of the benefit to come as smaller crashes rather than higher return. Later studies found the return gain unreliable outside the stock market itself (Cederburg et al. 2020).
+
+**R11-1 frozen rule** (used only once a buy signal passes): stock exposure = the smaller of 100% and target ÷ estimated volatility of the universe index (20-day half-life). The target is the index's median volatility over its full history. Exposure changes only when it moves by more than 10 points. Judged on drawdown and Sharpe in G4.
