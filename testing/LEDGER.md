@@ -24,7 +24,7 @@ This file is the human-readable judgement on top of it.
 6. **Does the book beat simply buying the S&P 500?** Every portfolio-level (G4) verdict shows two
    benchmarks: the equal-weight universe (what the signal is measured against) and buy-and-hold
    SPY with dividends reinvested and one round trip of cost (Derek, 2026-12-04). A strategy that
-   trails SPY after costs and tax-free compounding isn't worth running, whatever its edge.
+   trails SPY after costs is not worth running, whatever its edge over the universe.
 
 ## Test budget
 
