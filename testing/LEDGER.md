@@ -452,3 +452,78 @@ Written before Derek's run, so the reading can't bend to the output:
 6. **Earlier tests.** If more than 5% of liquid-half rows change in any year, tests 39 and 40 get
    a note. They are not rerun.
 If 1 to 4 hold, `python -m analyst wide --log` is cleared as tests 41 and 42.
+
+### 2026-12-04 · Run with the dollar-volume fix (free) · TEST 41 STILL NOT CLEARED: 2 OF MY 4 RULES FAILED
+Derek's run on build 010efcf, data version 2c679b757a5c. No result was shown. Read against the
+rules written before the run (entry above).
+
+| rule | outcome |
+| --- | --- |
+| 1. Slope for 2x to 10x splits within 0.15 of zero | **Failed as written**: -0.20 (10x to 100x: -0.19). See below. |
+| 2. At most 60 unclear tickers | Held: 17. |
+| 3. Trillion-dollar names gone from the listing check | **Failed**: WFT, KEG, IGOI, PACD, DCAR, SDRL_old, GRTUF are still there, plus DCIX. DRYS is gone only because it was dropped. |
+| 4. R9-1: SE at or below 0.12%, rules as written | Held: SE 0.09% over 154 periods (R13-6 0.08%); matched rule applied (+0.21%, 1,703 unmatched stocks out); nothing blanked or left out; fund rule applied (63 tickers out). |
+
+So the test is not cleared. I wrote the rules so the reading couldn't bend, and it doesn't.
+
+**What the run did establish.**
+- The vendor's volume is split-adjusted for nearly everything: 3,106 forward splits give a slope
+  of 0.05, and Apple's 2010 volume is in today's shares. The negative slope on reverse splits
+  means trading picks up after a reverse split. It cannot come from as-traded volume, which
+  would push the slope towards +1. My rule should have been one-sided; it is restated below.
+- The dividend part of the fix is real and large. The old number shrank past dollar volume for
+  every later dividend, so 868 tickers were understated by more than 2x and 7-10% of liquid-half
+  rows a year were missing before 2015. That is fixed and stays.
+- **Tests 39 and 40 ran on a liquid half that differs by 2-13% of rows a year.** Both failed
+  and are not rerun; the note is here as promised.
+
+**What went wrong with the split part.** Reading each ticker's basis from the jump in volume
+around its splits is too noisy. Volume really does change by several-fold around reverse splits
+(measured spread 1.1 to 2.5, against the 0.5 the build assumed). Three kinds of error follow:
+- Wrongly read "as traded": Acorda (ACOR), a real mid-cap biotech whose old numbers were
+  plausible, lost 2,180 of 3,100 universe days. Probably also EIGR, ALBO, TGC. That drops a
+  future loser from its own past, which is the hindsight I refused in the exclusions.
+- "Unclear" and dropped: DryShips, which really was heavily traded in 2007-2010.
+- Not caught: WFT, KEG, IGOI and the others above still show impossible numbers. For IGOI
+  neither reading is possible, so that data is simply bad.
+- Separately, RGSE, CHFS, SPEX, EGLE_old and UVXY are on the documented basis yet their new number
+  is far above the old one, so our own reading of splits from the two price series over-counts
+  for some tickers.
+
+**Size.** The 40 worst tickers account for about 11,000 liquid-half days out of roughly 7
+million, so the whole split tail is a fraction of a percent of rows. It is small. It still gets
+fixed before a test that can't be rerun, and the next reading rule is about bounding it rather
+than getting every ticker right.
+
+**Asked of development (version 2).**
+- Keep the dividend fix. Default every ticker to the documented basis.
+- Use the as-traded reading only when the documented-basis number is impossible and the
+  as-traded one is not. The jump score is reported, not used on its own.
+- Neither reading possible: dollar volume missing, ticker named in the report.
+- The documented-basis number must not depend on our own split detection where the vendor's two
+  series already agree (the RGSE group).
+- Print per year the share of liquid-half rows on specially treated tickers, and a year-by-year
+  timeline for ACOR, DRYS, WFT, KEG, IGOI, PACD, DCIX, RGSE, UVXY, CHFS and AAPL.
+
+**How the next run will be read (written before it).**
+- A. No size group's slope above +0.15. (Restated one-sided after seeing this output; no
+  returns were involved.)
+- B. No stock with an SEC company id in the listing check's "over $15B a day" or "more than
+  SPY" catches.
+- C. Liquid-half rows on specially treated tickers (as traded or missing): at most 0.5% in
+  every year from 2009 to 2024.
+- D. No ticker is read as traded or left missing while its documented-basis number is possible.
+  Acorda must be back on the documented basis.
+- E. R9-1: SE at or below 0.12%, every rule applied as written, nothing left out.
+If A to E hold, `python -m analyst wide --log` is cleared as tests 41 and 42. Tickers with mild
+errors that no rule can see (a small stock overstated by 10x or so) remain; my estimate is about
+0.2% of names, which moves the average of a bucket by roughly 0.01% a period.
+
+**Fund rule: my premise was wrong.** I assumed a fund with no ISIN was a foreign line. Most of
+the 63 are real US funds and notes that later closed (FNGA, UKW, RKH, SJH and others); the vendor
+just has no ISIN for them. The rule was set before the count and stays as written, so they are
+out of R9-1's rows. That is a small tilt towards surviving funds: 63 mostly short-lived tickers
+among about 1,470 names a period, and funds carry none of the model's company information.
+
+**Warrants, units and rights rule: approved.** 129 members; the 40 most traded are all warrants,
+units, rights or when-issued lines. Development can switch it on with version 2.
