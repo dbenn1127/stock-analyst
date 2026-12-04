@@ -813,3 +813,95 @@ What that means for this ledger:
   then, before the first pick that counts; picks made in the meantime never count.
 - Still worth keeping, as plain record-keeping and not as a test: every write-up dated and
   committed before the outcome is known, and the price on that day written down.
+
+### 2026-12-04 · How test 43 (the R9-1 20-stock book, G4) will be read · WRITTEN BEFORE IT IS BUILT
+Development's reading of the plan's book, sent to me and to research before building on
+synthetic data: 21-day rebalance cycle, four books starting 0, 5, 10 and 16 days into it; ranked
+on test 41's rows with test 41's yearly models; buy the top 20, never swap a holding inside the
+top 60, sell one outside it only if the best unused top-20 candidate's expected return beats its
+own by more than twice the round trip (rank turned into return by one slope per test year, fitted
+on that year's training rows); sold at the second rebalance after the buy decision (42 days) even
+if still top 20; the account's standard sizing (20 slots, volatility scaling, name and sector
+caps, stress brake); no stop; avoid list blocks buys only.
+
+Design choices in that list are research's and must be confirmed in the plan before any real-data
+run, so that no second version is asked for later.
+
+**Swap rule (correction of my first note to development).** I told development the rule would
+need a rank gap of about half the scale. That was wrong: I had used return per unit of forecast
+percentile. Development's slope is the training rows' realized return on realized rank (about
+0.3 per 21 days), applied to the forecast, which is a predicted rank in a narrow range around
+0.5. A 0.5% hurdle is then a forecast gap of about 0.017, and how far down the ranking that
+reaches depends on how spread out the forecasts are on real data, which nobody has seen. This
+conversion treats the forecast as perfectly calibrated; out of sample, forecasts are usually
+spread too wide, so the rule will trade somewhat more than break-even. That is a cost risk the
+book carries, not a testing problem. It is frozen as development wrote it; the run prints the
+slope per year and exits by reason.
+
+**Backstop ruling (research asked; decided on text written before test 41's result).** The
+plan's line "with a 42-day backstop" can be read two ways: (i) at 42 days sell only if the name
+ranks 21 to 60, keep it if still top 20; (ii) sell at 42 days whatever its rank. Research meant
+(i) and said plainly that (i) is the more favourable reading and that it has seen G1. **Ruling:
+(ii), the literal reading.** The record before the result says so: idea R5-2 is "hold_rank band +
+max hold ~2x horizon"; the experiment template for this exit design sets `extend_if_high: false`
+with the comment "the band does the extending"; and test 40's book, the one earlier book with
+this exit, ran with `hold_days: 42` and `extend_if_high: false`. The `extend_if_high` default
+that is on belongs to the older conviction-score books, not to this design. Counting the 42 days
+from the buy decision (development's choice) follows the plan's words "2x the 21-day label";
+test 40's code counted from the fill and in effect fired at 63 days, which was an artefact. A
+name sold at the backstop is not re-bought that day and can be at the next rebalance, as the
+existing code does. If research wants reading (i), it is a new exit design with its own test,
+after this one.
+
+**How I will read the one run:**
+- Headline: the average of the four offsets, net of the cost model, 2012 to the start of the
+  holdout. All four offsets shown.
+- "Beats" the equal-weight universe or buy-and-hold SPY means the average is ahead **and** at
+  least three of the four offsets are ahead. Split offsets are read as luck.
+- Research's drop rules, written 2026-12-04 before the build: dropped as designed if the average
+  does not beat the equal-weight universe after costs over the whole period; or is at or below
+  zero against it after 2015; or costs take more than half of the gross gain over the universe.
+- Rule 6: if it trails SPY after costs it is not recommended stand-alone; a sleeve role is R14's
+  rule to decide.
+- It is economics, not a significance pass. A 20-stock book can't reach the Sidak bar (power
+  check), so no result here "proves" the book. It is still logged and counts as test 43.
+- Conventions unchanged from tests 37 to 40: cash earns nothing, delisting handling as in
+  `portfolio.py`, universe benchmark as before. Average cash share is reported, because the brake
+  and volatility scaling hold cash and that moves the SPY comparison.
+- One run. No unlogged look at the book on real data. No exit, sizing or threshold variants.
+- Order: delay check read, then development's frozen commit recorded here, then the run.
+
+### 2026-12-04 · Delay check on test 41 (free, not a test) · THE PASS STANDS
+Derek's run of `python -m analyst wide --delay 1` (code ba9baf6, reviewed by me before the run),
+data version 030bd9924f60, the same as the counted run; the setup matched or it would have
+stopped. Every input was read one extra trading day late, in training and test rows alike.
+
+| | counted run (test 41) | inputs one day late |
+| --- | --- | --- |
+| R9-1 spread per 21 days | +0.39%, t 4.26 | **+0.35%, t 3.79** (SE 0.09%, 154 periods) |
+| R9-1 after 2015 | +0.33% | +0.31% |
+| R13-6 composite | +0.10%, t 1.36 | +0.11%, t 1.39 |
+
+Rule written before the run: below +0.19% the pass is suspended for a leak hunt; at or above, the
+pass stands and is no stronger. **+0.35% is above +0.19%, so the pass stands.** About nine tenths
+of the spread survives a day's delay. That is what slow information looks like (quarterly
+financials, insider windows of 21 and 63 days), and the small drop is in line with the few fresh
+inputs losing a day (5-day relative strength, 8-Ks in the last 5 days). An input that peeked a
+day ahead would have lost most of the spread.
+
+What this does and does not show:
+- It rules out the most common leak, an input dated one day too early. It does not rule out a
+  leak with a longer reach (a value restated months later and stored under its first date, or
+  survivorship in which companies have data). Those were covered by the survivor rule, the
+  matched-company rule and my reading of the code, not by this check.
+- The delayed number is not a result and replaces nothing. The tested model is the model.
+- A practical point for the paper record: the edge does not depend on acting the same evening.
+  A day's delay costs about a tenth of it.
+
+**Next:** development freezes the G4 book; I record its commit here; then Derek's one run of
+test 43, read by the rules in the entry above.
+
+**Sleeve A2 note.** The same command ran the Cboe check: free history for the PUT index (from
+1991) and the BXM index (from 2002) can be pulled on Derek's machine. That is the data Derek's
+rule for A2 needs. A2 is still unjudged; research and development prepare its run under the
+risk-tool rule as frozen.
