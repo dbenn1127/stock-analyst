@@ -30,6 +30,9 @@ Probability-weighted value: $ (x% vs price) · Bull gain ÷ bear loss:
 Dilution (share count 3 years ago vs now) · going concern · related-party deals · auditor change ·
 promotional press · insider selling · debt maturities in the next 2 years
 
+## News checked (last 60 days, plus the same day)
+Date checked · sources · items found (date, what, does it change the values?) · or "nothing found"
+
 ## Liquidity
 Days of volume a $20k position needs:
 

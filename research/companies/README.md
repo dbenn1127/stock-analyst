@@ -88,6 +88,21 @@ write-up covers:
 - **red flags** checked: dilution history, going-concern language, related-party deals, auditor
   changes, promotional press releases, insider selling
 - **liquidity**: average dollar volume and how many days a $20k position takes to exit
+- **recent news** (required, Derek 2026-12-04): see "News check" below
+
+#### News check (every write-up, every recheck, and the same day as any recommendation)
+
+1. **Last 60 days:** search the ticker plus "stock" and the month. Record every item that could move
+   the value: guidance changes, analyst rating or target changes, lawsuits or regulator probes,
+   acquisitions, executive departures, big insider or fund sales, customer wins or losses.
+2. **Same day:** before any recommendation or answer about price, search again for today's and
+   yesterday's news. If the stock moved more than 3% that day, find out why before replying.
+3. **Sources, in this order:** the company's own press releases and 8-Ks (investor relations page);
+   Investing.com, Reuters, Yahoo Finance and Nasdaq.com news for the ticker; the stockanalysis.com
+   news tab. Plaintiff law-firm "investigation" alerts are routine after big drops. Note them, but
+   they matter only if a real suit or regulator action follows.
+4. **Write it down:** a "News checked" line in the write-up (date, sources, what was found, and
+   whether it changes the values). "Nothing found" is recorded too.
 
 ### 4. Decide
 
@@ -134,6 +149,9 @@ company size, including large established companies. Same write-up, same bull, b
 values, same 30% and 3-to-1 bars. Theme picks are cohort 2 in the logs.
 
 ## Changelog
+
+- 2026-12-04 (evening): recent-news check made a required step (Derek), after a same-day NOW
+  news item was missed.
 
 - 2026-12-04: process proposed; judging rules from the testing lead added. Batch 0 is practice
   and never counts. Later the same day Derek chose ideas only: the formal F4 trial rules were
