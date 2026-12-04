@@ -23,3 +23,13 @@ def test_sector_runup_is_relative_to_the_universe(panel):
     per_sector = x.T.groupby(sectors).first().T.dropna(how="all")
     # some sectors beat the universe and some lag it on the same day
     assert ((per_sector.max(axis=1) > 0) & (per_sector.min(axis=1) < 0)).mean() > 0.5
+
+
+def test_dividend_days_reads_ex_dates_not_splits():
+    import pandas as pd
+    idx = pd.bdate_range("2020-01-01", periods=6)
+    raw = pd.DataFrame({"A": [50.0, 50, 49, 49, 24.5, 24.5]}, index=idx)
+    # adjusted: a $0.50 dividend on day 2, a 2-for-1 split on day 4, back-adjusted to today's basis
+    adj = pd.DataFrame({"A": [50 * 0.99 / 2, 50 * 0.99 / 2, 49 / 2, 49 / 2, 24.5, 24.5]}, index=idx)
+    ex = lib.dividend_days(raw, adj)["A"].tolist()
+    assert ex == [False, False, True, False, False, False]

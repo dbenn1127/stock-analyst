@@ -181,7 +181,8 @@ def _cmd_sweep(s, a):
 
 def _cmd_portfolio(s, a):
     from analyst import experiments
-    experiments.run_portfolio(s, a.file, a.vary, a.note, holdout=a.holdout, force=a.force, book_for=a.book_for)
+    experiments.run_portfolio(s, a.file, a.vary, a.note, holdout=a.holdout, force=a.force, book_for=a.book_for,
+                                offsets=a.offsets)
 
 
 def _cmd_holdout(s, a):
@@ -316,6 +317,8 @@ def main(argv=None) -> None:
     p.add_argument("--force", action="store_true")
     p.add_argument("--book-for", type=int, metavar="TEST",
                    help="log as the economics (G4) of test TEST, kind book, not counted as a new test")
+    p.add_argument("--offsets", type=int, default=4,
+                   help="with --book-for and rebalance_days > 1: average this many start days across the cycle (R12-3)")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_portfolio)
 

@@ -150,6 +150,9 @@ def test_book_for_logs_economics_without_a_new_test(settings, tmp_path):
     assert res.test_no == before
     out = experiments.run_portfolio(settings, str(exp), book_for=res.test_no)
     assert out[0].kind == "book" and out[0].test_no == res.test_no
+    assert out[0].metrics["offsets"] == [0, 2, 5, 8]  # R12-3: four start days across a 10-day cycle
+    assert out[0].metrics["offset_cagr_worst"] <= out[0].metrics["cagr"] <= out[0].metrics["offset_cagr_best"] + 0.01
+    assert "Each start day on its own" in out[0].tables
     assert runlog.tests_so_far(settings) == before
     with pytest.raises(SystemExit):
         experiments.run_portfolio(settings, str(exp), book_for=before + 5)

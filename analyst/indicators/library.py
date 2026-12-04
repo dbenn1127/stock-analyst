@@ -399,6 +399,27 @@ def news_long_horizon(p, window=21):
     return (_news(p, "months").rolling(window, min_periods=1).sum() / n.where(n > 0)).where(p.close.notna())
 
 
+# --- dividends (research R12-4, context for R9-1) -------------------------------------------------
+def dividend_days(close_raw: pd.DataFrame, close: pd.DataFrame, lo=2e-4, hi=0.2) -> pd.DataFrame:
+    """True on ex-dividend days, read from the adjustment factor (raw close / adjusted close): on an
+    ex-date it drops by about dividend / price. Drops under `lo` are rounding; over `hi` are splits."""
+    q = (close_raw / close).ffill()
+    step = q / q.shift(1)
+    return (step < 1 - lo) & (step > 1 - hi)
+
+
+@indicator(family="fundamental")
+def paid_dividend(p, window=252):
+    """1 if the stock went ex-dividend in the last `window` trading days, else 0 (point-in-time by
+    ex-date; needs raw closes, so blank on data without them). Use raw as context."""
+    if p.close_raw is None:
+        return pd.DataFrame(np.nan, index=p.dates, columns=p.tickers)
+    ex = dividend_days(p.close_raw, p.close).astype("float32")
+    seen = p.close.notna().astype("float32").rolling(window, min_periods=1).sum()
+    out = (ex.rolling(window, min_periods=1).max() > 0).astype("float32")
+    return out.where(p.close.notna() & (seen >= min(window, 63)))
+
+
 # --- sector bubble signs (research R11-7, Greenwood, Shleifer & You 2019; for R9-1, used raw) -----
 def _sector_weights(p):
     """Previous day's market cap (XBRL) as weights; 252-day average dollar volume where there's no

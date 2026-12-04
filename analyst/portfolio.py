@@ -64,7 +64,7 @@ def _cfg(settings: dict, overrides: dict | None = None) -> dict:
     return cfg
 
 
-PLAN_KEYS = {"hold_days", "hold_rank", "band_exit", "buy_rank", "veto", "rebalance_days", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
+PLAN_KEYS = {"hold_days", "hold_rank", "band_exit", "buy_rank", "veto", "rebalance_days", "rebalance_offset", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
              "extend_if_high", "exit_conviction", "min_conviction"}
 
 
@@ -80,6 +80,7 @@ def plan_overrides(exp: dict) -> dict:
           veto: [avoid_list]          # never buy a name whose indicator reads 1 that day
           hold_days: 20               # time limit, a backstop when band_exit is on
           rebalance_days: 21          # trade only every 21 trading days (stops still act daily)
+          rebalance_offset: 5         # first trade 5 days into the cycle (book results average several offsets)
 
     Order of precedence: settings.yaml, then the plan, then --vary / --set on the command line.
     """
@@ -134,6 +135,7 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
         raise SystemExit("band_exit needs hold_rank (e.g. 60 for 20 slots).")
     buy_rank = cfg.get("buy_rank")
     every = int(cfg.get("rebalance_days") or 1)
+    offset = int(cfg.get("rebalance_offset") or 0) % every
     first_day = None
     vetoes = cfg.get("veto") or []
     if isinstance(vetoes, str):
@@ -263,7 +265,7 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
         order = np.lexsort((-cev, -cconv))
         rank_today = {j: r for r, j in enumerate(cj[order], start=1)} if hold_rank else {}
         first_day = d if first_day is None else first_day
-        rebalance = (d - first_day) % every == 0  # between rebalances only stops act
+        rebalance = (d - first_day) % every == offset  # between rebalances only stops act
         exits = {}
         for j, h in book.items():
             conv_now = today.get(j, 0.0)
@@ -351,6 +353,53 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
     risk_now, alerts, breaches = _risk(panel, cfg, daily, book, Cf, d, beta, R)
     metrics = _metrics(daily, trades, panel, labels)
     return SimResult(daily, trades, holdings, risk_now, alerts, metrics, cfg, breaches, orders)
+
+
+def offsets_for(every: int, n: int) -> list[int]:
+    """`n` starting days spread evenly across a rebalance cycle of `every` days (fewer if the cycle is short)."""
+    return sorted({round(k * every / n) for k in range(n)}) if every > 1 else [0]
+
+
+def staggered(panel, labels, pred, settings: dict, overrides: dict | None = None, n: int = 4):
+    """Research R12-3: one book split into equal tranches that rebalance on days spread evenly across
+    the cycle, so a result doesn't hang on which day the calendar happened to start. Returns the
+    combined result (each tranche a 1/k share of the money) and a table of each offset on its own."""
+    overrides = dict(overrides or {})
+    every = int(_cfg(settings, overrides).get("rebalance_days") or 1)
+    offs = offsets_for(every, n)
+    sims = [simulate(panel, labels, pred, settings, {**overrides, "rebalance_offset": o}) for o in offs]
+    if len(sims) == 1:
+        return sims[0], None
+    k = len(sims)
+    idx = sims[0].daily.index
+    num = [c for c in sims[0].daily.columns if c != "benchmark" and pd.api.types.is_numeric_dtype(sims[0].daily[c])]
+    daily = sum(s.daily[num].reindex(idx) for s in sims) / k
+    for c in ("equity", "cash"):
+        daily[c] = sum(s.daily[c].reindex(idx) for s in sims) / k  # k tranches of 1/k of the money each
+    daily["drawdown"] = daily["equity"] / daily["equity"].cummax() - 1
+    daily["stress"] = sims[0].daily["stress"].reindex(idx)
+    daily["benchmark"] = sims[0].daily["benchmark"]
+    tr = []
+    for o, s in zip(offs, sims):
+        if len(s.trades):
+            t = s.trades.copy()
+            for c in ("value", "cost", "pnl", "shares"):
+                if c in t:
+                    t[c] = t[c] / k
+            t["offset"] = o
+            tr.append(t)
+    trades = pd.concat(tr, ignore_index=True).sort_values("date", kind="stable") if tr else sims[0].trades
+    metrics = _metrics(daily, trades, panel, labels)
+    by_offset = pd.DataFrame([{"offset (days)": o, "per yr": s.metrics["cagr"], "Sharpe": s.metrics["sharpe"],
+                               "max DD": s.metrics["max_drawdown"], "p": s.metrics["p"]}
+                              for o, s in zip(offs, sims)]).set_index("offset (days)")
+    metrics["offsets"] = offs
+    metrics["offset_cagr_best"] = float(by_offset["per yr"].max())
+    metrics["offset_cagr_worst"] = float(by_offset["per yr"].min())
+    first = sims[0]
+    params = {**first.params, "rebalance_offset": offs}
+    return SimResult(daily, trades, first.holdings, first.risk_now, first.alerts, metrics, params,
+                     first.breaches, first.orders), by_offset
 
 
 def _orders_table(sells, buys, book, tickers, Cf, C, d, sectors, conv_today: dict) -> pd.DataFrame:
