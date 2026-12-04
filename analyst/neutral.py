@@ -204,7 +204,7 @@ def run(settings: dict, spec: str, sign: float = 1.0, horizon: int = 21, start: 
         select: bool = False, log: bool = False, note: str = "", se_only: bool = False,
         matched: bool = False) -> dict:
     from analyst import runlog
-    from analyst.data.panel import load_panel
+    from analyst.data.panel import data_stamp, load_panel
     from analyst.diagnostics import md_table, save_report
     from analyst.features import feature
     from analyst.labels import compute_labels
@@ -249,7 +249,8 @@ def run(settings: dict, spec: str, sign: float = 1.0, horizon: int = 21, start: 
                 f"{horizon}-day period, before costs. Mean, t and p are hidden on purpose.\n\n" + exposure +
                 f"- periods{' (active only)' if matched else ''}: {len(x)}\n- SD per period: {pct(sd)}\n"
                 f"- SE of the average: {pct(se)}\n"
-                f"- an edge of {pct(2.5 * se)} would show at t = 2.5, {pct(3.0 * se)} at t = 3.0\n" + zero_filled)
+                f"- an edge of {pct(2.5 * se)} would show at t = 2.5, {pct(3.0 * se)} at t = 3.0\n" + zero_filled
+                + f"\n{data_stamp(panel)}\n")
         print(text)
         out = {"periods": len(x), "sd": sd, "se": se}
         if matched and len(rows):

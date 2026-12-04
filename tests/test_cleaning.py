@@ -70,3 +70,31 @@ def test_market_average_ignores_bad_prints():
     vals.iloc[2, 0] = 9.0  # one stock "gains" 900% on a bad print
     dirty = winsorized_row_mean(vals, members)
     assert abs(dirty.iloc[2] - clean.iloc[2]) < 0.0005
+
+
+def test_unused_cache_files_are_removed_and_used_ones_kept(tmp_path):
+    import os
+    import time
+
+    import pandas as pd
+
+    from analyst import store
+
+    old, used, fresh = tmp_path / "features" / "a" / "old", tmp_path / "features" / "a" / "used", tmp_path / "labels" / "fresh"
+    for stem in (old, used, fresh):
+        store.save(pd.DataFrame({"x": [1.0]}), stem)
+    week_ago = time.time() - 7 * 86400
+    for stem in (old, used):
+        for p in store._paths(stem):
+            if p.exists():
+                os.utime(p, (week_ago, week_ago))
+    store.touch(used)  # read again today
+    n, freed = store.prune_unused(tmp_path, days=5)
+    assert n == 1 and freed > 0
+    assert not store.exists(old) and store.exists(used) and store.exists(fresh)
+    store.save(pd.DataFrame({"x": [1.0]}), tmp_path / "gone" / "only")
+    for p in store._paths(tmp_path / "gone" / "only"):
+        if p.exists():
+            os.utime(p, (week_ago, week_ago))
+    store.prune_unused(tmp_path, days=5)
+    assert not (tmp_path / "gone").exists()  # empty folders go too

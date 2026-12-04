@@ -93,5 +93,43 @@ def prune(folder: str | Path, match, keep: int = 2) -> int:
     return removed
 
 
+def touch(stem: str | Path) -> None:
+    """Mark a cache entry as just used (sets its modification time to now), so `prune_unused` and
+    `prune` keep what is still being read. Only for cache files: data files are versioned by
+    their modification time and must never be touched."""
+    import os
+
+    for p in _paths(Path(stem)):
+        if p.exists():
+            try:
+                os.utime(p)
+            except OSError:
+                pass
+
+
+def prune_unused(folder: str | Path, days: float = 5.0) -> tuple[int, int]:
+    """Delete cache files under `folder` not written or read (see `touch`) in the last `days` days,
+    and any folders left empty. Returns (files removed, bytes freed). A cache entry is keyed on
+    the data version, so after the data changes the old entries are never read again."""
+    import time
+
+    folder = Path(folder)
+    if not folder.exists():
+        return 0, 0
+    cutoff = time.time() - days * 86400
+    removed = freed = 0
+    for p in sorted(folder.rglob("*"), key=lambda q: len(q.parts), reverse=True):  # deepest first
+        try:
+            if p.is_file() and p.suffix in (".parquet", ".pkl") and p.stat().st_mtime < cutoff:
+                freed += p.stat().st_size
+                p.unlink()
+                removed += 1
+            elif p.is_dir() and not any(p.iterdir()):
+                p.rmdir()
+        except OSError:
+            continue
+    return removed, freed
+
+
 def stable_hash(*parts) -> str:
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()

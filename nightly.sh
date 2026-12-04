@@ -20,3 +20,4 @@ else
   python -m analyst news score
 fi
 python -m analyst events update
+python -m analyst cache-prune                   # drop cache files not used in 5 days (old data versions)

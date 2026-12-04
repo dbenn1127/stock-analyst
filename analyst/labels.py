@@ -90,6 +90,8 @@ def compute_labels(panel) -> Labels:
         for name, obj in (("fwd", fwd), ("bench", bench), ("excess", excess)):
             store.save(obj, root / name)
         store.prune(root.parent, lambda name: True, keep=2)
+    for name in ("fwd", "bench", "excess"):
+        store.touch(root / name)  # still in use
     for obj in (fwd, bench, excess):
         obj.index = pd.DatetimeIndex(obj.index)
     return Labels(fwd=fwd, bench=bench, excess=excess, cost=_cost_frame(panel), horizon=h)
