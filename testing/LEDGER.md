@@ -121,3 +121,20 @@ Edge needed per period for t = 2.5 (the research rule for spending a test):
 ### Exit rule for new tests (Derek, 2026-12-04)
 Signal-based exits (R5-2): sell when a name leaves the hold band, with a time backstop. Each test
 uses that one exit design, written into its spec beforehand; exits aren't tuned per test.
+
+### 2026-12-04 · Cost audit, combo_v1 top 20 a day (`costcheck`, free) · KEEP THE COST MODEL
+99% of picks are $50M+ names, charged 10 bps a round trip. Spread estimated from daily prices:
+27 bps (Abdi-Ranaldo), 35 bps (Corwin-Schultz). The yearly Abdi-Ranaldo numbers swing from 0 to
+75 bps, so for very liquid stocks these estimators mostly pick up volatility, not the spread (both
+run high when prices swing). They give no evidence that the cost model overcharges, so there is no
+case to lower it. If anything, 10 bps is on the cheap side for volatile years. Costs stay as set,
+and the "costs doubled" gate stays as the guard. The fixed calibration now warns on flat folds:
+2010, 2011 and 2014 for combo_v1.
+
+### 2026-12-04 · Neutral power check (`testing/power.py --neutral`, free) · GATE FOR TEST 41 NOT MET YET
+Standard error per 21 days of the style-neutral top-quintile spread: random 0.04%, rel_volume 0.06%,
+atr_pct 0.12%, ret 20d 0.14%, ma_ratio 0.19%. Neutralizing cut the noise by more than half for the
+volatility signal, but much less for momentum-type signals. Round 6 spends test 41 (R6-2 composite)
+only if its SE is 0.10% or lower. For a composite that leans on momentum-type parts, 0.10-0.15% is
+more likely, which would put its expected t near 1.7-2.5. The composite's own SE should be measured,
+with its average hidden so the pre-registration stays clean, before deciding.
