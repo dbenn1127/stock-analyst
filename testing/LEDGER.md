@@ -1017,11 +1017,16 @@ days. Asked: count the universe only on days the book has money in stocks, and s
 year invested (whole period, after 2015, each start day, before and after costs). Found by
 reading the code, before any number exists.
 
-**How the cost rule is read, written now.** "Costs take more than half the gain before costs" =
-1 minus (stock part after costs against the universe) / (stock part before costs against the
-universe), both measured as fixed above. SPY parking costs are inside the whole-book comparison
-with the matched blend, which has no costs. The program's own list of "gates" in the report
-(including Sharpe against SPY) is not the verdict; the reading rules above are.
+**How the cost rule is read (corrected the same hour, before the count check came back).** I
+first wrote it on the stock part alone. Research pointed out its plan wrote rule 3 on the whole
+book, which also counts the cost of moving money in and out of SPY and is a little harder to
+pass. The written, stricter version is the rule: "costs take more than half the gain before
+costs" = 1 minus (whole book after costs minus the matched blend) / (whole book before all
+trading costs minus the matched blend), four books together, yearly rates. If the book before
+costs does not beat the blend, the rule counts as failed. The stock-part version (1 minus stock
+part after costs against the universe / before costs against the universe) is printed beside it
+as description. The program's own list of "gates" in the report (including Sharpe against SPY)
+is not the verdict; the reading rules above are.
 
 **Next:** Derek runs the count check once; I apply the reset rule; the bar is then frozen.
 
