@@ -1241,3 +1241,38 @@ last price.
   written first, and a new counted test. The forward paper record and the single holdout look
   are still ahead and unchanged.
 - Test count is 43. Test 44 needs p < 0.00117.
+
+### 2026-12-04 · Test 43 addendum · THE FAIRER SIZE OF THE EDGE IS ABOUT 2 POINTS A YEAR, NOT 4 (research's caveat, accepted)
+Research pointed out, the same hour as the verdict, something I should have flagged myself. The
+drop rules named the equal-weight universe (8.0% a year) as the yardstick for the stock part. But
+the model only ranks the liquid half of the universe, and the report's own description line,
+"every ranked name, equal weight, before costs", earned 10.5% a year. So about 2.5 of the stock
+part's 4.3 points over the universe came from the pool the model fishes in, not from its picks.
+
+| per year, 2012-2024 | |
+| --- | --- |
+| Equal-weight universe (the yardstick the rules named) | 7.99% |
+| Every name the model ranked, equal weight, before costs | 10.51% |
+| The book's stock part, before costs | 12.95% |
+| The book's stock part, after costs | 12.29% |
+| Stock part over its own pool, before / after costs | about +2.4 / +1.8 |
+
+For the whole book, a blend built from the pool instead of the universe would have earned about
+1.5 points more (59% in stocks times 2.5), so the book is about +1.0% a year ahead of that fairer
+blend rather than +2.5, and costs are about a third of the gain rather than 17%. These are my
+arithmetic from the printed lines, not printed figures; the pool line resets monthly with no
+costs, which flatters it slightly.
+
+**What changes and what does not.**
+- The verdict by the written rules stands in both halves. The rules named the universe before
+  the run and are not re-read against another yardstick afterwards, in either direction. On the
+  fairer yardstick no drop rule would trip by my arithmetic (still ahead, costs under half), but
+  after-2015 and per-start-day figures on it do not exist and are not being computed: the run is
+  spent and a second look is not allowed.
+- Rule 6 is untouched: the book trails SPY.
+- Every statement of the edge's size from this run should say about 2 points a year per dollar
+  in stocks, not 4. Test 41 measured about 4.7 points a year for the whole top fifth against
+  like stocks before costs; the book kept roughly half of that, which is within its noise (about
+  2 points a year either way).
+- Rule from now on: a book is compared with the pool its model ranks from, never with a wider
+  universe. I reviewed this report's code and did not catch that the two differed.
