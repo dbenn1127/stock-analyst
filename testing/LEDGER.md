@@ -813,3 +813,36 @@ What that means for this ledger:
   then, before the first pick that counts; picks made in the meantime never count.
 - Still worth keeping, as plain record-keeping and not as a test: every write-up dated and
   committed before the outcome is known, and the price on that day written down.
+
+### 2026-12-04 · How test 43 (the R9-1 20-stock book, G4) will be read · WRITTEN BEFORE IT IS BUILT
+Development's reading of the plan's book, sent to me and to research before building on
+synthetic data: 21-day rebalance cycle, four books starting 0, 5, 10 and 16 days into it; ranked
+on test 41's rows with test 41's yearly models; buy the top 20, never swap a holding inside the
+top 60, sell one outside it only if the best unused top-20 candidate's expected return beats its
+own by more than twice the round trip (rank turned into return by one slope per test year, fitted
+on that year's training rows); sold at the second rebalance after the buy decision (42 days) even
+if still top 20; the account's standard sizing (20 slots, volatility scaling, name and sector
+caps, stress brake); no stop; avoid list blocks buys only.
+
+Design choices in that list are research's and must be confirmed in the plan before any real-data
+run. Two behave differently from how they sound, and research was told now so that no second
+version is asked for later: the swap rule needs a rank gap of about half the scale, so most exits
+will be the 42-day backstop; and the backstop sells names still in the top 20.
+
+**How I will read the one run:**
+- Headline: the average of the four offsets, net of the cost model, 2012 to the start of the
+  holdout. All four offsets shown.
+- "Beats" the equal-weight universe or buy-and-hold SPY means the average is ahead **and** at
+  least three of the four offsets are ahead. Split offsets are read as luck.
+- Research's drop rules, written 2026-12-04 before the build: dropped as designed if the average
+  does not beat the equal-weight universe after costs over the whole period; or is at or below
+  zero against it after 2015; or costs take more than half of the gross gain over the universe.
+- Rule 6: if it trails SPY after costs it is not recommended stand-alone; a sleeve role is R14's
+  rule to decide.
+- It is economics, not a significance pass. A 20-stock book can't reach the Sidak bar (power
+  check), so no result here "proves" the book. It is still logged and counts as test 43.
+- Conventions unchanged from tests 37 to 40: cash earns nothing, delisting handling as in
+  `portfolio.py`, universe benchmark as before. Average cash share is reported, because the brake
+  and volatility scaling hold cash and that moves the SPY comparison.
+- One run. No unlogged look at the book on real data. No exit, sizing or threshold variants.
+- Order: delay check read, then development's frozen commit recorded here, then the run.
