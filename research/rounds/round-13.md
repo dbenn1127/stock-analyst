@@ -21,3 +21,19 @@ Derek shared a standard table of seven factors. Here's where each one stands, an
 **What we do instead:** all of these become inputs to the R9-1 model, which is tested once. A simple equal-weight version of the same combination (R13-6) is reported next to it as a benchmark, so we'll still see how the plain composite did, without spending a trial. If the trees can't beat the simple composite, we use the simple one.
 
 **The next test stays R8-1 (insider clusters).** It's the only idea with expected t above 3 that uses information the table doesn't have.
+
+## Alt-data table (Derek, 2026-12-04)
+
+The test for each: is there a free or cheap source with history back to about 2008 that includes dead companies, and does it work for a daily, long-only book?
+
+| Data | Source and history | Evidence | Verdict |
+|---|---|---|---|
+| Insider buying (Form 4) | SEC, free, 2003+, includes dead companies | Strong | **Already the next test (R8-1)** |
+| Estimate revisions | EODHD Fundamentals plan ($59.99/mo) gives **today's** estimates only; history is paid (IBES, Estimize) | Strong historically, widely used now | **Only if you upgrade:** we'd start saving nightly snapshots, usable in about 3 years (R13-7). The same plan has past consensus at each earnings report, which would sharpen the earnings-drift input |
+| Supply chain | Customers named in 10-Ks: free from 2004, with an LLM reading them (~$20) | Strong in the 1980s–2000s, weaker since publication | **Backlog (R13-9)**, after R8-1, as a model input |
+| Short interest | FINRA, free, twice a month, but only 5 years of free history for listed stocks | Heavily shorted stocks lag; that's mostly useful for avoiding | **Model input, collected from now** (R13-8). "Squeeze setups" have no solid evidence |
+| Options flow | Paid services, short history | Mostly short-side and fast | **Drop**; the EODHD options probe (R9-2) covers the useful end-of-day part |
+| Dark pool prints | FINRA, free, weekly, 2–4 weeks late | Weak | **Drop** |
+| AAII, put/call | Free, deep history | Times the whole market, which hasn't proved reliable | **Drop** for the picker |
+| Satellite | Hedge-fund prices | Real, but not affordable | **Drop** |
+| Social sentiment | Paid or scraped | Fast, small stocks | **Drop**; live news (R7-4) covers this ground |
