@@ -1134,3 +1134,38 @@ not cover the window. A half-and-half mix of SPY and cash scores exactly SPY's S
 test. Research expects BXM less 0.5% to show a gap of about -0.15 to -0.25, a drawdown of 65% to
 75% of SPY's and 4 to 5 points a year given up: more likely to miss the rule than meet it. One
 run; if it misses, the options bucket stays at 0% and no other index, window or haircut is tried.
+
+### 2026-12-04 · Sleeve A2 (covered calls, BXM less 0.5% a year) · DID NOT MEET THE RISK-TOOL RULE
+One run of `sleeve-a2 --log` by Derek (code 0a4763d, data version 030bd9924f60), 2006-01-04 to
+2024-11-29, 4,756 days. Risk-tool family: one of its three trials is used.
+
+| part of the rule | needed | result | |
+| --- | --- | --- | --- |
+| Sharpe above cash minus SPY's, whole window | -0.10 or better | -0.22 (0.32 against 0.54) | missed |
+| the same, 2006-2015 | -0.25 or better | -0.11 | met |
+| the same, 2016-2024 | -0.25 or better | -0.36 (0.39 against 0.76) | missed |
+| worst drawdown | no more than 67% of SPY's | 73% (-40.5% against -55.2%) | missed |
+| worst month | better than SPY's | -15.1% against -16.5% | met |
+
+Yearly return 5.3% against SPY's 10.7%: 5.4 points a year given up. Resampling range of the
+Sharpe gap -0.35 to -0.07.
+
+**Reading.** Three of five parts missed, so the sleeve does not pass. It did cut risk somewhat
+(a shallower worst drawdown and a slightly better worst month), but it gave up half of SPY's
+return to do it, so per unit of risk it was clearly worse, and worse still since 2016. It came
+out where research expected before the run (gap -0.15 to -0.25, drawdown 65% to 75% of SPY's, 4
+to 5 points given up).
+
+**Did the Sharpe-above-cash ruling decide it? No.** The drawdown part does not use Sharpe and
+missed on its own. The whole-window gap missed by 0.12, and the ruling moves the gap by about
+0.03 to 0.04 by my earlier arithmetic.
+
+**Checks on the run.** The fund PBP (from 2007-12-20) earned 0.14 points a year less than BXM
+less the haircut over the same days, so the 0.5% haircut was about right and not too small.
+PUT less the haircut, shown as description from 2007: Sharpe above cash 0.41 against SPY's 0.53,
+drawdown -37.4%. It gets no verdict and is not a second try.
+
+**What follows (written before the run, research plan and ledger).** The options bucket stays
+at 0% and its money stays in SPY. A2 is not rerun on another index, window or haircut. A
+different option strategy would be a new idea with its own written expectation and its own place
+in the count; with A2 used, the risk-tool family has two trials left (sleeves A and B).
