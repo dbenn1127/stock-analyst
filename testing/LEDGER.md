@@ -297,3 +297,129 @@ after review, with a reason.
      harmless.
   3. The noise run must be repeated after the exclusions.
 - **R13-6 (simple composite)**: SE 0.08%; it rides with R9-1 as a counted second row.
+
+### 2026-12-04 · R9-1 design amendment (after the noise run, before any result)
+Research amended the R9-1 plan after seeing only its noise level (SE), never its result:
+- **Phase-in masking.** The accounting (XBRL) family tripped the survivor rule only in 2009 and
+  2010, while XBRL was being phased in. Its features are now blank for every row before 2011 and
+  stay in afterwards. A feature that is blank for everyone on a day can't tell the model who
+  survived. A family that trips in any later year is still dropped, and the test refuses to run if
+  anything is dropped.
+- **Matched-company rule.** If "matched to an SEC company" alone predicts returns against similar
+  stocks by more than about 0.05% a period, unmatched stocks leave the training rows, test rows and
+  comparison buckets. Funds stay.
+- `wide --log` refuses to run unless these settings and the exclusions file are identical to the
+  last noise run. Expected spread restated at +0.30%; gate SE 0.12% or lower on the clean rerun.
+
+### 2026-12-04 · Factory, first real run (factory trials 1-3) · ALL REJECTED
+f004 asset trend: gate 1 pass (Sharpe 0.69 vs 0.22 for holding, 2006-2010), gate 2 fail (10 of 75
+shuffles did as well). f001 RSI dip on SPY: gate 1 pass (0.74), gate 2 fail (10 of 156). f002 VIX
+curve: gate 1 fail, as expected for a risk rule under this null. Size check: about 5.5% of no-edge
+p-values at or below 0.05 across 15 instruments; only VNQ (12%) is flagged.
+
+**Power finding and rulings.** On a 4-year window the shuffled-history "best plateau" reaches a
+Sharpe near 1.0 one time in a hundred, so only a development Sharpe above about 1.0 can pass. A
+real slow rule sits near 0.7, and a longer window doesn't fix that.
+- Slow ideas (f003, f005, f006, f007, f008) leave the factory queue. They are **parked, not moved**
+  to the risk-tool family: f007 is sleeve A under another name and the others are trend rules like
+  sleeve B, so adding them would be picking the best of several versions.
+- The three finished trials stand whatever is changed later. The window stays at 4 years.
+- **Power check before a trial is spent:** the shuffles are run first without computing the
+  real-order result. A spec is tested only if the expected Sharpe research wrote in it beforehand
+  is at or above the level the shuffles reach at the trial's bar. Otherwise it is marked "not
+  testable here" and costs no trial.
+- A spec marked "not testable here" may not come back under a new id with a higher expected
+  Sharpe. The same idea returns only with a changed rule or instrument and new published evidence
+  named in the spec. Raising the number alone is treated as a spent trial.
+
+### 2026-12-04 · Risk-tool rule corrected (before any sleeve was judged)
+My first rule asked for the lower end of the 90% range of (sleeve Sharpe minus SPY Sharpe) to be
+above -0.10. With about 19 years of data that range is roughly plus or minus 0.2 to 0.4 wide, so
+the rule could only be met by a sleeve beating SPY's Sharpe by 0.1 to 0.3. That is an edge claim,
+which risk tools don't make, and no amount of our data could show it. The corrected rule asks what
+the data can answer. It is easier to pass than the first one, and it is recorded as such. The only
+related number seen before this change is f004's gate-1 Sharpe above.
+
+A sleeve (A, A2, B; the family stays at these three) passes as **"consistent with the published
+evidence, and it cut risk in our data"** when all of these hold:
+1. Sharpe minus SPY's is -0.10 or better over the whole period, and -0.25 or better in each half
+   (2006-2015 and 2016-2024). The bootstrap range is shown beside it so nobody reads it as proof.
+2. Its worst drawdown is no more than two thirds of SPY's, and its worst month is better.
+3. Its yearly return minus SPY's is reported. Giving up more than 2 points a year is flagged for
+   Derek to decide; it is a price, not a failure.
+A pass never reads "proven". These sleeves are adopted on long published histories; our data is
+only asked whether it contradicts them.
+
+### 2026-12-04 · Clean morning run (free) · TEST 41 NOT CLEARED: DOLLAR VOLUME IS ON THE WRONG BASIS
+Derek reran the morning checks with HSBA and SBER excluded (data version 6a3e28798021). No result
+was shown; every figure below is a noise level or a data check.
+
+**The four agreed conditions were met.**
+- Noise level: R9-1 SE 0.10% over 154 periods (gate 0.12%); expected +0.30% would show at t about
+  3.0. R13-6 SE 0.08%.
+- Matched-company check: matched minus unmatched stocks +0.20% a period (SE 0.17%). That is
+  outside the pre-set 0.05% band, so by the plan's rule the 1,716 unmatched stocks left the rows
+  (funds stay). Unmatched stocks are 86-100% later-delisted in every year, so this removes a
+  hindsight channel. The cost is a universe slightly tilted to survivors; the effect on the
+  bucket average is about 0.02% a period (9% of names x 0.20%), small against 0.30%.
+- Survivor table: nothing blanked and nothing left out. The amendment expected the accounting
+  family to be blank before 2011. With the unmatched stocks gone, the pre-registered table (all
+  names) no longer trips, so the rule as written blanks nothing. The stocks-only table still
+  shows a gap in 2009 (17% against 22%) and 2010 (54% against 66%). That gap is the SEC's
+  size-based phase-in of XBRL, which was public at the time, and it is gone by 2011, before the
+  first test year. Accepted as written; research accepts it too.
+- Exclusions reviewed: see below.
+
+**Why the test is still not cleared.** The review of the 37 suggested exclusions found a data
+problem that is not about foreign listings. Eleven of them (DRYS, IGOI, PACD, WFT, PSTV, NVIV,
+DCAR, KEG, FBNK, OCNW, OCHTQ, probably SDRL_old) are real US companies that later did very large
+reverse splits. The panel computes dollar volume as the adjusted close times the vendor's volume
+(`analyst/data/panel.py:88`, `analyst/data/eodhd.py:346`). For these names the product is
+impossible ($3.3 trillion a day for DryShips), so price and volume are not on the same split
+basis for at least some tickers. Only the extreme cases were caught (over $15B a day); milder
+ones are invisible in this report. Dollar volume decides three things:
+1. the $5M universe filter,
+2. the liquid half that every style-neutral test (39, 40, and 41) ranks inside,
+3. the `turnover` feature in R9-1 (share volume over shares outstanding).
+A stock that will reverse-split later (usually a future loser) gets an inflated past dollar
+volume; later forward splits and dividends push the other way. That is hindsight in who is
+eligible, and possibly in a model feature. Its size is unknown, and test 41 can't be rerun once
+its result is seen, so it is fixed first. Research raised the same point independently.
+
+**Asked of development (free, no returns):**
+- A volume-basis check: around each split, is the vendor's share volume as traded or
+  split-adjusted? Then, per year, how many liquid-half rows and universe rows change when dollar
+  volume is rebuilt as traded (raw close x shares as traded), and how many `turnover` values
+  differ by more than 2x.
+- The fix: dollar volume as traded everywhere it is used, `turnover` on one basis.
+- This is a correction to how "20-day dollar volume" is measured, made after seeing only noise
+  levels. The plan's other settings don't change.
+
+**Exclusions decided (wrong series, not a company we could have traded):**
+- Approved, foreign lines or test symbols with no ISIN and no SEC company id, and dates that
+  don't match the US company named: HVN, KLS, KDH, ISA, CELSIA, CMPC, HAI, TNI, CDO, TNT, PVX,
+  ISF-CL, ZBZZT. From the wider no-id list: PVD, VGS, DXP (labelled funds, so they were still in
+  R9-1's rows), ZAZZT, IVL, NIND, HUMANSOFT, MABANEE, BOUBYAN, NLMK, PLZL, BDO, KAHOT, DMC_old,
+  SHA, EOAN, UCG. Spliced series: ACL (not Alcon after 2011), GEG_old, RENX_old.
+- **Not approved: the reverse-split US companies above, and GRTUF until the fix shows what it
+  is.** They were real and tradable. Removing them would delete known future losers from history,
+  which is hindsight of its own. Their dollar volume gets fixed instead.
+- Not common stock (warrants, units, baby bonds: LHC-WS, LHC-UN, BAC-WS-A, BAC-WS-B, C-WS-A,
+  ACIC-WS, DTY, PCGU and others like them): to be removed by a rule on security type, not by a
+  hand list. They have no SEC id, so they are already outside R9-1's rows.
+- 847 other members have no ISIN and no SEC id. They are outside R9-1's rows by the matched rule.
+  They still sit in the universe average other tests use; better matching is development's to
+  improve over time, and the count of fund-labelled lines with no ISIN is to be printed.
+
+**Before `wide --log` (tests 41 and 42):** the fix and the approved exclusions are in, one more
+morning run, and on that run: SE at or below 0.12%, the matched check and survivor table read
+again with the rules as written, nothing left out.
+
+**Earlier tests.** Tests 36-40 used the old dollar volume. They all failed and are not rerun. If
+the volume check shows the liquid half changed by more than a few percent of rows, tests 39 and
+40 get a note here saying so.
+
+**Fund-labelled lines with no ISIN (threshold set before the count is seen).** If more than 25
+such tickers were ever in the universe, all of them leave R9-1's rows by rule. At 25 or fewer,
+the testing lead reads the names and the foreign ones go in the exclusions file. Research wrote
+this exception into the plan the same day.
