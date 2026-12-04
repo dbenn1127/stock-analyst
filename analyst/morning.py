@@ -5,13 +5,11 @@ stopping at the first error, with one combined report to paste back.
     python -m analyst morning       # this alone
 
 Steps (none spends a test: nothing is logged, no run, portfolio or holdout):
-1. news-probe: how far back EODHD news goes (R7-1), about 1,800 API calls, 5-10 min
-2. fetch-filings: 8-K dates, only if not downloaded yet, 10-20 min
-3. fetch-insiders: SEC Form 4 purchases (R8-1), about 80 quarterly zips (1-2 GB), 20-40 min
-   the first time, a minute after that
-4. neutral insider_cluster --matched --se-only: the R8-1 noise level, mean hidden, 5-10 min
-5. fetch-xbrl: company financials as first filed (R8-2 data, no test), 1-1.5 GB, 30-60 min
-   the first time, then a coverage table by year
+1. listing check: universe members on non-US exchanges or in non-USD currencies, 4 API calls, 2-5 min
+2. 8-K timing: acceptance hours in Eastern time (EDGAR stamps are UTC), from the stored data, 1 min
+3. insider dates: purchases dropped for impossible transaction dates, from the stored data, 1 min
+4. neutral insider_cluster:min_insiders=1 --matched --se-only: the R8-1b noise level, mean hidden, 5-10 min
+5. fetch-xbrl and fetch-filings run only if their data is missing
 """
 from __future__ import annotations
 
@@ -40,23 +38,40 @@ class _Tee(io.TextIOBase):
 
 def _steps(settings: dict) -> list[tuple[str, callable]]:
     from analyst import neutral
-    from analyst.data import filings, insiders, newsprobe, xbrl
+    from analyst.data import filings, insiders, listingcheck, xbrl
 
     def need_filings():
-        if filings.load_8k(settings) is not None:
+        f = filings.load_8k(settings)
+        if f is None:
+            f = filings.fetch(settings)
+        else:
+            filings._report(f, {}, None)
+        return {"filings": len(f)}
+
+    def insider_dates():
+        raw = insiders.store.load(insiders._path(settings))
+        if raw is None:
+            return {"purchases": len(insiders.fetch(settings))}
+        bad = insiders.bad_dates(raw)
+        kept = raw[~bad]
+        print(f"Stored purchases: {len(raw):,}. Dropped at load for impossible transaction dates (after the "
+              f"filing date, or more than 2 years before it): {int(bad.sum()):,} ({bad.mean():.2%}).")
+        print(f"Transaction dates now run {kept['trans_date'].min():%Y-%m} to {kept['trans_date'].max():%Y-%m}; "
+              f"filing dates {kept['filing_date'].min():%Y-%m} to {kept['filing_date'].max():%Y-%m}.")
+        return {"dropped": int(bad.sum())}
+
+    def need_xbrl():
+        if xbrl.load(settings) is not None:
             print("Already downloaded; skipped.")
             return {"skipped": True}
-        return {"filings": len(filings.fetch(settings))}
+        return xbrl.fetch(settings), xbrl.coverage(settings)
 
-    def insider_se():
-        out = neutral.run(settings, "insider_cluster", horizon=21, se_only=True, matched=True)
-        return out
-
-    return [("R7-1 news depth probe", lambda: newsprobe.run(settings)["summary"]),
-            ("8-K filings", need_filings),
-            ("SEC insider purchases", lambda: {"purchases": len(insiders.fetch(settings))}),
-            ("R8-1 noise level (SE only)", insider_se),
-            ("SEC XBRL financials (data only)", lambda: (xbrl.fetch(settings), xbrl.coverage(settings)))]
+    return [("Listing check (non-US names in the universe)", lambda: listingcheck.run(settings)),
+            ("8-K timing in Eastern time", need_filings),
+            ("Insider transaction dates", insider_dates),
+            ("R8-1b noise level (SE only)",
+             lambda: neutral.run(settings, "insider_cluster:min_insiders=1", horizon=21, se_only=True, matched=True)),
+            ("SEC XBRL financials (only if missing)", need_xbrl)]
 
 
 def run(settings: dict) -> Path:

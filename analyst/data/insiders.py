@@ -179,6 +179,10 @@ def fetch(settings: dict) -> pd.DataFrame:
     out["symbol_taken"] = out["ticker"].map(owner_of).fillna(out["cik"]).astype(str) != out["cik"].astype(str)
     out = out.drop_duplicates(["accession", "owner", "trans_date", "shares", "price"]).sort_values(
         ["ticker", "trans_date"]).reset_index(drop=True)
+    bad = bad_dates(out)
+    print(f"Dropped {int(bad.sum()):,} purchases ({bad.mean():.2%}) whose transaction date is after the filing "
+          f"date or more than 2 years before it (typos such as year 0013).")
+    out = out[~bad].reset_index(drop=True)
     store.save(out, _path(settings))
     if links:
         sym = pd.concat(links, ignore_index=True).groupby(["cik", "symbol"]).agg(
@@ -194,8 +198,22 @@ def fetch(settings: dict) -> pd.DataFrame:
     return out
 
 
+MAX_LAG_DAYS = 730  # a transaction dated more than 2 years before its filing is a typo (seen: year 0013)
+
+
+def bad_dates(buys: pd.DataFrame) -> pd.Series:
+    """True where the transaction date is after the filing date or more than 2 years before it.
+    Filing date stays the signal date either way; these rows are dropped because the typo makes
+    routine-trader checks and the 'last 21 days' windows unreliable."""
+    lag = (buys["filing_date"] - buys["trans_date"]).dt.days
+    return lag.isna() | (lag < 0) | (lag > MAX_LAG_DAYS)
+
+
 def load(settings: dict) -> pd.DataFrame | None:
-    return store.load(_path(settings))
+    df = store.load(_path(settings))
+    if df is None:
+        return None
+    return df[~bad_dates(df)].reset_index(drop=True)
 
 
 def routine_flags(buys: pd.DataFrame) -> pd.Series:

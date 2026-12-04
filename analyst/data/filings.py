@@ -12,9 +12,11 @@ Limits worth knowing:
 * Tickers are matched to SEC company ids through the SEC's *current* ticker list, so
   companies that have since delisted get no filings. Those stocks read as "no 8-K known".
   `fetch-filings` prints the coverage, and `filing_coverage` marks covered stocks.
-* EDGAR's acceptanceDateTime is stored with a "Z" suffix but is Eastern time. The fetch
-  prints the spread of acceptance hours so this can be checked (earnings cluster just after
-  4 pm and before 9:30 am Eastern; in UTC they would sit 4-5 hours later).
+* EDGAR's acceptanceDateTime ends in "Z" and is UTC: on real data the hours peak at 20-21h,
+  which is just after 4 pm Eastern. `eastern()` converts it to New York time (daylight saving
+  included). The fetch prints the spread of Eastern hours so this can be checked (earnings
+  cluster just after 4 pm and before 9:30 am). A stamp of exactly midnight UTC has no real time
+  and counts as after the close on its filing date, the safe side for lookahead.
 
 Stored as data/raw/reference/filings_8k, so refreshing it gives the panel a new data
 version and every cached feature is recomputed once.
@@ -34,6 +36,17 @@ from analyst.data.sectors import SUBMISSIONS_URL, TICKERS_URL
 PAGE_URL = "https://data.sec.gov/submissions/{name}"
 FORMS = ("8-K", "8-K/A")
 CLOSE_ET = 16  # filings accepted at or after 4 pm Eastern are knowable the next trading day
+
+
+def eastern(accepted: pd.Series, filing_date: pd.Series | None = None) -> tuple[pd.Series, pd.Series]:
+    """(timestamp in New York time, known-time flag) from EDGAR's UTC acceptanceDateTime. Missing or
+    midnight-UTC stamps fall back to the filing date with the flag False (treat as after the close)."""
+    utc = pd.to_datetime(accepted.astype(str).str.slice(0, 19), errors="coerce").dt.tz_localize("UTC")
+    known = utc.notna() & ((utc.dt.hour + utc.dt.minute + utc.dt.second) > 0)
+    ny = utc.dt.tz_convert("America/New_York").dt.tz_localize(None).where(known)
+    if filing_date is not None:
+        ny = ny.fillna(pd.to_datetime(filing_date, errors="coerce"))
+    return ny, known
 
 
 def _path(settings: dict) -> Path:
@@ -119,7 +132,8 @@ def _save(settings: dict, rows: list, tickers_of: dict) -> pd.DataFrame:
 
 def _report(out: pd.DataFrame, tickers_of: dict, stocks: pd.Series) -> None:
     f = out[out["form"].isin(FORMS)]
-    hours = pd.to_datetime(f["accepted"].str.slice(0, 19), errors="coerce").dt.hour
+    ny, known = eastern(f["accepted"])
+    hours = ny[known].dt.hour
     share = hours.value_counts(normalize=True).sort_index()
     after = float(share[share.index >= CLOSE_ET].sum())
     print(f"8-Ks stored: {len(f):,} for {f['ticker'].nunique():,} tickers; "
@@ -150,10 +164,9 @@ def knowable_table(dates: pd.DatetimeIndex, tickers: pd.Index, filings: pd.DataF
         f = f[f["items"].astype(str).str.contains(item, regex=False)]
     if not len(f):
         return events, covered
-    stamp = pd.to_datetime(f["accepted"].astype(str).str.slice(0, 19), errors="coerce")
-    stamp = stamp.fillna(pd.to_datetime(f["filing_date"], errors="coerce"))  # no time: the filing day
+    stamp, known = eastern(f["accepted"], f["filing_date"])
     day = stamp.dt.normalize()
-    late = stamp.dt.hour >= CLOSE_ET
+    late = (stamp.dt.hour >= CLOSE_ET) | ~known  # no real time: assume after the close
     # first trading day on or after the filing day; one later when accepted after the close
     di = dates.searchsorted(day.to_numpy()) + late.to_numpy().astype(int)
     ok = (di < n) & stamp.notna().to_numpy() & (day >= dates[0]).to_numpy()

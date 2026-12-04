@@ -8,6 +8,12 @@ from analyst.data import filings
 from analyst.indicators import library
 
 
+def _utc(day, hhmm: str) -> str:
+    """EDGAR's form: an Eastern wall-clock time written in UTC with a Z."""
+    t = pd.Timestamp(f"{pd.Timestamp(day).date()} {hhmm}").tz_localize("America/New_York").tz_convert("UTC")
+    return f"{t:%Y-%m-%dT%H:%M:%S}.000Z"
+
+
 def _fake(panel, rows):
     t = panel.tickers[0]
     df = pd.DataFrame([{"cik": 1, "accession": f"a{i}", "form": form, "filing_date": acc[:10], "accepted": acc,
@@ -20,23 +26,25 @@ def _fake(panel, rows):
 def test_after_the_close_counts_the_next_trading_day(panel):
     d = panel.dates
     day = d[300]
-    rows = [("8-K", f"{day.date()}T15:59:00.000Z", "8.01"),        # before the close: that day
-            ("8-K", f"{d[310].date()}T16:00:00.000Z", "2.02,9.01"),  # at the close: next day
-            ("10-Q", f"{d[320].date()}T10:00:00.000Z", ""),          # not an 8-K
-            ("8-K/A", "1990-01-02T10:00:00.000Z", "")]               # before the data starts: dropped
+    rows = [("8-K", _utc(day, "15:59"), "8.01"),                  # before the close: that day
+            ("8-K", _utc(d[310], "16:00"), "2.02,9.01"),           # at the close: next day
+            ("10-Q", _utc(d[320], "10:00"), ""),                    # not an 8-K
+            ("8-K/A", "1990-01-02T15:00:00.000Z", ""),             # before the data starts: dropped
+            ("8-K", f"{d[330].date()}T00:00:00.000Z", "8.01")]     # no real time: next day, to be safe
     f, t = _fake(panel, rows)
     events, covered = filings.knowable_table(d, panel.tickers, f)
     j = 0
     assert covered[j] and not covered[1:].any()
     assert events[300, j] == 1 and events[311, j] == 1 and events[310, j] == 0
-    assert events.sum() == 2
+    assert events[331, j] == 1 and events[330, j] == 0
+    assert events.sum() == 3
     earn, _ = filings.knowable_table(d, panel.tickers, f, "2.02")
     assert earn.sum() == 1 and earn[311, j] == 1
 
 
 def test_flag_covers_the_window_and_the_day_before(panel, monkeypatch):
     d = panel.dates
-    f, t = _fake(panel, [("8-K", f"{d[300].date()}T09:00:00.000Z", "8.01")])
+    f, t = _fake(panel, [("8-K", _utc(d[300], "09:00"), "8.01")])
     monkeypatch.setattr(filings, "load_8k", lambda settings: f)
     flag = library.filing_8k(panel, window=5, before=1)[t]
     live = flag.iloc[295:310].to_numpy()
@@ -77,3 +85,12 @@ def test_fetch_reads_recent_and_older_pages(settings, monkeypatch, tmp_path):
     got = out[out["form"].isin(filings.FORMS)]
     assert sorted(got["accession"]) == ["0", "1"] and set(got["ticker"]) == {"AAA"}
     assert set(out.loc[out["form"] == "covered", "ticker"]) == {"AAA"}
+
+
+def test_edgar_utc_stamps_become_eastern_with_daylight_saving():
+    ny, known = filings.eastern(pd.Series(["2024-01-10T21:05:00.000Z", "2024-07-10T20:05:00.000Z",
+                                           "2024-07-10T00:00:00.000Z", ""]),
+                                pd.Series(["2024-01-10", "2024-07-10", "2024-07-09", "2024-07-08"]))
+    assert ny[0] == pd.Timestamp("2024-01-10 16:05") and ny[1] == pd.Timestamp("2024-07-10 16:05")
+    assert known.tolist() == [True, True, False, False]
+    assert ny[2] == pd.Timestamp("2024-07-09") and ny[3] == pd.Timestamp("2024-07-08")
