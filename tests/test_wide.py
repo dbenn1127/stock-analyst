@@ -157,3 +157,92 @@ def test_plan_setting_and_stocks_only_survivor_table(ctx, small_buckets, tmp_pat
     everyone, _ = wide.survivorship_check(panel, rows, F, grid, feats)
     stocks, _ = wide.survivorship_check(panel, rows, F, grid, feats, stocks_only=True)
     assert stocks["rows, survivors"].sum() < everyone["rows, survivors"].sum()  # funds are mostly survivors
+
+
+def _table(years, xbrl_sv, xbrl_dl, delisted_rows=500):
+    n = len(years)
+    return pd.DataFrame({"rows, survivors": 5000.0, "rows, later delisted": delisted_rows,
+                         "XBRL, survivors": xbrl_sv, "XBRL, later delisted": xbrl_dl,
+                         "8-K, survivors": [0.9] * n, "8-K, later delisted": [0.85] * n,
+                         "insider, survivors": [0.9] * n, "insider, later delisted": [0.8] * n},
+                        index=pd.Index(years, name="year"))
+
+
+def test_phase_in_rule_is_read_off_the_survivor_table():
+    years = [2009, 2010, 2011, 2012, 2013]
+    # the real case: uneven only while the data was being phased in -> blank through the last tripped year
+    t = _table(years, [0.18, 0.54, 0.80, 0.85, 0.90], [0.13, 0.42, 0.75, 0.80, 0.88])
+    assert wide.survivor_rule(t) == ({"fundamental": 2010}, [])
+    # a trip in a later year, alone or after a gap: the family is left out
+    t = _table(years, [0.80, 0.80, 0.80, 0.80, 0.80], [0.75, 0.75, 0.75, 0.50, 0.75])
+    assert wide.survivor_rule(t) == ({}, ["fundamental"])
+    t = _table(years, [0.18, 0.80, 0.80, 0.80, 0.80], [0.13, 0.75, 0.50, 0.75, 0.75])
+    assert wide.survivor_rule(t) == ({}, ["fundamental"])
+    # uneven in every year: nothing would be left to learn from
+    t = _table(years, [0.8] * 5, [0.1] * 5)
+    assert wide.survivor_rule(t) == ({}, ["fundamental"])
+    # a year where nobody has the data can't trip and doesn't break the run at the start
+    t = _table(years, [0.0, 0.54, 0.80, 0.85, 0.90], [0.0, 0.42, 0.75, 0.80, 0.88])
+    assert wide.survivor_rule(t) == ({"fundamental": 2010}, [])
+    # even coverage, or too few later-delisted rows to judge: nothing happens
+    t = _table(years, [0.18, 0.54, 0.80, 0.85, 0.90], [0.13, 0.42, 0.75, 0.80, 0.88], delisted_rows=50)
+    assert wide.survivor_rule(t) == ({}, [])
+
+
+def test_masked_dates_are_blank_for_every_row(ctx, small_buckets):
+    _, panel, labels, hstart = ctx
+    grid, periods = wide.row_days(panel, hstart, start="2017-01-02")
+    rows = wide.build_rows(panel, labels, np.union1d(grid, periods))
+    # every name has financial data on every day
+    F = pd.DataFrame({"roe": np.float32(0.5), "sue": np.float32(0.2), "near_high": np.float32(0.7)}, index=rows.index)
+    feats = [("roe", "fundamental", "rank"), ("sue", "fundamental", "rank"), ("near_high", "price", "rank")]
+    first = int(panel.dates[rows["di"].min()].year)
+    F = wide.mask_rows(panel, rows, F, {"fundamental": first}, feats)
+    early = (panel.dates.year[rows["di"].to_numpy()] <= first)
+    assert early.any() and not early.all()
+    assert F.loc[early, ["roe", "sue"]].isna().all().all()  # blank for everyone, data or not
+    assert F.loc[~early, ["roe", "sue"]].notna().all().all()  # and back in from the next year on
+    assert F["near_high"].notna().all() and F["roe"].dtype == np.float32  # other families untouched
+
+
+def _with_fundamentals(monkeypatch, uneven, start="2017-01-02"):
+    """The synthetic market has no financial statements, so plant some: every name has a value, except
+    that later-delisted names have none in the years `uneven` picks."""
+    real = wide.add_features
+
+    def planted(panel, rows, features=None, verbose=True):
+        F = real(panel, rows, features, verbose)
+        gone = wide.later_delisted(panel)[rows["tj"].to_numpy()]
+        year = panel.dates.year.to_numpy()[rows["di"].to_numpy()]
+        for c in ("roe", "sue", "book_to_market", "leverage"):
+            F[c] = np.where(gone & uneven(year), np.nan, 0.5).astype("float32")
+        return F
+
+    monkeypatch.setattr(wide, "add_features", planted)
+    monkeypatch.setattr(wide, "START", start)
+    monkeypatch.setattr(wide, "MIN_TRAIN_YEARS", 1)
+    monkeypatch.setattr(wide, "MIN_DELISTED_ROWS", 5)
+
+
+def test_run_blanks_the_phase_in_years_and_keeps_the_family(ctx, small_buckets, monkeypatch, capsys):
+    s, _, _, _ = ctx
+    # 2018 is the first training year here (the synthetic market has no later-delisted names in the liquid half before it)
+    _with_fundamentals(monkeypatch, lambda year: year == 2018, start="2018-01-01")
+    out = wide.run(s, se_only=True, model=SMALL)
+    text = capsys.readouterr().out
+    assert out["masked"] == {"fundamental": 2018} and out["dropped"] == []
+    assert "blanked in the phase-in years: fundamental through 2018-12-31; left out: none" in text
+    by_year = out["by_year"]["at least one XBRL feature"]
+    assert by_year[2018] == 0 and (by_year[by_year.index > 2018] == 1).all()
+    used = out["folds"]["features used"]
+    assert used[2020] - used[2019] == 4  # the 2019 model saw only blanked years; the four planted features come back in 2020
+
+
+def test_the_counted_test_is_refused_when_a_family_is_left_out(ctx, small_buckets, monkeypatch):
+    s, _, _, _ = ctx
+    _with_fundamentals(monkeypatch, lambda year: year >= 2018)  # uneven after the start: not a phase-in
+    before = runlog.tests_so_far(s)
+    with pytest.raises(SystemExit, match="not run"):
+        wide.run(s, se_only=False, log=True, model=SMALL)
+    assert runlog.tests_so_far(s) == before
+    assert wide.run(s, se_only=True, model=SMALL)["dropped"] == ["fundamental"]  # the noise run still reports it

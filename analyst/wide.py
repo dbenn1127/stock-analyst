@@ -93,6 +93,7 @@ COMPOSITE = {"gross_profitability": 1, "accruals": -1, "asset_growth": -1, "shar
              "book_to_market": 1, "earnings_yield": 1, "roe": 1, "leverage": -1, "sue": 1, "momentum_12_1": 1}
 SURVIVOR_RATIO = 0.8      # a family is left out if later-delisted names have under 80% of the survivors' coverage
 MIN_DELISTED_ROWS = 100   # ...in any training year with at least this many later-delisted rows
+FAMILY_OF = {"XBRL": "fundamental", "8-K": "filings", "insider": "insider"}  # survivor-table column -> family
 COMPOSITE_MIN = 4   # with fewer of the ten, a name gets the neutral rank 0.5 and stays in the cross-section
 
 
@@ -267,8 +268,10 @@ def spreads(panel, labels, signal: pd.DataFrame, value: str) -> pd.DataFrame:
 
 
 # --- the run ---------------------------------------------------------------------------------------
-def build(settings: dict, features=None, model: dict | None = None, verbose: bool = True) -> dict:
-    """Everything up to the per-period spreads; nothing is printed about the mean."""
+def build(settings: dict, features=None, model: dict | None = None, verbose: bool = True,
+          require_all: bool = False) -> dict:
+    """Everything up to the per-period spreads; nothing is printed about the mean. `require_all`
+    stops before any model is fitted if the survivor rule leaves a family out (the counted test)."""
     from analyst import runlog
     from analyst.data.panel import load_panel
     from analyst.labels import compute_labels
@@ -291,12 +294,20 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
     if verbose:
         print(f"{len(rows):,} rows. Features, one at a time (the first run computes them; later runs read the cache):")
     F = add_features(panel, rows, features, verbose)
-    surv, dropped = survivorship_check(panel, rows, F, grid, features)
-    surv_stocks, dropped_stocks = survivorship_check(panel, rows, F, grid, features, stocks_only=True)
+    surv, dropped = survivorship_check(panel, rows, F, grid, features)  # read before anything is blanked
+    masked, _ = survivor_rule(surv)
+    surv_stocks, _ = survivorship_check(panel, rows, F, grid, features, stocks_only=True)
+    masked_stocks, dropped_stocks = survivor_rule(surv_stocks)
+    F = mask_rows(panel, rows, F, masked, features)
     fam = {spec: family for spec, family, _ in (features or FEATURES)}
     used = [c for c in F.columns if fam[c] not in dropped]
     if verbose:
-        print("Families left out by the survivor-coverage rule: " + (", ".join(dropped) or "none"))
+        print("Survivor-coverage rule, feature families " + describe_rule(masked, dropped) + ".")
+    if require_all and dropped:
+        raise SystemExit(f"The test is not run: the survivor-coverage rule leaves out {', '.join(dropped)} "
+                         f"(see the survivor table in `wide --se-only`). The plan only allows the test with "
+                         f"every family in. Nothing was fitted and nothing was logged.")
+    if verbose:
         print("Walk-forward, one model per test year:")
     pred, folds = walk_forward(panel, rows, F[used], grid, periods, model, verbose=verbose)
     comp = rows[["di", "tj"]].assign(score=composite(F.rename(columns=lambda c: c.split(":")[0])))
@@ -307,6 +318,7 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
     return {"panel": panel, "labels": labels, "pred": pred, "folds": folds, "coverage": coverage,
             "by_year": family_coverage(panel, rows, F, grid, features), "survivorship": surv, "dropped": dropped,
             "survivorship_stocks": surv_stocks, "dropped_stocks": dropped_stocks, "plan": cfg,
+            "masked": masked, "masked_stocks": masked_stocks,
             "model_spread": spreads(panel, labels, pred, "forecast"),
             "composite_spread": spreads(panel, labels, comp, "score"), "settings": s}
 
@@ -396,15 +408,66 @@ def survivorship_check(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndar
     out = pd.DataFrame(index=t.index)
     for label, g in (("survivors", False), ("later delisted", True)):
         out[f"rows, {label}"] = t["rows"][g] if g in t["rows"] else 0
-    dropped = []
     for k in cover:
         sv = t[k][False] if False in t[k] else pd.Series(np.nan, index=t.index)
         dl = t[k][True] if True in t[k] else pd.Series(np.nan, index=t.index)
         out[f"{k}, survivors"], out[f"{k}, later delisted"] = sv, dl
-        enough = out["rows, later delisted"].fillna(0) >= MIN_DELISTED_ROWS
-        if (enough & (sv > 0) & (dl < SURVIVOR_RATIO * sv)).any():
-            dropped.append({"XBRL": "fundamental", "8-K": "filings", "insider": "insider"}[k])
-    return out.fillna({c: 0 for c in out.columns if c.startswith("rows")}), dropped
+    out = out.fillna({c: 0 for c in out.columns if c.startswith("rows")})
+    return out, survivor_rule(out)[1]
+
+
+def survivor_rule(table: pd.DataFrame) -> tuple[dict[str, int], list[str]]:
+    """Read the survivor table by rule: (families to blank in their phase-in years, as family -> the
+    last blanked year; families left out entirely).
+
+    A year trips for a family when it holds at least MIN_DELISTED_ROWS later-delisted rows and their
+    coverage is under SURVIVOR_RATIO of the survivors'. Years where the family is blank for everyone
+    can't trip (there's nothing to compare). Plan amendment 2026-12-04 (phase-in masking): if the
+    tripped years are all in one unbroken run at the start of the training data, the family's features
+    are set to missing for every row up to the end of the last tripped year and the family stays in
+    from then on. A trip in any later year, or in every year, still leaves the family out."""
+    masked, dropped = {}, []
+    if table is None or table.empty:
+        return masked, dropped
+    years = list(table.index)
+    enough = (table["rows, later delisted"].fillna(0) >= MIN_DELISTED_ROWS).to_numpy()
+    for k, family in FAMILY_OF.items():
+        if f"{k}, survivors" not in table:
+            continue
+        sv = table[f"{k}, survivors"].fillna(0).to_numpy(dtype=float)
+        dl = table[f"{k}, later delisted"].to_numpy(dtype=float)
+        tripped = enough & (sv > 0) & (dl < SURVIVOR_RATIO * sv)  # no later-delisted rows (NaN) can't trip
+        if not tripped.any():
+            continue
+        blank = (sv <= 0) & ~(np.nan_to_num(dl) > 0)
+        run = 0  # the unbroken run of tripped (or all-blank) years at the start
+        while run < len(years) and (tripped[run] or blank[run]):
+            run += 1
+        if tripped[run:].any() or run == len(years):
+            dropped.append(family)
+        else:
+            masked[family] = int(max(y for y, hit in zip(years[:run], tripped[:run]) if hit))
+    return masked, dropped
+
+
+def mask_rows(panel, rows: pd.DataFrame, F: pd.DataFrame, masked: dict[str, int], features=None) -> pd.DataFrame:
+    """Phase-in masking: every feature of a masked family is set to missing on every row dated up to
+    the end of the family's last tripped year, whether or not the name has data. A feature that's
+    blank for everyone on a day can't tell the trees who has data, so it can't teach "has data =
+    survived"."""
+    fam = {spec: family for spec, family, _ in (features or FEATURES)}
+    year = panel.dates.year.to_numpy()[rows["di"].to_numpy()]
+    for family, last in masked.items():
+        early = year <= last
+        for c in F.columns:
+            if fam.get(c) == family:
+                F[c] = np.where(early, np.nan, F[c].to_numpy()).astype(F[c].dtype)
+    return F
+
+
+def describe_rule(masked: dict[str, int], dropped: list[str]) -> str:
+    blanked = ", ".join(f"{f} through {y}-12-31" for f, y in masked.items()) or "none"
+    return f"blanked in the phase-in years: {blanked}; left out: {', '.join(dropped) or 'none'}"
 
 
 def sec_matched(panel) -> np.ndarray:
@@ -512,7 +575,7 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
     if se_only == log:
         raise SystemExit("Use --se-only (the noise level, mean hidden) or --log (the test, counted in the run log "
                          "as two: R9-1 and the R13-6 composite). There's no unlogged look at the result.")
-    b = build(settings, features, model)
+    b = build(settings, features, model, require_all=log)
     ms, cs = b["model_spread"], b["composite_spread"]
     first, last = ms["date"].min().date(), ms["date"].max().date()
     cov = md_table(b["coverage"][["family", "share of training rows with a value"]],
@@ -522,16 +585,20 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
     sv = b["survivorship"]
     surv = md_table(sv, {c: ("{:,.0f}".format if c.startswith("rows") else share) for c in sv.columns})
     rule = (f"Coverage of each family among liquid-half training rows, for names that survived to the end of the "
-            f"data and names that later delisted. Pre-registered rule: a family is left out of the model if the "
-            f"later-delisted coverage is under {SURVIVOR_RATIO:.0%} of the survivors' in any year with at least "
-            f"{MIN_DELISTED_ROWS} later-delisted rows. XBRL = at least one financial value; 8-K = the company's "
-            f"filings were looked up; insider = an insider filing could be matched to the ticker.\n\n"
-            f"**Families left out: {', '.join(b['dropped']) or 'none'}.**")
+            f"data and names that later delisted, before anything is blanked. Pre-registered rule: a year trips for "
+            f"a family if the later-delisted coverage is under {SURVIVOR_RATIO:.0%} of the survivors' and the year "
+            f"has at least {MIN_DELISTED_ROWS} later-delisted rows. If the tripped years are one unbroken run at the "
+            f"start of training (the years the data was being phased in), the family's features are set to missing "
+            f"for every row through the end of the last tripped year and the family stays in after that. A trip in "
+            f"any later year leaves the family out, and the counted test is then not run. XBRL = at least one "
+            f"financial value; 8-K = the company's filings were looked up; insider = an insider filing could be "
+            f"matched to the ticker.\n\n"
+            f"**Families {describe_rule(b['masked'], b['dropped'])}.**")
     ss = b["survivorship_stocks"]
     surv += ("\n\n### Stocks only (funds left out)\n\nETFs have no filings or financials by nature and mostly "
              "survive, so the table above understates the survivors' coverage. The rule is applied to the table "
-             f"above, as pre-registered; on stocks only it would leave out: "
-             f"**{', '.join(b['dropped_stocks']) or 'none'}**.\n\n"
+             f"above, as pre-registered; on stocks only it would give: families "
+             f"**{describe_rule(b['masked_stocks'], b['dropped_stocks'])}**.\n\n"
              + md_table(ss, {c: ("{:,.0f}".format if c.startswith("rows") else share) for c in ss.columns}))
     by_year = md_table(b["by_year"], {"rows": "{:,.0f}".format, "at least one XBRL feature": share,
                                       "insider data": share, "insider buy in the last 63 days": share})
@@ -539,6 +606,7 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
              f"before it less a {HORIZON}-day purge and a {EMBARGO}-day embargo. Liquid half, non-overlapping "
              f"{HORIZON}-day periods, before costs. Median names scored per period: {ms['scored'].median():.0f}."
              + f" Training rows start {b['plan']['train_start']} (plan setting train_start in config/r9_1_wide.yaml)."
+             + f" Feature families {describe_rule(b['masked'], b['dropped'])} (survivor check below)."
              + " " + data_stamp(b["panel"]))
     if se_only:
         n1, n2 = _noise(ms["neutral"]), _noise(cs["neutral"])
@@ -552,12 +620,13 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
                 f"test is run, because its result is seen)\n\n{line(n2)}\n"
                 f"## Walk-forward folds\n\n{folds}\n\n"
                 f"## Survivor check\n\n{rule}\n\n{surv}\n\n"
-                f"## What the training rows hold, by year (share of liquid-half rows)\n\n{by_year}\n\n"
+                f"## What the training rows hold, by year (share of liquid-half rows, after any blanking)\n\n{by_year}\n\n"
                 f"## Feature coverage\n\n{cov}\n")
         save_report(settings, "diagnostic", "r9_1_noise", text, None)  # prints it too
         return {"model": n1, "composite": n2, "folds": b["folds"], "coverage": b["coverage"], "by_year": b["by_year"],
                 "survivorship": sv, "dropped": b["dropped"], "survivorship_stocks": ss,
-                "dropped_stocks": b["dropped_stocks"], "plan": b["plan"]}
+                "dropped_stocks": b["dropped_stocks"], "plan": b["plan"], "masked": b["masked"],
+                "masked_stocks": b["masked_stocks"]}
 
     from analyst.experiments import Result, finish
 
@@ -583,7 +652,7 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
         f"After 2015 (the plan's kill check): R9-1 {pct(after)} per period, R13-6 {pct(after_c)}.", "",
         "## By year (average spread per period)", "", md_table(years, {"R9-1": pct, "R13-6 composite": pct}), "",
         "## Walk-forward folds", "", folds, "", "## Survivor check", "", rule, "", surv, "",
-        "## What the training rows hold, by year (share of liquid-half rows)",
+        "## What the training rows hold, by year (share of liquid-half rows, after any blanking)",
         "", by_year, "", "## Feature coverage", "", cov, ""])
     used = [f for f, fam, _ in (features or FEATURES) if fam not in b["dropped"]]
     common = {"Spreads": table, "By year": years, "Folds": b["folds"], "Survivor check": sv}
@@ -596,7 +665,8 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
                  ("Positive after 2015", bool(aft > 0), pct(aft))]
         metrics = {f"neutral_{m}": v for m, v in st.items()} | {"after_2015": aft}
         record = {"type": "neutral", "feature": name, "horizon": HORIZON, "idea_id": idea,
-                  "families_left_out": b["dropped"], "plan": b["plan"]}
+                  "families_left_out": b["dropped"], "plan": b["plan"],
+                  "families_blanked_through": {f: f"{y}-12-31" for f, y in b["masked"].items()}}
         if k == 0:
             record |= {"model": {**MODEL, **(model or {})},
                        "hypothesis": "Combinations of insider, filing, financial and price information predict 21-day "
