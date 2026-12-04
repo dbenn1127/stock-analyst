@@ -10,6 +10,8 @@ Steps (none spends a test: nothing is logged, no run, portfolio or holdout):
 3. fetch-insiders: SEC Form 4 purchases (R8-1), about 80 quarterly zips (1-2 GB), 20-40 min
    the first time, a minute after that
 4. neutral insider_cluster --matched --se-only: the R8-1 noise level, mean hidden, 5-10 min
+5. fetch-xbrl: company financials as first filed (R8-2 data, no test), 1-1.5 GB, 30-60 min
+   the first time, then a coverage table by year
 """
 from __future__ import annotations
 
@@ -38,7 +40,7 @@ class _Tee(io.TextIOBase):
 
 def _steps(settings: dict) -> list[tuple[str, callable]]:
     from analyst import neutral
-    from analyst.data import filings, insiders, newsprobe
+    from analyst.data import filings, insiders, newsprobe, xbrl
 
     def need_filings():
         if filings.load_8k(settings) is not None:
@@ -53,7 +55,8 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
     return [("R7-1 news depth probe", lambda: newsprobe.run(settings)["summary"]),
             ("8-K filings", need_filings),
             ("SEC insider purchases", lambda: {"purchases": len(insiders.fetch(settings))}),
-            ("R8-1 noise level (SE only)", insider_se)]
+            ("R8-1 noise level (SE only)", insider_se),
+            ("SEC XBRL financials (data only)", lambda: (xbrl.fetch(settings), xbrl.coverage(settings)))]
 
 
 def run(settings: dict) -> Path:

@@ -237,7 +237,7 @@ Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan
 
 ## Morning run
 
-`./morning.sh` pulls the latest code and runs the free diagnostics the testing lead has cleared, stopping at the first error, then prints the path of one combined report to paste back. Nothing in it spends a test. Today it runs: the EODHD news-depth probe (`news-probe`, about 1,800 API calls, 5-10 min), 8-K filings if missing (`fetch-filings`, 10-20 min), the SEC insider purchases (`fetch-insiders`, about 80 quarterly zips, 1-2 GB, 20-40 min the first time), and the R8-1 noise level (`neutral insider_cluster --matched --se-only`).
+`./morning.sh` pulls the latest code and runs the free diagnostics the testing lead has cleared, stopping at the first error, then prints the path of one combined report to paste back. Nothing in it spends a test. Today it runs: the EODHD news-depth probe (`news-probe`, about 1,800 API calls, 5-10 min), 8-K filings if missing (`fetch-filings`, 10-20 min), the SEC insider purchases (`fetch-insiders`, about 80 quarterly zips, 1-2 GB, 20-40 min the first time), the R8-1 noise level (`neutral insider_cluster --matched --se-only`), and the SEC XBRL financials (`fetch-xbrl`, 1-1.5 GB, 30-60 min the first time; data only, then a coverage table by year). New indicators from XBRL: `gross_profitability`, `accruals`, `asset_growth`, `share_issuance`, `market_cap`, `turnover` (true turnover: volume over shares outstanding).
 
 Related pieces:
 - `type: score` experiments trade one feature as it is (conviction = the day's percentile), with no fitted model. Example: `config/experiments/r6_2_composite.yaml`.

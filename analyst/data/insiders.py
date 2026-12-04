@@ -113,6 +113,27 @@ def parse_zip(data: bytes) -> pd.DataFrame:
     return out[COLUMNS].reset_index(drop=True)
 
 
+def symbols_zip(data: bytes) -> pd.DataFrame:
+    """Every filing's issuer id and the ticker written on it: (cik, symbol, first, last, filings)."""
+    z = zipfile.ZipFile(io.BytesIO(data))
+    sub = _table(z, "SUBMISSION", ["FILING_DATE", "ISSUERCIK", "ISSUERTRADINGSYMBOL"])
+    df = pd.DataFrame({"cik": sub["ISSUERCIK"].str.strip().str.lstrip("0"),
+                       "symbol": sub["ISSUERTRADINGSYMBOL"].str.strip().str.upper().str.replace(".", "-", regex=False),
+                       "date": _date(sub["FILING_DATE"])})
+    df = df[(df["cik"] != "") & (df["symbol"] != "") & df["date"].notna()]
+    return df.groupby(["cik", "symbol"]).agg(first=("date", "min"), last=("date", "max"),
+                                            filings=("date", "size")).reset_index()
+
+
+def _symbols_path(settings: dict) -> Path:
+    return Path(settings["data_dir"]) / "raw" / "reference" / "sec_symbols"
+
+
+def load_symbols(settings: dict) -> pd.DataFrame | None:
+    """Historical company id -> ticker links from every Form 3/4/5 since 2006 (see symbols_zip)."""
+    return store.load(_symbols_path(settings))
+
+
 def fetch(settings: dict) -> pd.DataFrame:
     agent = (settings.get("sec") or {}).get("user_agent", "").strip()
     if not agent or "@" not in agent:
@@ -122,7 +143,7 @@ def fetch(settings: dict) -> pd.DataFrame:
     limiter = http.RateLimiter(300)
     folder = _zip_dir(settings)
     folder.mkdir(parents=True, exist_ok=True)
-    frames, missing = [], []
+    frames, links, missing = [], [], []
     qs = quarters()
     for i, q in enumerate(qs, 1):
         f = folder / f"{q}_form345.zip"
@@ -136,7 +157,10 @@ def fetch(settings: dict) -> pd.DataFrame:
             missing.append(q)
             continue
         try:
-            part = parse_zip(f.read_bytes())
+            raw = f.read_bytes()
+            part = parse_zip(raw)
+            links.append(symbols_zip(raw))
+            del raw
         except (zipfile.BadZipFile, ValueError, KeyError) as e:
             print(f"  {q}: skipped ({e})")
             missing.append(q)
@@ -156,6 +180,11 @@ def fetch(settings: dict) -> pd.DataFrame:
     out = out.drop_duplicates(["accession", "owner", "trans_date", "shares", "price"]).sort_values(
         ["ticker", "trans_date"]).reset_index(drop=True)
     store.save(out, _path(settings))
+    if links:
+        sym = pd.concat(links, ignore_index=True).groupby(["cik", "symbol"]).agg(
+            first=("first", "min"), last=("last", "max"), filings=("filings", "sum")).reset_index()
+        store.save(sym, _symbols_path(settings))
+        print(f"Company id -> ticker links saved: {len(sym):,} for {sym['cik'].nunique():,} companies.")
     print(f"Insider purchases stored: {len(out):,} by {out['owner'].nunique():,} insiders in "
           f"{out['ticker'].nunique():,} tickers, {out['trans_date'].min():%Y-%m} to {out['trans_date'].max():%Y-%m}.")
     if missing:

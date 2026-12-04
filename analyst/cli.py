@@ -7,6 +7,7 @@
     fetch-filings         8-K filing dates and items for stocks (free, from SEC EDGAR)
     fetch-insiders        officer and director open-market purchases (free, SEC insider data sets, 2006+)
     morning               the cleared free diagnostics in one go, one report to paste (see morning.sh)
+    fetch-xbrl            company financials as first filed (free, SEC XBRL): profitability, accruals, shares
     news-probe            how far back EODHD news goes, for current and delisted stocks (diagnostic)
     build                 rebuild the panel from raw files
     indicators            list every indicator and its parameters
@@ -97,6 +98,13 @@ def _cmd_fetch_insiders(s, a):
 def _cmd_morning(s, a):
     from analyst import morning
     morning.run(s)
+
+
+def _cmd_fetch_xbrl(s, a):
+    from analyst.data import xbrl
+    xbrl.fetch(s)
+    _rebuild_if_prices(s)
+    xbrl.coverage(s)
 
 
 def _cmd_news_probe(s, a):
@@ -234,6 +242,8 @@ def main(argv=None) -> None:
                    ).set_defaults(fn=_cmd_fetch_insiders)
     sub.add_parser("morning", help="cleared free diagnostics in one go (news probe, SEC data, R8-1 SE only)"
                    ).set_defaults(fn=_cmd_morning)
+    sub.add_parser("fetch-xbrl", help="company financials from SEC XBRL, point in time (about 1-1.5 GB)"
+                   ).set_defaults(fn=_cmd_fetch_xbrl)
     p = sub.add_parser("news-probe", help="how far back EODHD news goes (R7-1 diagnostic, about 1,800 API calls)")
     p.add_argument("--tickers", nargs="*", help="tickers to probe (default: 10 current and 10 delisted, most traded)")
     p.add_argument("--max-pages", type=int, default=3, help="pages of 1,000 articles per ticker-year")

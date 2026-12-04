@@ -1,0 +1,97 @@
+"""R8-2 XBRL: first-filed values, trailing 4 quarters, knowable dates, ticker mapping, splits."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from analyst.data import xbrl
+
+
+def _f(start, end, val, filed, form="10-Q", accn="a"):
+    r = {"end": end, "val": val, "filed": filed, "form": form, "accn": accn}
+    if start:
+        r["start"] = start
+    return r
+
+
+FACTS = {"us-gaap": {
+    "Revenues": {"units": {"USD": [
+        _f("2019-01-01", "2019-12-31", 400, "2020-02-20", "10-K"),
+        _f("2019-01-01", "2019-06-30", 190, "2019-08-01"),
+        _f("2020-01-01", "2020-06-30", 230, "2020-08-01"),
+        _f("2020-01-01", "2020-06-30", 999, "2021-08-01"),  # a restatement filed later: ignored
+    ]}},
+    "CostOfRevenue": {"units": {"USD": [
+        _f("2019-01-01", "2019-12-31", 100, "2020-02-20", "10-K"),
+        _f("2019-01-01", "2019-06-30", 50, "2019-08-01"),
+        _f("2020-01-01", "2020-06-30", 60, "2020-08-01"),
+    ]}},
+    "Assets": {"units": {"USD": [
+        _f(None, "2019-06-30", 1000, "2019-08-01"),
+        _f(None, "2020-06-30", 1100, "2020-08-01"),
+    ]}},
+    "NetIncomeLoss": {"units": {"USD": [
+        _f("2019-01-01", "2019-12-31", 50, "2020-02-20", "10-K"),
+        _f("2019-01-01", "2019-06-30", 20, "2019-08-01"), _f("2020-01-01", "2020-06-30", 30, "2020-08-01")]}},
+    "NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": [
+        _f("2019-01-01", "2019-12-31", 80, "2020-02-20", "10-K"),
+        _f("2019-01-01", "2019-06-30", 35, "2019-08-01"), _f("2020-01-01", "2020-06-30", 40, "2020-08-01")]}},
+}, "dei": {"EntityCommonStockSharesOutstanding": {"units": {"shares": [
+    _f(None, "2020-07-25", 60, "2020-08-01", accn="x"), _f(None, "2020-07-25", 40, "2020-08-01", accn="x")]}}}}
+
+
+def test_company_rows_first_filed_and_trailing_year():
+    rows = pd.DataFrame(xbrl.company_rows(FACTS))
+    gp = rows[(rows["field"] == "gross_profit_ratio") & (rows["end"] == "2020-06-30")].iloc[0]
+    # TTM revenue = 230 + 400 - 190 = 440; cost = 60 + 100 - 50 = 110; / assets 1100
+    assert np.isclose(gp["value"], (440 - 110) / 1100) and gp["filed"] == pd.Timestamp("2020-08-01")
+    ag = rows[rows["field"] == "asset_growth"].iloc[0]
+    assert np.isclose(ag["value"], 0.1)
+    acc = rows[rows["field"] == "accruals"].iloc[0]  # NI 60, OCF 85, avg assets 1050
+    assert np.isclose(acc["value"], (60 - 85) / 1050)
+    sh = rows[rows["field"] == "shares"]
+    assert sh["value"].tolist() == [100.0]  # two share classes added up
+
+
+class _P:
+    def __init__(self, dates, tickers, close, settings=None, close_raw=None):
+        self.dates, self.tickers = dates, pd.Index(tickers)
+        self.close = pd.DataFrame(close, index=dates, columns=tickers)
+        self.close_raw = None if close_raw is None else pd.DataFrame(close_raw, index=dates, columns=tickers)
+        self.settings = settings or {}
+
+
+def test_field_frame_knowable_next_day_and_ignores_late_old_periods():
+    dates = pd.bdate_range("2020-07-27", "2020-12-31")
+    p = _P(dates, ["AAA"], np.ones((len(dates), 1)))
+    facts = pd.DataFrame({"cik": "1", "field": "x",
+                          "end": pd.to_datetime(["2020-06-30", "2020-03-31", "2020-09-30"]),
+                          "filed": pd.to_datetime(["2020-07-31", "2020-08-20", "2020-10-30"]),
+                          "value": [1.0, 99.0, 2.0]})
+    f = xbrl.field_frame(p, facts, "x", {"AAA": "1"})["AAA"]
+    assert np.isnan(f["2020-07-31"]) and f["2020-08-03"] == 1.0  # Friday filing, known Monday
+    assert f["2020-08-24"] == 1.0  # the late filing about an older quarter doesn't replace it
+    assert f["2020-11-02"] == 2.0
+
+
+def test_ticker_ciks_current_and_delisted():
+    dates = pd.bdate_range("2010-01-01", "2012-12-31")
+    close = np.ones((len(dates), 3))
+    close[len(dates) // 2:, 1] = np.nan  # OLDCO delisted mid-way
+    p = _P(dates, ["NEWCO", "OLDCO", "BBBY_old"], close)
+    links = pd.DataFrame({"cik": ["7", "8", "9"], "symbol": ["OLDCO", "BBBY", "BBBY"],
+                          "first": pd.to_datetime(["2008-01-01", "2006-01-01", "2023-06-01"]),
+                          "last": pd.to_datetime(["2011-06-01", "2012-01-01", "2024-01-01"]),
+                          "filings": [50, 80, 10]})
+    m = xbrl.ticker_ciks(p, {"NEWCO": "5", "BBBY": "9"}, links)
+    assert m == {"NEWCO": "5", "OLDCO": "7", "BBBY_old": "8"}
+
+
+def test_split_factor_puts_old_counts_on_todays_basis():
+    dates = pd.bdate_range("2020-01-01", periods=6)
+    adj = np.full((6, 1), 50.0)
+    raw = np.array([[100.0], [100], [100], [50], [50], [50]])  # 2-for-1 split on day 3
+    p = _P(dates, ["S"], adj, close_raw=raw)
+    p.close = pd.DataFrame(adj, index=dates, columns=["S"])
+    f = xbrl.split_factor(p)[:, 0]
+    assert np.allclose(f, [2, 2, 2, 1, 1, 1])

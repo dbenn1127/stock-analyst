@@ -305,6 +305,68 @@ def composite_parts(p) -> list[tuple[str, np.ndarray, np.ndarray | None]]:
     return out
 
 
+# --- company financials (SEC XBRL, research R8-2) ------------------------------------------------
+def _xbrl(p, field, carry=True):
+    from analyst.data import xbrl
+
+    facts, ciks = xbrl.load_for_panel(p)
+    if facts is None:
+        if p.settings.get("source") != "synthetic":
+            raise SystemExit("This indicator needs SEC XBRL data: run `python -m analyst fetch-xbrl` first.")
+        return pd.DataFrame(np.nan, index=p.dates, columns=p.tickers, dtype="float32")
+    return xbrl.field_frame(p, facts, field, ciks, carry).where(p.close.notna())
+
+
+def _shares_today_basis(p):
+    from analyst.data import xbrl
+
+    known = _xbrl(p, "shares", carry=False)
+    adj = known * xbrl.split_factor(p)  # on the day each count became known
+    return adj.ffill(limit=xbrl.STALE_DAYS).where(p.close.notna())
+
+
+@indicator(family="fundamental")
+def gross_profitability(p):
+    """(Revenue - cost of revenue) over assets, trailing 4 quarters, as first filed (Novy-Marx 2013)."""
+    return _xbrl(p, "gross_profit_ratio")
+
+
+@indicator(family="fundamental")
+def accruals(p):
+    """(Net income - operating cash flow) over average assets, trailing 4 quarters (Sloan 1996)."""
+    return _xbrl(p, "accruals")
+
+
+@indicator(family="fundamental")
+def asset_growth(p):
+    """Assets over assets a year earlier, minus 1, as first filed (Cooper, Gulen & Schill 2008)."""
+    return _xbrl(p, "asset_growth")
+
+
+@indicator(family="fundamental")
+def share_issuance(p, days=252):
+    """log of split-adjusted shares outstanding now over `days` trading days earlier (Pontiff & Woodgate 2008)."""
+    sh = _shares_today_basis(p)
+    return np.log(sh / sh.shift(days))
+
+
+@indicator(family="fundamental")
+def market_cap(p):
+    """Shares outstanding (latest filing, adjusted for later splits) x the price as it traded."""
+    from analyst.data import xbrl
+
+    sh = _shares_today_basis(p)
+    raw = p.close_raw if p.close_raw is not None else p.close
+    return sh / xbrl.split_factor(p) * raw
+
+
+@indicator(family="fundamental")
+def turnover(p, window=21):
+    """Average daily share volume over `window` days / shares outstanding (both split-adjusted)."""
+    sh = _shares_today_basis(p)
+    return p.volume.rolling(window, min_periods=int(window * 0.66)).mean() / sh
+
+
 # --- market-wide context --------------------------------------------------------------
 @indicator(family="market")
 def market_trend(p, window=200):
