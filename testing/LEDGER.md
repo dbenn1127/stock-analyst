@@ -825,9 +825,33 @@ if still top 20; the account's standard sizing (20 slots, volatility scaling, na
 caps, stress brake); no stop; avoid list blocks buys only.
 
 Design choices in that list are research's and must be confirmed in the plan before any real-data
-run. Two behave differently from how they sound, and research was told now so that no second
-version is asked for later: the swap rule needs a rank gap of about half the scale, so most exits
-will be the 42-day backstop; and the backstop sells names still in the top 20.
+run, so that no second version is asked for later.
+
+**Swap rule (correction of my first note to development).** I told development the rule would
+need a rank gap of about half the scale. That was wrong: I had used return per unit of forecast
+percentile. Development's slope is the training rows' realized return on realized rank (about
+0.3 per 21 days), applied to the forecast, which is a predicted rank in a narrow range around
+0.5. A 0.5% hurdle is then a forecast gap of about 0.017, and how far down the ranking that
+reaches depends on how spread out the forecasts are on real data, which nobody has seen. This
+conversion treats the forecast as perfectly calibrated; out of sample, forecasts are usually
+spread too wide, so the rule will trade somewhat more than break-even. That is a cost risk the
+book carries, not a testing problem. It is frozen as development wrote it; the run prints the
+slope per year and exits by reason.
+
+**Backstop ruling (research asked; decided on text written before test 41's result).** The
+plan's line "with a 42-day backstop" can be read two ways: (i) at 42 days sell only if the name
+ranks 21 to 60, keep it if still top 20; (ii) sell at 42 days whatever its rank. Research meant
+(i) and said plainly that (i) is the more favourable reading and that it has seen G1. **Ruling:
+(ii), the literal reading.** The record before the result says so: idea R5-2 is "hold_rank band +
+max hold ~2x horizon"; the experiment template for this exit design sets `extend_if_high: false`
+with the comment "the band does the extending"; and test 40's book, the one earlier book with
+this exit, ran with `hold_days: 42` and `extend_if_high: false`. The `extend_if_high` default
+that is on belongs to the older conviction-score books, not to this design. Counting the 42 days
+from the buy decision (development's choice) follows the plan's words "2x the 21-day label";
+test 40's code counted from the fill and in effect fired at 63 days, which was an artefact. A
+name sold at the backstop is not re-bought that day and can be at the next rebalance, as the
+existing code does. If research wants reading (i), it is a new exit design with its own test,
+after this one.
 
 **How I will read the one run:**
 - Headline: the average of the four offsets, net of the cost model, 2012 to the start of the
