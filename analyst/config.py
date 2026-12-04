@@ -68,7 +68,7 @@ DEFAULTS: dict = {
     # strategy factory (analyst/factory): override any of these under `factory:` in settings.yaml
     "factory": {
         "specs_dir": "config/factory",
-        "warmup_days": 260,            # history kept for indicators before the development window
+        "warmup_days": 320,            # history kept for indicators before the development window (longest lookback allowed)
         "train_years": 4,              # development window, and the walk-forward's training window
         "step_days": 21,               # walk-forward: re-pick the setting every 21 trading days (~30 days)
         "cost_bps": 5,                 # one-side cost per unit traded (liquid ETFs); results also shown at 2x

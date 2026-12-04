@@ -12,7 +12,8 @@ from analyst.factory import gates, registry
 def queue(settings: dict) -> tuple[list[dict], list[str]]:
     """Specs still to run, and notes about specs that can't run."""
     todo, notes = [], []
-    for spec in gates.load_specs(settings):
+    # lower `priority` runs first (default 50), then by id. Priority is not part of the frozen spec.
+    for spec in sorted(gates.load_specs(settings), key=lambda x: (x.get("priority", 50), str(x.get("id")))):
         done = gates.load_result(settings, spec.get("id", ""))
         if done is None or done["verdict"] == "not run":
             todo.append(spec)

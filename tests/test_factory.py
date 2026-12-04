@@ -27,7 +27,8 @@ def make_bars(n=2600, assets=1, drift=0.0003, ar=0.0, seed=0, vol=0.01):
 PARAMS = {"trend_ma": dict(lookback=50, band=0.01), "tsmom": dict(lookback=20, threshold=0.0),
           "rsi_pullback": dict(rsi_window=3, entry=30, trend=100, exit_ma=5),
           "breakout": dict(lookback=40, exit_frac=0.5), "vix_curve": dict(lookback=5, threshold=0.9),
-          "rotation": dict(lookback=60, top=2), "random_entry": dict(hold=5, variant=1, seed=3)}
+          "rotation": dict(lookback=60, top=2), "random_entry": dict(hold=5, variant=1, seed=3),
+          "vol_target": dict(lookback=20, target=0.12), "tsmom_volscaled": dict(lookback=40, vol_window=30)}
 
 
 @pytest.mark.parametrize("rule", sorted(RULES))
@@ -265,3 +266,36 @@ def test_deflated_sharpe_marks_down_for_the_number_of_tries():
     edge[3] += 0.002                                        # one setting with a large real edge
     assert engine.deflated_sharpe(edge, 3)["dsr"] > 0.99
     assert engine.deflated_sharpe(np.zeros((5, 100)), 0)["dsr"] == 0.0
+
+
+def test_vol_rules_size_by_risk():
+    bars = make_bars(n=600, assets=3, seed=12)
+    bars.c[:, 2] = 100 * np.exp(np.cumsum(np.diff(np.log(bars.c[:, 2]), prepend=np.log(bars.c[0, 2])) * 4))  # 4x as bumpy
+    w = RULES["vol_target"](bars, lookback=20, target=0.10)
+    assert w[300:, 0].mean() > 2 * w[300:, 2].mean() and w.max() <= 1 / 3 + 1e-9
+    w = RULES["tsmom_volscaled"](bars, lookback=5, vol_window=30)
+    held = (w[300:] > 0)
+    assert w[300:, 0][held[:, 0]].mean() > 2 * w[300:, 2][held[:, 2]].mean()
+
+
+def test_queue_runs_lower_priority_number_first(tmp_path):
+    import yaml
+    from analyst.config import load_settings
+    from analyst.factory import run
+
+    folder = tmp_path / "config" / "factory"
+    folder.mkdir(parents=True)
+    for sid, extra in (("f001", {}), ("f002", {"priority": 10}), ("f003", {})):
+        (folder / f"{sid}.yaml").write_text(yaml.safe_dump(dict(SPEC, id=sid, **extra)))
+    todo, _ = run.queue(load_settings(root=tmp_path))
+    assert [x["id"] for x in todo] == ["f002", "f001", "f003"]
+
+
+def test_every_spec_in_the_repo_is_valid():
+    from analyst.config import load_settings, project_root
+
+    settings = load_settings(root=project_root())
+    specs = gates.load_specs(settings)
+    assert len({s["id"] for s in specs}) == len(specs) >= 3
+    for spec in specs:
+        assert gates.validate(spec, settings, None) == [], spec["id"]

@@ -130,6 +130,38 @@ def rotation(bars: Bars, lookback: int, top: int = 1) -> np.ndarray:
     return w
 
 
+def _ewma_vol(c: np.ndarray, span: int) -> np.ndarray:
+    """Recent volatility per year: recent days count more, with a 'half-life' set by `span`."""
+    r = np.diff(np.log(c), axis=0, prepend=np.nan)
+    return np.sqrt(_df(r * r).ewm(span=int(span), min_periods=int(span)).mean().to_numpy() * 252)
+
+
+def vol_target(bars: Bars, lookback: int, target: float) -> np.ndarray:
+    """Hold more when the market is calm and less when it is stormy: the weight is `target`
+    (a yearly volatility, e.g. 0.12 = 12%) divided by recent volatility over about `lookback`
+    days, never above 1 (no borrowing). The rest sits in cash. With several instruments each
+    gets an equal slice sized this way."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        w = np.minimum(1.0, target / _ewma_vol(bars.c, lookback))
+    return np.nan_to_num(w) / bars.c.shape[1]
+
+
+def tsmom_volscaled(bars: Bars, lookback: int, vol_window: int = 60) -> np.ndarray:
+    """Hold each instrument whose return over the last `lookback` days is positive, sized so
+    that calmer instruments get more money and each carries about the same risk: an
+    instrument's slice is (1 / its volatility) divided by the sum of 1 / volatility over ALL the
+    instruments. Slices of instruments that are 'off' stay in cash, so the total never exceeds 1."""
+    past = np.roll(bars.c, lookback, axis=0)
+    past[:lookback] = np.nan
+    with np.errstate(divide="ignore", invalid="ignore"):
+        on = np.nan_to_num(bars.c / past - 1 > 0) > 0
+        inv = 1.0 / _ewma_vol(bars.c, vol_window)
+    inv = np.where(np.isfinite(inv), inv, 0.0)
+    total = inv.sum(axis=1, keepdims=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.nan_to_num(np.where(total > 0, on * inv / total, 0.0))
+
+
 def random_entry(bars: Bars, hold: int, variant: int = 0, seed: int = 0) -> np.ndarray:
     """No edge by construction (for the size check only): enters on random days, about half the
     time in the market, and holds `hold` days. It never looks at prices."""
@@ -140,7 +172,8 @@ def random_entry(bars: Bars, hold: int, variant: int = 0, seed: int = 0) -> np.n
     return equal_split(np.repeat(on[:, None], len(bars.tickers), axis=1))
 
 
-RULES = {f.__name__: f for f in (trend_ma, tsmom, rsi_pullback, breakout, vix_curve, rotation, random_entry)}
+RULES = {f.__name__: f for f in (trend_ma, tsmom, rsi_pullback, breakout, vix_curve, rotation, vol_target,
+                                    tsmom_volscaled, random_entry)}
 
 # the largest lookback-like parameter, so the warm-up period can be checked
-LOOKBACK_PARAMS = ("lookback", "trend", "rsi_window", "exit_ma")
+LOOKBACK_PARAMS = ("lookback", "trend", "rsi_window", "exit_ma", "vol_window")

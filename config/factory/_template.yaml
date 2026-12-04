@@ -17,3 +17,6 @@ grid:                        # one or two parameters, at least 3 values each, wi
   lookback: [50, 100, 150, 200, 250]
   band: [0.0, 0.01, 0.02]
 fixed: {}                    # parameters not swept
+# optional:
+# priority: 10               # lower runs first when more specs wait than fit in a night (default 50)
+# shuffle: vol               # vol (default) | block | plain; part of the frozen spec, name it before the run
