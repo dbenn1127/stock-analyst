@@ -273,8 +273,8 @@ Related pieces:
 `./nightly.sh` after the close: prices, then live news read by Claude (R7-4) and the fast-event log (R10-1). Nothing in it trades or spends a test.
 - `news fetch` pulls the day's EODHD articles for the liquid half (about 20,000 of the 100,000 daily calls). `news score` prints a cost estimate only; it sends the Claude Haiku batch only with `--submit --max-usd X` (in the script: `NEWS_MAX_USD=1.00 ./nightly.sh`). `news collect` stores the scores the next night. Company names are replaced by "Company A" before scoring, and scores are stored append-only with the model and prompt version.
 - The brief shows a "News (shadow)" column once scores exist. It is never used to pick or trade until its pre-registered trial is read (research/plans/r7-4-llm-news-scoring.md).
-- `edgar-daily` reads tonight's Form 4s and 8-Ks straight from EDGAR with their acceptance times (and catches up on any missed weekday). Earnings 8-Ks keep their press release, which `news score` sends to Claude with the same prompt as news.
-- `events update` logs each news item, 8-K and insider buy with its real time, forward from the first run only, and fills in market-adjusted returns up to our next-open fill and 1, 5 and 21 days after it. `events report --month YYYY-MM` is the monthly summary by event type.
+- `edgar-daily` reads tonight's Form 4s, 8-Ks, first Schedule 13Ds (a holder discloses 5% or more) and late-filing notices (NT 10-K, NT 10-Q) straight from EDGAR with their acceptance times (and catches up on any missed weekday). Earnings 8-Ks keep their press release, which `news score` sends to Claude with the same prompt as news.
+- `events update` logs each news item, 8-K, insider buy, first 13D and late-filing notice with its real time (the last two for description only, in no trial), forward from the first run only, and fills in market-adjusted returns up to our next-open fill and 1, 5 and 21 days after it. `events report --month YYYY-MM` is the monthly summary by event type.
 - Keys: `ANTHROPIC_API_KEY` in ~/.bashrc, or `ant auth login`; install the SDK with `pip install -e ".[news]"`.
 
 ## Research group

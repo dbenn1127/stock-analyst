@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 python -m analyst fetch                         # today's prices
-python -m analyst edgar-daily                   # tonight's Form 4s and 8-Ks with acceptance times
+python -m analyst edgar-daily                   # tonight's Form 4s, 8-Ks, first 13Ds and late-filing notices
 python -m analyst news collect || true          # last night's scores, if the batch has finished
 python -m analyst news fetch
 if [[ -n "${NEWS_MAX_USD:-}" ]]; then

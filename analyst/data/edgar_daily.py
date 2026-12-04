@@ -9,8 +9,14 @@ reads EDGAR's daily form index, then each new filing's full text:
 * 8-K: acceptance time and items. For Item 2.02 (results of operations), the first Exhibit 99
   document (the earnings press release) is kept as text, to be scored by Claude like news (T2).
 
+* Schedule 13D (an activist or other holder discloses a stake of 5% or more) and NT 10-K / NT 10-Q
+  (the company says it can't file its annual or quarterly report on time): acceptance time and the
+  company the filing is about. First filings only; amendments (/A) are left out. Logged for
+  description in the event log, no trial (research round 18).
+
 Stored append-only, one file per day: data/raw/reference/form4_live/, data/raw/reference/
-filings_8k_live/ and data/news/press/. About 1,500-2,500 requests a night at 8 a second.
+filings_8k_live/, data/raw/reference/notices_live/ and data/news/press/. About 1,500-2,500 requests
+a night at 8 a second.
 """
 from __future__ import annotations
 
@@ -29,6 +35,9 @@ ARCHIVE = "https://www.sec.gov/Archives/"
 MIN_VALUE = 10_000
 EARNINGS_ITEM = "Results of Operations and Financial Condition"
 PRESS_CHARS = 6000
+STAKE_FORMS = ("SC 13D", "SCHEDULE 13D")  # EDGAR's old and new name for the same form
+LATE_FORMS = ("NT 10-K", "NT 10-Q")
+NOTICE_COLUMNS = ["accession", "accepted", "type", "kind", "cik", "by"]
 
 
 def _root(settings: dict, name: str) -> Path:
@@ -59,6 +68,35 @@ def header(text: str) -> dict:
     return {"accepted": pd.to_datetime(acc.group(1), format="%Y%m%d%H%M%S") if acc else pd.NaT,
             "accession": num.group(1) if num else "", "type": typ.group(1) if typ else "",
             "items": "; ".join(i.strip() for i in items)}
+
+
+def _party(head: str, label: str) -> tuple[str, str]:
+    """(SEC company id, name) of the first `label:` section of a filing header, or ("", "")."""
+    m = re.search(rf"^{label}:\s*$(.*?)(?=^(?:SUBJECT COMPANY|FILED BY|FILER|ISSUER|REPORTING-OWNER):|\Z)", head,
+                  re.DOTALL | re.MULTILINE)
+    if not m:
+        return "", ""
+    cik = re.search(r"CENTRAL INDEX KEY:\s*(\d+)", m.group(1))
+    name = re.search(r"COMPANY CONFORMED NAME:\s*(.+)", m.group(1))
+    return (cik.group(1).lstrip("0") if cik else ""), (name.group(1).strip() if name else "")
+
+
+def parse_notice(text: str) -> dict | None:
+    """A first Schedule 13D or a late-filing notice: acceptance time and the company it's about.
+    A 13D is filed by the holder about another company, so the company comes from the header's
+    SUBJECT COMPANY section, and `by` names the holder."""
+    h = header(text)
+    head = text.split("</SEC-HEADER>")[0]
+    form = re.search(r"CONFORMED SUBMISSION TYPE:\s*(.+)", head)
+    form = form.group(1).strip() if form else ""
+    if form in STAKE_FORMS:
+        cik, _ = _party(head, "SUBJECT COMPANY")
+        return {"accession": h["accession"], "accepted": h["accepted"], "type": form, "kind": "13D", "cik": cik,
+                "by": _party(head, "FILED BY")[1]}
+    if form in LATE_FORMS:
+        return {"accession": h["accession"], "accepted": h["accepted"], "type": form, "kind": "NT",
+                "cik": _party(head, "FILER")[0], "by": ""}
+    return None
 
 
 def _flag(el, path: str) -> bool:
@@ -142,19 +180,25 @@ def fetch_day(settings: dict, day: str | None = None) -> dict:
         return {}
     http.check(r)
     idx = parse_index(r.text)
-    idx = idx[idx["form"].isin(["4", "8-K"])]
-    print(f"EDGAR {d.date()}: {(idx['form'] == '4').sum():,} Form 4s, {(idx['form'] == '8-K').sum():,} 8-Ks to read...")
+    idx = idx[idx["form"].isin(["4", "8-K", *STAKE_FORMS, *LATE_FORMS])]
+    print(f"EDGAR {d.date()}: {(idx['form'] == '4').sum():,} Form 4s, {(idx['form'] == '8-K').sum():,} 8-Ks, "
+          f"{idx['form'].isin(STAKE_FORMS).sum():,} first 13Ds and {idx['form'].isin(LATE_FORMS).sum():,} late-filing "
+          f"notices to read...")
     tick = sec_current_map(settings)
     by_cik = {}
     for t, c in tick.items():
         by_cik.setdefault(c, t)
-    buys, eights = [], []
+    buys, eights, notices = [], [], []
     for i, row in enumerate(idx.itertuples(), 1):
         resp = http.get(session, ARCHIVE + row.filename, headers=headers, limiter=limiter, quiet=True)
         if resp.status_code != 200:
             continue
         if row.form == "4":
             buys += parse_form4(resp.text)
+        elif row.form != "8-K":
+            n = parse_notice(resp.text)
+            if n:
+                notices.append(n)
         else:
             e = parse_8k(resp.text)
             e["cik"] = row.cik.lstrip("0")
@@ -165,7 +209,10 @@ def fetch_day(settings: dict, day: str | None = None) -> dict:
     b["ticker"] = [by_cik.get(c, t) for c, t in zip(b["cik"], b["ticker"])]  # today's ticker for the company
     e = pd.DataFrame(eights, columns=["accession", "accepted", "type", "items", "earnings", "press", "cik"])
     e["ticker"] = e["cik"].map(by_cik).fillna("")
+    n = pd.DataFrame(notices, columns=NOTICE_COLUMNS)
+    n["ticker"] = n["cik"].map(by_cik).fillna("")
     stamp = f"{d:%Y-%m-%d}"
+    n.to_parquet(_root(settings, "notices_live") / f"{stamp}.parquet", index=False)
     b.to_parquet(_root(settings, "form4_live") / f"{stamp}.parquet", index=False)
     e.drop(columns="press").to_parquet(_root(settings, "filings_8k_live") / f"{stamp}.parquet", index=False)
     press = e[e["earnings"] & (e["press"] != "") & (e["ticker"] != "")]
@@ -173,8 +220,9 @@ def fetch_day(settings: dict, day: str | None = None) -> dict:
     pdir.mkdir(parents=True, exist_ok=True)
     press[["accession", "accepted", "ticker", "cik", "press"]].to_parquet(pdir / f"{stamp}.parquet", index=False)
     print(f"Stored {len(b):,} insider purchases, {len(e):,} 8-Ks ({int(e['earnings'].sum()):,} earnings, "
-          f"{len(press):,} press releases to score).")
-    return {"form4": len(b), "8k": len(e), "press": len(press)}
+          f"{len(press):,} press releases to score), {int((n['kind'] == '13D').sum()):,} first 13Ds and "
+          f"{int((n['kind'] == 'NT').sum()):,} late-filing notices.")
+    return {"form4": len(b), "8k": len(e), "press": len(press), "notices": len(n)}
 
 
 def fetch_recent(settings: dict, days: int = 5) -> None:
@@ -199,6 +247,11 @@ def load_form4(settings: dict) -> pd.DataFrame | None:
 
 def load_8k(settings: dict) -> pd.DataFrame | None:
     df = _load(_root(settings, "filings_8k_live"))
+    return None if df is None else df.drop_duplicates("accession")
+
+
+def load_notices(settings: dict) -> pd.DataFrame | None:
+    df = _load(_root(settings, "notices_live"))
     return None if df is None else df.drop_duplicates("accession")
 
 

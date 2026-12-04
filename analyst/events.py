@@ -11,6 +11,8 @@ It goes into this forward log instead. Each night `events update`:
      carry Claude's score of the press release (same prompt as news)
    - insider purchases: Form 4 open-market buys read nightly from EDGAR, timed by acceptance
      (the quarterly SEC tables stay the R8-1 backtest source; they arrive months late)
+   - first Schedule 13Ds (a holder discloses 5% or more) and late-filing notices (NT 10-K,
+     NT 10-Q), timed by acceptance: description only, in none of the trials (research round 18)
 2. fills in market-adjusted returns as prices arrive (recomputed each run; the market is the
    equal-weight universe over the same window):
    - before_close: last close before the event -> the close of the first session that ends after it
@@ -107,10 +109,30 @@ def insider_events(settings: dict) -> pd.DataFrame:
                          "detail": b["value"].round(0).astype("int64").astype(str)})
 
 
+def notice_events(settings: dict) -> pd.DataFrame:
+    """First Schedule 13Ds and late-filing notices read nightly from EDGAR, timed by acceptance.
+    Description only. A 13D counts as +1 and a late-filing notice as -1 in the signed columns (the
+    direction the studies report), so the report shows what is left of each move after our fill."""
+    from analyst.data.edgar_daily import load_notices
+
+    n = load_notices(settings)
+    if n is None or not len(n):
+        return pd.DataFrame(columns=COLUMNS[:-1])
+    n = n[n["ticker"] != ""]
+    stake = (n["kind"] == "13D").to_numpy()
+    form = n["type"].astype(str).str.replace("NT ", "", regex=False)
+    return pd.DataFrame({"event_id": "nt:" + n["accession"].astype(str) + ":" + n["ticker"].astype(str),
+                         "kind": np.where(stake, "13D", "NT"), "type": np.where(stake, "13D:first", "NT:" + form),
+                         "ticker": n["ticker"].astype(str), "time": _ny(n["accepted"]), "time_known": True,
+                         "direction": np.where(stake, 1.0, -1.0), "surprise": np.nan,
+                         "detail": np.where(stake, n["by"].astype(str), n["type"].astype(str))})
+
+
 def append_new(settings: dict) -> pd.DataFrame:
     log = load_log(settings)
     start = _start(settings, log)
-    new = pd.concat([news_events(settings), filing_events(settings), insider_events(settings)], ignore_index=True)
+    parts = [news_events(settings), filing_events(settings), insider_events(settings), notice_events(settings)]
+    new = pd.concat([p for p in parts if len(p)] or parts[:1], ignore_index=True)
     new = new.dropna(subset=["time"])
     new = new[(new["time"] >= start - pd.Timedelta(days=1)) & ~new["event_id"].isin(log["event_id"])]
     if len(new):
@@ -279,7 +301,8 @@ def report(settings: dict, month: str | None = None) -> pd.DataFrame:
     text = "\n".join([f"# Fast-event log (R10-1){' through ' + month if month else ''}", "",
                       "Market-adjusted returns (vs the equal-weight universe). 'Before fill' runs from the last "
                       "close before the event to our fill at the next open after a close; 'fill->Nd' runs from that "
-                      "open. Signed columns flip each event by its direction (news) or count insider buys as +1. "
+                      "open. Signed columns flip each event by its direction (news), count insider buys and first "
+                      "13Ds as +1 and late-filing notices as -1. "
                       "Descriptive only: no test.", "", md_table(table, fmt), "",
                       "## Qualifying names per weekly decision date (trials T1-T3, liquid half)", "",
                       md_table(weekly, {f"weeks under {MIN_WEEKLY} (zero exposure)": "{:.0%}".format,

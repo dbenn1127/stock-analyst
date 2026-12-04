@@ -216,6 +216,11 @@ def _cmd_listing_check(s, a):
     listingcheck.run(s)
 
 
+def _cmd_cboe_check(s, a):
+    from analyst.data import cboe
+    cboe.check(s, [t.strip().upper() for t in a.symbols.split(",") if t.strip()] or None)
+
+
 def _cmd_volume_check(s, a):
     from analyst.data import volumecheck
     volumecheck.run(s, tickers=[t.strip() for t in a.tickers.split(",") if t.strip()])
@@ -428,6 +433,10 @@ def main(argv=None) -> None:
 
     p = sub.add_parser("listing-check", help="universe members that don't look like US listings (free diagnostic)")
     p.set_defaults(fn=_cmd_listing_check)
+
+    p = sub.add_parser("cboe-check", help="do Cboe's free history files cover the PUT and BXM indexes? (three requests, no key)")
+    p.add_argument("--symbols", default="", help="index symbols, comma-separated (default VIX,PUT,BXM)")
+    p.set_defaults(fn=_cmd_cboe_check)
 
     p = sub.add_parser("volume-check", help="dollar volume: level tests, old against new, timelines of the raw numbers (free diagnostic)")
     p.add_argument("--tickers", default="", help="extra tickers to print a year-by-year timeline for, comma-separated")
