@@ -297,3 +297,52 @@ after review, with a reason.
      harmless.
   3. The noise run must be repeated after the exclusions.
 - **R13-6 (simple composite)**: SE 0.08%; it rides with R9-1 as a counted second row.
+
+### 2026-12-04 · R9-1 design amendment (after the noise run, before any result)
+Research amended the R9-1 plan after seeing only its noise level (SE), never its result:
+- **Phase-in masking.** The accounting (XBRL) family tripped the survivor rule only in 2009 and
+  2010, while XBRL was being phased in. Its features are now blank for every row before 2011 and
+  stay in afterwards. A feature that is blank for everyone on a day can't tell the model who
+  survived. A family that trips in any later year is still dropped, and the test refuses to run if
+  anything is dropped.
+- **Matched-company rule.** If "matched to an SEC company" alone predicts returns against similar
+  stocks by more than about 0.05% a period, unmatched stocks leave the training rows, test rows and
+  comparison buckets. Funds stay.
+- `wide --log` refuses to run unless these settings and the exclusions file are identical to the
+  last noise run. Expected spread restated at +0.30%; gate SE 0.12% or lower on the clean rerun.
+
+### 2026-12-04 · Factory, first real run (factory trials 1-3) · ALL REJECTED
+f004 asset trend: gate 1 pass (Sharpe 0.69 vs 0.22 for holding, 2006-2010), gate 2 fail (10 of 75
+shuffles did as well). f001 RSI dip on SPY: gate 1 pass (0.74), gate 2 fail (10 of 156). f002 VIX
+curve: gate 1 fail, as expected for a risk rule under this null. Size check: about 5.5% of no-edge
+p-values at or below 0.05 across 15 instruments; only VNQ (12%) is flagged.
+
+**Power finding and rulings.** On a 4-year window the shuffled-history "best plateau" reaches a
+Sharpe near 1.0 one time in a hundred, so only a development Sharpe above about 1.0 can pass. A
+real slow rule sits near 0.7, and a longer window doesn't fix that.
+- Slow ideas (f003, f005, f006, f007, f008) leave the factory queue. They are **parked, not moved**
+  to the risk-tool family: f007 is sleeve A under another name and the others are trend rules like
+  sleeve B, so adding them would be picking the best of several versions.
+- The three finished trials stand whatever is changed later. The window stays at 4 years.
+- **Power check before a trial is spent:** the shuffles are run first without computing the
+  real-order result. A spec is tested only if the expected Sharpe research wrote in it beforehand
+  is at or above the level the shuffles reach at the trial's bar. Otherwise it is marked "not
+  testable here" and costs no trial.
+
+### 2026-12-04 · Risk-tool rule corrected (before any sleeve was judged)
+My first rule asked for the lower end of the 90% range of (sleeve Sharpe minus SPY Sharpe) to be
+above -0.10. With about 19 years of data that range is roughly plus or minus 0.2 to 0.3 wide, so
+the rule could only be met by a sleeve beating SPY's Sharpe by 0.1 to 0.2. That is an edge claim,
+which risk tools don't make, and no amount of our data could show it. The corrected rule asks what
+the data can answer. It is easier to pass than the first one, and it is recorded as such. The only
+related number seen before this change is f004's gate-1 Sharpe above.
+
+A sleeve (A, A2, B; the family stays at these three) passes as **"consistent with the published
+evidence, and it cut risk in our data"** when all of these hold:
+1. Sharpe minus SPY's is -0.10 or better over the whole period, and -0.25 or better in each half
+   (2006-2015 and 2016-2024). The bootstrap range is shown beside it so nobody reads it as proof.
+2. Its worst drawdown is no more than two thirds of SPY's, and its worst month is better.
+3. Its yearly return minus SPY's is reported. Giving up more than 2 points a year is flagged for
+   Derek to decide; it is a price, not a failure.
+A pass never reads "proven". These sleeves are adopted on long published histories; our data is
+only asked whether it contradicts them.
