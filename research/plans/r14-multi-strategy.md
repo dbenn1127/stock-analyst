@@ -1,0 +1,49 @@
+# Plan: R14-0, a portfolio of strategies instead of one strategy
+
+Status: plan. Written 2026-12-04 after Derek: "You've been focused on one instead of a portfolio."
+
+## The idea in plain words
+
+Split the account into a few **sleeves**, each run by its own simple rules from end-of-day data, and combine them by a fixed rule. Each sleeve earns money for a different reason or protects at a different time, so the total is smoother than any one of them.
+
+One honest caveat shapes everything below: **diversifying only helps when each piece has a positive expected return.** Mixing several strategies that have no edge gives you the market's return minus extra costs. So a sleeve earns capital only once it has a reason to be there: either a passed test, or a well-documented risk-control job.
+
+## Candidate sleeves (all daily, long-only, decisions after the close)
+
+| Sleeve | What it does | Why it's in | Status | Judged on |
+|---|---|---|---|---|
+| **A. Core: volatility-managed index** | Hold SPY (or an equal-weight index ETF). Scale down to cash when volatility is high (R11-1 rule) | Earns the market return, which is the only premium we're sure of. Vol targeting cuts crash losses (Harvey et al. 2018) | **Can start now**; no edge test needed, it's the benchmark plus a risk rule | Drawdown and Sharpe vs plain SPY |
+| **B. Trend across ETFs** | Sector, bond, gold and cash ETFs: hold the ones in an uptrend (e.g. above their 10-month average), otherwise cash. Monthly | Pays off in long bear markets, when everything else hurts (crisis alpha, book ch. 1–2). It's a diversifier, not a return engine | Backlog: one test as a risk tool (R12-2) | Drawdown in SPY's worst months; Sharpe not lower than A |
+| **C. Stock picker (R9-1 combined model)** | 20 stocks from the wide model, signal-based exits | The main hoped-for edge | Waiting: built after R8-1 | Its own pre-registered test |
+| **D. Insider clusters (R8-1)** | Buy names where 2+ insiders bought | Non-price information; next test | SE check is in morning.sh | Test 41 |
+| **E. Calendar / forced flows** | Russell reconstitution movers (R14-1) | Index funds must buy on known dates | Research: expected t ≈ 2, needs more evidence | Own test if it clears t ≥ 2.5 |
+| **F. Live news (R7-4)** | Shadow only | Forward trial | Live log | Ledger F1 |
+
+C and D share the 20 stock slots. If D passes and C doesn't, D runs alone; if both pass, the combined model already uses insider data, so D becomes a feature rather than a separate sleeve.
+
+## How the sleeves are combined (fixed rule, no optimising)
+
+Weights are set by a rule written now, not tuned on backtests (tuning weights on history is one of the easiest ways to fool yourself).
+
+1. **Start (today, nothing has passed):** A 80%, B 20% once B passes its risk test, otherwise A 100%. That's an honest default: a cheaper, safer version of owning the market.
+2. **When an active sleeve passes (C, D or E):** it gets capital in proportion to **equal active risk**. Each sleeve's weight is set so that its expected tracking error (how far it strays from SPY) contributes equally, capped at 40% for any one active sleeve. The core keeps at least 40%.
+3. **Rebalance between sleeves quarterly**, and only if a weight is off by more than 5 points (fewer trades).
+4. **R11-4 drawdown rule per sleeve:** a sleeve that falls past its pre-set limit relative to SPY goes back to the core until it's reviewed.
+
+## Measuring whether sleeves really diversify
+
+Long-only sleeves all move with the market, so their raw returns will be 0.8–0.95 correlated. That number is useless. What matters is the part each one adds on top of the market:
+- **Active return** = sleeve return − beta × SPY return, monthly.
+- Report the correlation of active returns between sleeves, plus the same in SPY's down months only (diversification that vanishes in a crash isn't worth much).
+- A sleeve whose active returns correlate above 0.7 with an existing sleeve over the test period counts as the same bet and shares its capital.
+
+## Testing without blowing the budget
+
+- **Each active sleeve still passes its own pre-registered test** (C, D, E). That's unchanged: one trial each, counted in the ledger.
+- **Risk sleeves (A's vol rule, B)** are judged as risk tools: smaller drawdowns without a lower Sharpe. They go in a separate small family in the ledger (testing lead to confirm), not the alpha family.
+- **The combination rule above is fixed before any combined result is seen,** so combining is not a new trial.
+- **The one holdout look** (already reserved) is spent on the whole portfolio vs SPY: total return, Sharpe, max drawdown, worst month, active return.
+
+## What changes for Derek now
+
+The near-term useful step isn't another signal. It's sleeve A: a vol-managed index core that can run now, plus a test of sleeve B. That turns the paper account into something sensible today, while C, D and E are tested.
