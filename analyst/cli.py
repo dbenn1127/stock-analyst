@@ -9,6 +9,7 @@
     morning               the cleared free diagnostics in one go, one report to paste (see morning.sh)
     fetch-xbrl            company financials as first filed (free, SEC XBRL): profitability, accruals, shares
     news ACTION           live news read by Claude, shadow only: fetch, score, collect, compare, compare-report
+    events ACTION         live fast-event log (news, 8-Ks, insider buys): update, report [--month YYYY-MM]
     news-probe            how far back EODHD news goes, for current and delisted stocks (diagnostic)
     build                 rebuild the panel from raw files
     indicators            list every indicator and its parameters
@@ -120,6 +121,11 @@ def _cmd_news(s, a):
         news.compare(s, a.n, a.max_usd if a.submit else None)
     else:
         news.compare_report(s)
+
+
+def _cmd_events(s, a):
+    from analyst import events
+    events.update(s) if a.action == "update" else events.report(s, a.month)
 
 
 def _cmd_news_probe(s, a):
@@ -267,6 +273,10 @@ def main(argv=None) -> None:
     p.add_argument("--max-usd", type=float, default=1.0, help="score/compare: refuse to send above this estimate")
     p.add_argument("--n", type=int, default=500, help="compare: articles to score with both models")
     p.set_defaults(fn=_cmd_news)
+    p = sub.add_parser("events", help="live fast-event log (R10-1): update nightly, report monthly")
+    p.add_argument("action", choices=["update", "report"])
+    p.add_argument("--month", help="report: events up to this month, YYYY-MM")
+    p.set_defaults(fn=_cmd_events)
     p = sub.add_parser("news-probe", help="how far back EODHD news goes (R7-1 diagnostic, about 1,800 API calls)")
     p.add_argument("--tickers", nargs="*", help="tickers to probe (default: 10 current and 10 delisted, most traded)")
     p.add_argument("--max-pages", type=int, default=3, help="pages of 1,000 articles per ticker-year")

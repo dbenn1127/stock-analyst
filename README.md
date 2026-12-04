@@ -245,6 +245,14 @@ Related pieces:
 - `portfolio FILE --book-for N` logs a test's economics (kind "book") under test N without counting a new test.
 - `neutral SPEC --matched` measures a 0/1 flag against look-alikes in the same volatility x sector bucket; periods with fewer than 15 flagged names count as zero.
 
+## Nightly live run (shadow only)
+
+`./nightly.sh` after the close: prices, then live news read by Claude (R7-4) and the fast-event log (R10-1). Nothing in it trades or spends a test.
+- `news fetch` pulls the day's EODHD articles for the liquid half (about 20,000 of the 100,000 daily calls). `news score` prints a cost estimate only; it sends the Claude Haiku batch only with `--submit --max-usd X` (in the script: `NEWS_MAX_USD=1.00 ./nightly.sh`). `news collect` stores the scores the next night. Company names are replaced by "Company A" before scoring, and scores are stored append-only with the model and prompt version.
+- The brief shows a "News (shadow)" column once scores exist. It is never used to pick or trade until its pre-registered trial is read (research/plans/r7-4-llm-news-scoring.md).
+- `events update` logs each news item, 8-K and insider buy with its real time, forward from the first run only, and fills in market-adjusted returns up to our next-open fill and 1, 5 and 21 days after it. `events report --month YYYY-MM` is the monthly summary by event type.
+- Keys: `ANTHROPIC_API_KEY` in ~/.bashrc, or `ant auth login`; install the SDK with `pip install -e ".[news]"`.
+
 ## Research group
 
 `research/` is where trading papers get turned into ideas worth testing, one "round" at a time. `research/README.md` explains the method and the scoring sheet, `papers.csv` and `ideas.csv` record every paper and idea reviewed, and `rounds/` holds each round's write-up.
