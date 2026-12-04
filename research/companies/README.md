@@ -126,6 +126,13 @@ formally; he wants good ideas to dig into and to decide allocations himself. So:
   and a look-back never says an idea "beat" anything in a way that counts as evidence. If Derek
   later wants the reading tested, a trial is registered first and only ideas written after that count.
 
+## Theme-led batches (Derek, 2026-12-04)
+
+Derek found the value screen's names boring and still risky. From theme batch 1 on, batches can
+also start from a theme (robotics, AI monetizers, AI power and the grid, defense tech...), at any
+company size, including large established companies. Same write-up, same bull, base and bear
+values, same 30% and 3-to-1 bars. Theme picks are cohort 2 in the logs.
+
 ## Changelog
 
 - 2026-12-04: process proposed; judging rules from the testing lead added. Batch 0 is practice
