@@ -4,8 +4,8 @@ Cboe publishes daily history for VIX as a plain CSV. The put-write (PUT) and cov
 indexes may be published the same way; Cboe's site can't be reached from the cloud machines, so
 this tries from here and reports, per index, whether a file came back and its first and last date.
 A file that comes back is kept in data/raw/reference/cboe/. No key, three small requests, nothing
-logged. If there's no free file the fallback is the PBP fund already in the price data (the
-testing lead's call).
+logged. It only reports whether the files exist and their dates: sleeve A2 is judged on the Cboe
+index history itself (Derek's decision, 2026-12-04), not on a fund standing in for it.
 """
 from __future__ import annotations
 
