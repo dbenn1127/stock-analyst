@@ -111,3 +111,5 @@ Detail confirmed the same day (build c6b703f): the liquid half is still set on t
 - The reverse-split companies themselves are **not** excluded: removing stocks known to do badly later would be hindsight too. Only wrong series (foreign lines, test symbols, spliced tickers) are excluded, by the testing lead's review.
 - **Fund-labelled lines with no ISIN:** if the count development reports is large, they come out of R9-1's rows before the test, as a narrow exception to "funds stay". Reason: a fund with no ISIN is most likely a foreign line under a US label, not a US fund. Written now, before the count or any mean is seen; the testing lead decides what "large" is.
 - Nothing else in the plan changes. One more `wide --se-only` follows the fix, with the gate at 0.12% as before.
+
+**The number for "large" (testing lead, 2026-12-04, set before the count is seen):** if more than 25 fund-labelled tickers with no ISIN were ever in the universe, all of them leave R9-1's rows by rule. At 25 or fewer, the testing lead reads the names and the foreign ones go into the exclusions file by hand.
