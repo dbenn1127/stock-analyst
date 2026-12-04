@@ -140,6 +140,8 @@ Written by the research lead **after** seeing the results of tests 41 and 42, an
 
 ### Expectation for G4, the 20-stock book (test 43)
 
+> **Superseded 2026-12-04, about 4:35 PM Central.** Derek redesigned the book before it was ever run. This section is kept as the record of what was written; the design and expectation that count are in "G4 as redesigned by Derek" at the end of this file.
+
 G1 measures about 280 stocks at a time against similar stocks, before costs. The book holds 20 and pays costs, so it is a much noisier thing. What I expect, written before it is run:
 
 - **Against the equal-weight universe, after costs:** about +3% a year (a range of +1% to +5%). Reasoning: +0.39% a period is about 4.7% a year for the top fifth; the top 20 should do a little better than the top fifth before costs (call it 5 to 6%); the hold rule turns the book over about 6 to 8 times a year at 0.25% a round trip, which costs about 1.5 to 2% a year.
@@ -159,12 +161,14 @@ G1 measures about 280 stocks at a time against similar stocks, before costs. The
 A walk-forward pass is strong evidence, not a guarantee. The paper account gives a live check that costs nothing.
 
 - **Starts:** only after the delay check passes and G4 has been read, on the first rebalance day after that. Not before.
-- **What runs:** the model exactly as tested, retrained each January as the plan says, and the same 20-stock book rule as G4. No changes while the record runs; a change ends this record and starts a new one.
+- **What runs:** the model exactly as tested, retrained each January as the plan says, and the same book rule as G4 (as redesigned by Derek, see the end of this file). No changes while the record runs; a change ends this record and starts a new one.
 - **What is recorded each 21 trading days:** the same measure as G1 (top fifth against similar stocks, before costs), and the paper book against the equal-weight universe and SPY after costs.
 - **How it is read.** Live noise is about 1.1% a period, so the record is slow: 12 periods give an SE of about 0.32%, 24 about 0.22%, 36 about 0.19%. It cannot re-prove +0.39% in a year. Its job is to catch a model that has stopped working. It is flagged for review if the live average of the G1 measure is more than two SEs below +0.39% at a scheduled look: below −0.25% after 12 periods, below −0.05% after 24, below 0.00% after 36. Looks happen only at those three points.
 - **Real money:** nothing in this record authorises real money. That is Derek's decision, and the drawdown rule for going live (R11-4) has to be written first.
 
 ### G4 design, confirmed before any real-data run (2026-12-04, about 3:25 PM Central)
+
+> **Superseded 2026-12-04, about 4:35 PM Central.** Derek redesigned the book before it was ever run. This section is kept as the record of what was written; the design and expectation that count are in "G4 as redesigned by Derek" at the end of this file.
 
 Development asked how to read the plan's three-line portfolio layer before building test 43. Research has seen G1 and nothing of G4. This is the one design; there is no second version afterwards. Where the plan's wording was open, the reading below is tied to text or code that existed before today's result.
 
@@ -189,6 +193,8 @@ Derek ran the delay check on real data: the same model with every input read one
 
 ### How many stocks the book holds: expectation for each choice, written before Derek picks (2026-12-04, about 3:45 PM Central)
 
+> **Superseded 2026-12-04, about 4:35 PM Central.** Derek redesigned the book before it was ever run. This section is kept as the record of what was written; the design and expectation that count are in "G4 as redesigned by Derek" at the end of this file.
+
 Derek said he never required 20 holdings; 20 was the old paper account's default. The testing lead ruled that the count may be changed now, because no book result exists, and put the choice to Derek (50, 30 or 20). Conditions from that ruling: one count only, fixed before the build is frozen; the hold band stays three times the count (60, 90 or 150); no run at two counts and no table of results by count; everything else in the design above is unchanged. Wherever this plan says "top 20" and "top 60", read the chosen count and three times it.
 
 Research sees no reason in anything written before the result why the count has to be 20. The plan said 20 only because the account had 20 slots. More holdings sit closer to what test 41 actually measured, which was the top fifth (about 290 stocks at a time).
@@ -206,3 +212,46 @@ The expectation for each count, so that whichever Derek picks, the number was wr
 - **What more names buy:** a steadier result. The chance that a book with a real +2.5% to +3% edge still trips drop rule 1 by bad luck over 13 years is roughly 10% at 20 names and 7% at 50.
 - **The price:** more orders at each rebalance and smaller positions. On the paper account that is about $7,700 a position at 50 names; on a first real slice of 10% of capital it would be about $770.
 - **Unchanged:** the three drop rules, beta of 1.0 to 1.1, holding time of 30 to 40 trading days, a Sharpe 0.1 to 0.3 below SPY's (the gap should be at the small end with 50 names), and the reading that G4 shows economics and proves nothing.
+
+### G4 as redesigned by Derek, before any book result (2026-12-04, about 4:35 PM Central)
+
+**What happened.** Before any book had been run, Derek changed the design himself (his messages and his choice on the testing lead's card, "Score bar: 0 to 50 stocks"). His reasons are his own and are not results: he wants the number of holdings to float with how many stocks score well ("one month 10, another 40"), and he wants fewer trades. The testing lead ruled the change is allowed because no book result exists. This replaces the top-20, top-60, 42-day design and the 20/30/50 table above. Those were never run and will not be. Research has seen test 41 and the delay check, and nothing of any book.
+
+**The one design for test 43:**
+
+1. **Days and models.** A 21-trading-day cycle. Four books starting 0, 5, 10 and 16 days into it, read as one entry. Forecasts come from test 41's yearly models, unchanged, on test 41's rows.
+2. **Buy bar.** One number per test year, fixed before the year starts: the 98th percentile of that year's model's forecasts on its own training rows. At each check, every stock whose forecast is at or above the bar is bought if a slot is free, highest forecast first. At most 50 holdings. No minimum; the book can hold nothing.
+3. **Size.** Each holding is 2% of the book (one fiftieth), with no volatility scaling. Money not in stocks sits in SPY, as in the three-bucket plan.
+4. **Hold and sell.** At each check a holding is kept if it is in the top fifth of that day's ranking (the whole ranked group, the one test 41's report calls the raw top quintile). It is sold when it is not, which includes a stock that is no longer ranked at all, or once it has been held 252 trading days. A holding inside the band is never swapped for a better candidate. There is no cost-swap rule and no calibration slope any more.
+5. **Other rules.** The avoid list blocks buys only. No stop. The sector cap stays as standard (30% of the book). Research's suggestion is to leave the market brake out: it halves new positions on stressed days, which contradicts "2% each", the money it holds back would sit in SPY anyway, and it mixes a market-timing effect into a test of stock selection. The testing lead decides; whichever it is, it is fixed before the build is frozen.
+6. **Count check first.** One free run on real data that prints counts only and no returns: names clearing the bar at each check, holdings, trades per month, how long names stay in the top fifth. Written beforehand by the testing lead: if the median number of holdings is under 10, or the cap of 50 binds at more than half the checks, the percentile is reset once, from that check alone, to give a median near 25, and then frozen.
+7. **Report.** After costs, for the four books together and each alone: the book against SPY; the book against its matched blend (below); the stock part alone against the equal-weight universe; costs as a share of the gain before costs; turnover; beta; up-market and down-market months; average holding time; average share in stocks; number of holdings over time; exits by reason.
+
+**Two things Derek should know about this design, in plain words:**
+
+- The model ranks stocks against each other on the same day. A high score means "likely to beat similar stocks", not "the market looks good". So the count will float with how strongly the model separates stocks that day, not with the market outlook. A month with 40 names is not a safer month than one with 10.
+- The bar is set on the rows the model was trained on, where its forecasts spread wider than on new data. So fewer than 2% of stocks will usually clear it. Two percent of about 1,470 ranked stocks is about 29; expect fewer. The count check exists to catch this before any return is seen.
+
+**The matched blend.** Because the book is partly SPY, it needs a yardstick with the same mix. Each day: the share of the book in stocks times the equal-weight universe's return, plus the rest times SPY's return. The book minus this blend is what stock selection added after costs, and nothing else. It also takes out any luck from when the book happened to hold more or fewer stocks. That timing effect is reported separately as description (the matched blend against a blend held at the average share).
+
+**Expectation, written before the count check and before any return:**
+
+- **The stock part, per dollar in stocks, against the equal-weight universe after costs: about +3.5% a year (range +1.5% to +5.5%).** Reasoning: a holding is, for most of its life, an ordinary member of the top fifth, and test 41 measured the top fifth at +0.39% a period, about 4.7% a year before costs; entering at the very top may add a little (call it 4.7% to 5.5%). I expect names to stay in the top fifth for 60 to 90 trading days, so 3 to 4 turns a year at 0.25%, about 0.75% to 1% a year in costs.
+- **The whole book against its matched blend:** the stock-part figure times the average share in stocks. At half in stocks (about 25 names), about +1.75% a year (range +0.75% to +2.75%).
+- **The whole book against SPY:** about level. At half in stocks, within about 1% a year either way. Beta 1.0 to 1.05, a Sharpe within 0.15 of SPY's, most of the difference in up markets.
+- **Holding time and share in stocks are guesses.** The count check shows both before any return is seen. The formula is fixed now: stock-part expectation = 4.7% to 5.5%, less turns per year times 0.25%; whole-book expectation = that times the average share in stocks. After the count check, research writes the numbers the formula gives, and nothing else changes.
+- **Size of the evidence:** about 25 names drift about 7% to 8% a year from the universe by luck. Over 13 years a true +3.5% on the stock part gives a t of about 1.6. This shows the economics. It proves nothing.
+
+**What would make me drop this book** (the model's pass would stand; a different book would be a new test written up beforehand, not a variant):
+
+1. The four books together, after costs, do not beat the matched blend over the whole period.
+2. The same measure is zero or less after 2015.
+3. Costs take more than half of the gain before costs (the gain measured against the matched blend).
+
+With a true edge of the size expected, rule 1 would still trip by bad luck about 1 time in 18.
+
+**SPY, as before:** if the whole book trails buy-and-hold SPY after costs by any amount, it is not recommended as a stand-alone book (ledger rule 6), and whether it enters as a capped slice is decided by the R14 rule. A book that is partly SPY trails SPY by less, but it trails exactly when its stock part trails, so the line is no easier to cross.
+
+**Not changed by the redesign:** the model, the forward paper record's rules (it now runs this book), and the three-bucket ladder. One consequence for the ladder: a 10% slice in this book is partly SPY, so the money actually in picked stocks is smaller than the slice.
+
+**One optional point, not about results:** 252 trading days is almost exactly one calendar year, and in a taxable US account the lower long-term rate needs more than a year. If the real account is taxable, 260 trading days avoids selling a few days short. The time limit should rarely bind either way. It stays 252 unless Derek or the testing lead changes it before the build is frozen.
