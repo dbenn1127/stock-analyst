@@ -6,8 +6,9 @@ stopping at the first error, with one combined report to paste back.
 
 Steps (none spends a test: nothing is logged, no run, portfolio or holdout):
 1. listing check: universe members on non-US exchanges or in non-USD currencies, 4 API calls, 2-5 min
-   (the first run after the dollar-volume fix rebuilds the price panel first, about 10-20 min),
-   then the volume check: dollar volume as traded against the old adjusted-close number, 2-5 min
+   (the first run after a dollar-volume change rebuilds the price panel first),
+   then the volume check: the level tests, the specially treated tickers, old against new by year
+   and the timelines of the raw numbers, 2-5 min
 2. insiders: re-read the downloaded SEC files once to store officer/director roles (5-15 min, no
    download), then the count of purchases dropped for impossible transaction dates
 3. 8-Ks: fetched once more so delisted and renamed companies are covered too (matched through the
@@ -95,7 +96,7 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
         return xbrl.fetch(settings), xbrl.coverage(settings)
 
     return [("Listing check (non-US names in the universe)", lambda: listingcheck.run(settings)),
-            ("Volume check (dollar volume as traded, old against new)", lambda: volumecheck.run(settings)),
+            ("Volume check (dollar volume: level tests, old against new, timelines)", lambda: volumecheck.run(settings)),
             ("Insider roles and transaction dates", insider_dates),
             ("8-K filings incl. delisted companies, Eastern time", need_filings),
             ("SEC XBRL financials (re-read once for the R9-1 fields)", need_xbrl),

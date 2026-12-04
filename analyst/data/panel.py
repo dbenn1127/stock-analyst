@@ -15,6 +15,7 @@ import pandas as pd
 from analyst import store
 
 FIELDS = ("open", "high", "low", "close", "volume")
+NOT_SHARES = "not shares"  # asset type for warrants, units, rights and baby bonds: never in the universe
 
 
 class Panel:
@@ -62,10 +63,10 @@ class Panel:
         return self._field("close_raw")
 
     @property
-    def volume_traded(self) -> pd.DataFrame | None:
-        """Share volume as it traded on the day (the vendor's volume with later splits undone), when
-        the source has a raw close to read splits from. Missing where the basis is unclear."""
-        return self._field("volume_traded")
+    def volume_basis(self) -> pd.DataFrame | None:
+        """One line per ticker: which reading of dollar volume it's on (documented, as traded or
+        missing) and the level tests behind that. None without a raw close."""
+        return self._field("volume_basis")
 
     @property
     def breaks(self) -> pd.DataFrame | None:
@@ -92,17 +93,18 @@ class Panel:
 
     @property
     def dollar_volume(self) -> pd.DataFrame:
-        """Dollars that changed hands that day: the price as it traded x the shares as they traded.
-        Later splits and dividends don't move it. Without a raw close (synthetic data has no splits
-        or dividends) it's close x volume, which is the same thing there."""
-        if self.close_raw is not None and self.volume_traded is not None:
-            return self.close_raw * self.volume_traded
+        """Dollars that changed hands that day, unmoved by later dividends (analyst/data/dollarvolume.py):
+        adjusted close x volume with the dividend drift taken out; raw close x volume for the few
+        tickers where that number is impossible; missing where both are. Without a raw close
+        (synthetic data has no splits or dividends) it's close x volume."""
+        stored = self._field("dollar_volume")
+        if stored is not None:
+            return stored
         return self.close * self.volume  # not cached: cheap to redo, expensive to keep
 
     def dollar_volume_of(self, ticker: str) -> pd.Series:
-        if self.close_raw is not None and self.volume_traded is not None:
-            return self.close_raw[ticker] * self.volume_traded[ticker]
-        return self.close[ticker] * self.volume[ticker]
+        stored = self._field("dollar_volume")
+        return stored[ticker] if stored is not None else self.close[ticker] * self.volume[ticker]
 
     @cached_property
     def avg_dollar_volume(self) -> pd.DataFrame:
@@ -200,9 +202,11 @@ class Panel:
         """The panel as it would have looked on `end` (used by the lookahead test)."""
         end = pd.Timestamp(end)
         fields = {f: getattr(self, f).loc[:end] for f in FIELDS}
-        for extra in ("close_raw", "volume_traded", "breaks"):
+        for extra in ("close_raw", "dollar_volume", "breaks"):
             if self._field(extra) is not None:
                 fields[extra] = self._field(extra).loc[:end]
+        if self._field("volume_basis") is not None:
+            fields["volume_basis"] = self._field("volume_basis")
         return Panel(self.settings, fields, self.macro.loc[:end], f"{self.version}-to-{end.date()}", self.assets)
 
 
@@ -239,6 +243,12 @@ def _load_assets(settings: dict) -> pd.DataFrame | None:
             fill.update(dict(zip(sectors["ticker"].astype(str), sectors["sector"])))
         mapped = assets["ticker"].astype(str).map(fill)
         assets["sector"] = assets["sector"].where(assets["sector"].notna(), mapped)
+        # warrants, units, rights and baby bonds aren't a company's shares; the vendor files them as common
+        # stock (rule approved by the testing lead 2026-12-04). An override below can put one back.
+        from analyst.data.listingcheck import looks_like_not_shares
+
+        odd = looks_like_not_shares(assets["ticker"].astype(str), assets["name"]).to_numpy()
+        assets.loc[odd & assets["type"].isin(["stock", "etf"]).to_numpy(), "type"] = NOT_SHARES
     overrides = Path(settings["root"]) / "config" / "asset_overrides.yaml"
     if overrides.exists():
         import yaml
@@ -370,11 +380,11 @@ def load_panel(settings: dict, rebuild: bool = False, verbose: bool = True) -> P
     # sector labels and overrides are applied at load time, so changing them needs no rebuild
     price_version = store.stable_hash(store.fingerprint(price_files + store.data_files(macro_dir) + asset_files),
                                       settings.get("source"), settings["universe"],
-                                      settings.get("panel", {}).get("start_date"), "clean-v1", "traded-v1")[:12]
+                                      settings.get("panel", {}).get("start_date"), "clean-v1", "dollars-v2")[:12]
     exclusions = _exclusions_path(settings)
     version = store.stable_hash(price_version, store.fingerprint(label_files + ([overrides] if overrides.exists() else [])
                                                                  + ([exclusions] if exclusions.exists() else [])),
-                                settings["delisting"])[:12]
+                                settings["delisting"], "not-shares-v1")[:12]
     assets = _load_assets(settings)
 
     out = Path(settings["data_dir"]) / "panel"
@@ -385,7 +395,8 @@ def load_panel(settings: dict, rebuild: bool = False, verbose: bool = True) -> P
         def loader(name):
             def load():
                 df = store.load(out / name)
-                df.index = pd.DatetimeIndex(df.index)
+                if name != "volume_basis":  # that one has a line per ticker, not per day
+                    df.index = pd.DatetimeIndex(df.index)
                 return df
             return load
 
@@ -402,7 +413,7 @@ def load_panel(settings: dict, rebuild: bool = False, verbose: bool = True) -> P
     if first:  # a later start makes every table smaller
         long = long[long["date"] >= pd.Timestamp(first)]
     long = long.drop_duplicates(["date", "ticker"], keep="last")
-    names = list(FIELDS) + [f for f in ("close_raw", "volume_traded") if f in long.columns]
+    names = list(FIELDS) + [f for f in ("close_raw",) if f in long.columns]
     fields = {}
     for f in names:
         # float32 halves memory; prices don't need more precision than that
@@ -415,6 +426,14 @@ def load_panel(settings: dict, rebuild: bool = False, verbose: bool = True) -> P
     from analyst.data.clean import clean_fields
 
     fields = clean_fields(fields, verbose=verbose)
+    if "close_raw" in fields:
+        from analyst.data import dollarvolume
+
+        fields["dollar_volume"], fields["volume_basis"] = dollarvolume.build(fields, assets, settings["universe"])
+        if verbose:
+            kinds = fields["volume_basis"]["dollar volume"].value_counts()
+            print(f"Dollar volume: {int(kinds.get('as traded', 0)):,} tickers read as traded, "
+                  f"{int(kinds.get('missing', 0)):,} left missing, the rest on the documented reading.")
     names = list(fields)
     dates = fields["close"].index
     macro = _build_macro(settings, macro_dir, dates)

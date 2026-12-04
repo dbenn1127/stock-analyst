@@ -333,7 +333,7 @@ def field_frame(panel, facts: pd.DataFrame, field: str, ciks: dict[str, str], ca
 def split_factor(panel) -> np.ndarray:
     """Multiply a share count reported on day t by this to put it on today's (split-adjusted) basis.
     Splits are read from steps of more than 20% in adjusted close / raw close; dividends are ignored
-    (analyst/data/splits.py, the same reading that gives volume as traded)."""
+    (analyst/data/splits.py)."""
     from analyst.data import splits
 
     if panel.close_raw is None:

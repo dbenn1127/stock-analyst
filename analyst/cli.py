@@ -218,7 +218,7 @@ def _cmd_listing_check(s, a):
 
 def _cmd_volume_check(s, a):
     from analyst.data import volumecheck
-    volumecheck.run(s)
+    volumecheck.run(s, tickers=[t.strip() for t in a.tickers.split(",") if t.strip()])
 
 
 def _cmd_wide(s, a):
@@ -429,7 +429,8 @@ def main(argv=None) -> None:
     p = sub.add_parser("listing-check", help="universe members that don't look like US listings (free diagnostic)")
     p.set_defaults(fn=_cmd_listing_check)
 
-    p = sub.add_parser("volume-check", help="dollar volume as traded against the old adjusted-close number (free diagnostic)")
+    p = sub.add_parser("volume-check", help="dollar volume: level tests, old against new, timelines of the raw numbers (free diagnostic)")
+    p.add_argument("--tickers", default="", help="extra tickers to print a year-by-year timeline for, comma-separated")
     p.set_defaults(fn=_cmd_volume_check)
 
     p = sub.add_parser("wide", help="R9-1: one tree model on insider, filing, financial and price information")

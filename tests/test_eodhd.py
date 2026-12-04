@@ -154,11 +154,11 @@ def test_backfill_update_and_panel(env):
     assert (aaa.pct_change().abs().dropna() < 0.05).all(), "adjusted prices have no split cliff"
     assert np.isclose(panel.close_raw["AAA"].dropna().iloc[0], 100, rtol=1e-3), "raw close kept for the $5 filter"
     assert panel.dates[-1] == pd.Timestamp("2024-07-05")
-    # dollar volume is the raw close x shares as traded: the vendor's restated volume is undone before the split
+    # dollar volume is the money that changed hands: the vendor restates volume before the split (4M of today's
+    # shares at $50 adjusted), which is the 2M shares at $100 that really traded
     split_day = aaa.index[150]
-    before, after = panel.volume_traded["AAA"].loc[:split_day].iloc[-20:-1], panel.volume_traded["AAA"].loc[split_day:].iloc[:20]
-    assert np.isclose(before.median(), 2e6) and np.isclose(after.median(), 2e6)
-    assert np.isclose(panel.volume["AAA"].loc[:split_day].iloc[-20:-1].median(), 4e6)  # the vendor's, in today's shares
+    assert np.isclose(panel.volume["AAA"].loc[:split_day].iloc[-20:-1].median(), 4e6)
+    assert (panel.volume_basis["dollar volume"] == "documented").all() and list(panel.volume_basis.index) == list(panel.tickers)
     dv = panel.dollar_volume["AAA"].dropna()
     assert np.isclose(dv.loc[:split_day].iloc[-2], 100 * 2e6, rtol=0.01) and np.isclose(dv.loc[split_day:].iloc[1], 50 * 2e6, rtol=0.01)
     assert panel.assets.loc["LEV3", "leveraged"]

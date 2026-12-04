@@ -70,3 +70,22 @@ def test_proposed_rule_spots_warrants_units_and_baby_bonds():
                            index=["BAC-WS-A", "SHLL-U", "UNT", "BRK-B", "DTY", "QS-WT", "URI", "C"])
     hit = listingcheck.not_shares(members)
     assert list(hit[hit].index) == ["BAC-WS-A", "SHLL-U", "DTY", "QS-WT"]
+
+
+def test_warrants_units_and_baby_bonds_are_kept_out_of_the_universe(tmp_path):
+    from analyst import store
+
+    names = {"BAC": "Bank of America Corp", "BAC-WS-A": "Bank of America Warrants Class A", "SHLL-U": "Shell Midstream Units",
+             "DTY": "DTE Energy 6% Junior Subordinated Debentures", "UNT": "Unit Corporation", "KEEP-U": "Kept By Hand Units",
+             "OTCW": "Pink Sheet Warrants", "SPY": "SPDR S&P 500 ETF Trust"}
+    kinds = {"OTCW": "otc", "SPY": "etf"}
+    store.save(pd.DataFrame({"ticker": list(names), "name": list(names.values()),
+                             "type": [kinds.get(t, "stock") for t in names], "sector": None, "leveraged": False,
+                             "inverse": False}), tmp_path / "data" / "raw" / "reference" / "assets")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "asset_overrides.yaml").write_text("KEEP-U: {type: stock}\n")
+    settings = {"data_dir": str(tmp_path / "data"), "root": str(tmp_path)}
+    kind = panel_mod._load_assets(settings).set_index("ticker")["type"]
+    assert kind[["BAC-WS-A", "SHLL-U", "DTY"]].eq(panel_mod.NOT_SHARES).all()
+    assert kind[["BAC", "UNT", "KEEP-U"]].eq("stock").all() and kind["SPY"] == "etf" and kind["OTCW"] == "otc"
+    assert panel_mod.NOT_SHARES not in ["stock", "etf"]  # the only types the universe takes

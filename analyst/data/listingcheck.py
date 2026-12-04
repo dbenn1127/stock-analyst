@@ -28,8 +28,9 @@ US_EXCHANGES = {"NYSE", "NASDAQ", "NYSE ARCA", "NYSE MKT", "AMEX", "BATS", "NYSE
 IMPLAUSIBLE_MEDIAN = 15e9   # no US stock has a median daily dollar volume this high over its life
 FOREIGN_LOOKING_MEDIAN = 1e9  # no ISIN, no SEC company id, yet trades like a blue chip
 TWIN_PRICE_RATIO = 8.0        # same company name as another member, price level this many times apart
-# Proposed, not switched on: lines that aren't a company's shares (warrants, units, rights, baby bonds),
-# recognised by the ticker's suffix or by the security's name. The vendor files them as common stock.
+# Lines that aren't a company's shares (warrants, units, rights, baby bonds), recognised by the ticker's
+# suffix or by the security's name. The vendor files them as common stock. Switched on 2026-12-04 (approved
+# by the testing lead): the panel gives them the asset type "not shares", which is never in the universe.
 NOT_SHARES_SUFFIX = r"-(?:WS|WT|W|U|UN|R|RT)(?:-[A-Z])?$"
 NOT_SHARES_NAME = (r"\bwarrants?\b|\bunits\b|\bunit$|\brights?$|\bnotes?\b.*\bdue\b|\bsenior notes\b"
                    r"|\bdebentures?\b|\bsubordinated\b|\bequity units?\b")
@@ -86,11 +87,17 @@ def funds_without_isin(panel, meta: pd.DataFrame | None) -> np.ndarray | None:
     return fund & (isin == "") & panel.universe.any(axis=0).to_numpy()
 
 
+def looks_like_not_shares(ticker: pd.Series, name: pd.Series) -> pd.Series:
+    """True where the ticker's suffix or the security's name says warrant, unit, right or baby bond."""
+    return (ticker.astype(str).str.contains(NOT_SHARES_SUFFIX, regex=True)
+            | name.fillna("").astype(str).str.contains(NOT_SHARES_NAME, case=False, regex=True))
+
+
 def not_shares(members: pd.DataFrame) -> pd.Series:
     """True for members that look like warrants, units, rights or baby bonds rather than shares."""
     ticker = pd.Series(members.index.astype(str), index=members.index)
-    name = members["name"].fillna("").astype(str) if "name" in members else pd.Series("", index=members.index)
-    return ticker.str.contains(NOT_SHARES_SUFFIX, regex=True) | name.str.contains(NOT_SHARES_NAME, case=False, regex=True)
+    name = members["name"] if "name" in members else pd.Series("", index=members.index)
+    return looks_like_not_shares(ticker, name)
 
 
 def flag(members: pd.DataFrame) -> pd.Series:
@@ -264,16 +271,21 @@ def run(settings: dict, panel=None) -> pd.DataFrame:
                       [c for c in ("name", "exchange", "currency", "country", "active", "years in universe",
                                    "first in universe", "last in universe", "median $ volume (M)",
                                    "peak $ volume (M)") if c in funds]]), ""]
+    from analyst.data.panel import NOT_SHARES
+
     odd_kind = members[not_shares(members)]
-    lines += ["## Warrants, units, rights and baby bonds (a proposed rule, not switched on)", "",
-              f"**{len(odd_kind):,} members** have a ticker ending in -WS, -WT, -W, -U, -UN, -R or -RT (with or "
-              f"without a series letter), or a name that says warrant, units, rights, notes due, senior notes, "
-              f"debentures, subordinated or equity units. The vendor files them as common stock. Nothing is "
-              f"removed: this is the count the rule would take out, for the testing lead to approve. The 40 most "
-              f"traded:", "",
-              md_table(odd_kind.sort_values("median $ volume (M)", ascending=False).head(40)[
-                  [c for c in ("name", "type", "exchange", "years in universe", "first in universe",
-                               "last in universe", "median $ volume (M)") if c in odd_kind]]), ""]
+    ruled_out = panel.assets[panel.assets["type"].astype(str) == NOT_SHARES]
+    lines += ["## Warrants, units, rights and baby bonds", "",
+              f"A rule keeps these out of the universe (approved by the testing lead 2026-12-04): a ticker ending "
+              f"in -WS, -WT, -W, -U, -UN, -R or -RT (with or without a series letter), or a name that says "
+              f"warrant, units, rights, notes due, senior notes, debentures, subordinated or equity units. The "
+              f"vendor files them as common stock. **{len(ruled_out):,} tickers with prices are kept out by it; "
+              f"{len(odd_kind):,} that match are still in the universe** (only ones put back by hand in "
+              f"config/asset_overrides.yaml should be).", ""]
+    if len(odd_kind):
+        lines += [md_table(odd_kind.sort_values("median $ volume (M)", ascending=False).head(40)[
+            [c for c in ("name", "type", "exchange", "years in universe", "first in universe",
+                         "last in universe", "median $ volume (M)") if c in odd_kind]]), ""]
     named = members.reindex([t for t in ("HSBA", "SBER") if t in members.index])
     if len(named):
         lines += ["## Tickers named in the news probe", "",
