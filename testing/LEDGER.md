@@ -423,3 +423,32 @@ the volume check shows the liquid half changed by more than a few percent of row
 such tickers were ever in the universe, all of them leave R9-1's rows by rule. At 25 or fewer,
 the testing lead reads the names and the foreign ones go in the exclusions file. Research wrote
 this exception into the plan the same day.
+
+### 2026-12-04 · Dollar-volume fix reviewed (build 010efcf) · HOW THE NEXT RUN WILL BE READ
+Development's fix: dollar volume is now the raw close times shares as traded, in the universe
+filter, the liquid half and the load-time filter; `turnover` uses the same split reading as the
+share count. The vendor says its volume is split-adjusted, so that is the default; a ticker with
+splits large enough to tell (about 12-for-1 in total) is read on its own evidence, and one whose
+evidence is unclear has no dollar volume before its last split. I read the code and tried it on
+made-up forward and reverse splits with known answers: the signs are right and dollar volume comes
+out flat across a split. One known limit: a ticker whose volume is really as traded but whose
+splits are small is still read as split-adjusted. For such a ticker the new number is no worse
+than the old one.
+
+Written before Derek's run, so the reading can't bend to the output:
+1. **Default basis.** In the volume check, the slope for 2x to 10x splits must be within 0.15 of
+   zero in each size group. If it is near 1, or in between, the default is wrong or mixed: no
+   test, development changes it first.
+2. **Unclear tickers.** More than 60 tickers left with missing dollar volume is too many (they
+   are mostly later reverse-splitters, so dropping them from the past is hindsight): no test until
+   handled.
+3. **The trillion-dollar names.** DRYS, WFT, KEG and the others must no longer appear in the
+   listing check's "over $15B a day" catch.
+4. **R9-1.** SE at or below 0.12%; matched rule, survivor rule and fund rule applied as written;
+   no family left out.
+5. **Fund-labelled lines with no ISIN.** Over 25: removed by rule. At 25 or fewer they stay for
+   tests 41-42 (too few to matter among about 1,400 names a period) and the review for the
+   exclusions file happens after the test, so the run that is tested is the run that was measured.
+6. **Earlier tests.** If more than 5% of liquid-half rows change in any year, tests 39 and 40 get
+   a note. They are not rerun.
+If 1 to 4 hold, `python -m analyst wide --log` is cleared as tests 41 and 42.
