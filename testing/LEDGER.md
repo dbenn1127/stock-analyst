@@ -21,6 +21,10 @@ This file is the human-readable judgement on top of it.
 5. **Only then tune exits and sizing.** Stop width, hold length and swap rules are tested only on
    a strategy that has already shown an edge. Tuning a strategy with no edge spends tests and
    finds noise.
+6. **Does the book beat simply buying the S&P 500?** Every portfolio-level (G4) verdict shows two
+   benchmarks: the equal-weight universe (what the signal is measured against) and buy-and-hold
+   SPY with dividends reinvested and one round trip of cost (Derek, 2026-12-04). A strategy that
+   trails SPY after costs is not worth running, whatever its edge over the universe.
 
 ## Test budget
 
@@ -168,3 +172,128 @@ Edge needed per period for t = 2.5 (the research rule for spending a test):
 ### Exit rule for new tests (Derek, 2026-12-04)
 Signal-based exits (R5-2): sell when a name leaves the hold band, with a time backstop. Each test
 uses that one exit design, written into its spec beforehand; exits aren't tuned per test.
+
+### 2026-12-04 · Cost audit, combo_v1 top 20 a day (`costcheck`, free) · KEEP THE COST MODEL
+99% of picks are $50M+ names, charged 10 bps a round trip. Spread estimated from daily prices:
+27 bps (Abdi-Ranaldo), 35 bps (Corwin-Schultz). The yearly Abdi-Ranaldo numbers swing from 0 to
+75 bps, so for very liquid stocks these estimators mostly pick up volatility, not the spread (both
+run high when prices swing). They give no evidence that the cost model overcharges, so there is no
+case to lower it. If anything, 10 bps is on the cheap side for volatile years. Costs stay as set,
+and the "costs doubled" gate stays as the guard. The fixed calibration now warns on flat folds:
+2010, 2011 and 2014 for combo_v1.
+
+### 2026-12-04 · Neutral power check (`testing/power.py --neutral`, free) · GATE FOR TEST 41 NOT MET YET
+Standard error per 21 days of the style-neutral top-quintile spread: random 0.04%, rel_volume 0.06%,
+atr_pct 0.12%, ret 20d 0.14%, ma_ratio 0.19%. Neutralizing cut the noise by more than half for the
+volatility signal, but much less for momentum-type signals. Round 6 spends test 41 (R6-2 composite)
+only if its SE is 0.10% or lower. For a composite that leans on momentum-type parts, 0.10-0.15% is
+more likely, which would put its expected t near 1.7-2.5. The composite's own SE should be measured,
+with its average hidden so the pre-registration stays clean, before deciding.
+
+### 2026-12-04 · R6-2 six-signal composite, style-neutral (test 40) · KILLED
+Style-neutral top quintile vs similar stocks: -0.03% per 21 days before costs, SE 0.10%, t = -0.29,
+202 periods (2008 to Oct 2024), p = 0.74. Pre-registered: +0.25%. The 90% range (about -0.20% to
++0.13%) includes zero but excludes the expected edge, and the kill rule (spread at or below zero)
+is met.
+
+**Version note.** Derek ran it on commit 00a34c4, a few minutes before the spec was frozen at
+e030467. Two definitions differ: the 52-week high used daily highs instead of closes, and
+information discreteness was signed by the sector-relative return instead of the stock's own. These
+are small changes to two of six parts, and they can't plausibly move a -0.03% result to +0.25%. The
+result stands as test 40. The frozen version is **not** rerun: rerunning after seeing a result is
+the kind of retry the test count exists to stop.
+
+**What it means.** Six published price-and-volume signals, combined and measured fairly against
+similar stocks, show no edge in liquid US stocks since 2008. Together with tests 36 and 39, that
+closes off price-and-volume signals as a buy-side edge for this system. The remaining route is
+information that isn't in prices: filings, news, insider trades, fundamentals (research rounds 2, 4
+and 7).
+
+### Forward paper trials (Derek's speed rule, 2026-12-04)
+Ideas whose move happens within about a day (earnings, headlines, filing-day reactions, news
+scores) are never backtested. They are logged forward (R10-1, R7-4) and stay descriptive for 6
+months. After that, each event type gets one pre-registered paper trial. Those trials are their own
+family, with their own Sidak count starting at 1, because forward data has never been searched.
+The backtest count (`runs/log.csv`) is unchanged by them. A paper result is judged on the same
+style-neutral spread, after the next-open fill and costs.
+
+| Forward trial | Idea | Expected per 5 days (net of 0.25%) | Reads | Spec |
+|---|---|---|---|---|
+| F1 | LLM-scored news (R7-4) | +0.10% | 12 and 24 months | `research/plans/r10-1-live-event-trials.md` |
+| F2 | LLM-scored earnings 8-K | +0.15% | 12 and 24 months | same |
+| F3 | Insider purchases, live | +0.10% | 12 and 24 months | same |
+
+Registered 2026-12-04, before any event was logged; closed to additions. Measure: style-neutral
+5-day non-overlapping spread, entry at the next open, weeks with under 10 names count as no
+exposure. Killed if at or below zero at either read. Bar: Sidak over 3 trials (p < 0.017), split
+across the two reads (p < 0.0085 at each), so the 12-month look can't pass an idea on a lucky
+year. With about 52 weekly periods by month 12, the first read is mainly a kill-or-continue check;
+a pass is realistic only at 24 months.
+
+### Book results use 4 rebalance offsets (R12-3, 2026-12-04)
+Which day a monthly book rebalances can move its yearly return by several points on luck alone. So
+every G4 book result is reported as four books, each starting on a different day of the
+rebalance cycle (spread evenly across it), counted as **one** test. The headline is their average
+(equivalent to one book split into four staggered parts), shown with the best and worst offset. A
+result that only works on some offsets is treated as luck. Scope: end-of-day strategies only (Derek,
+2026-12-04); intraday ideas are parked.
+
+### Multi-strategy portfolio (R14, 2026-12-04)
+- **Risk-tool family (own Sidak count, 3 trials, p < 0.017):** A vol-managed SPY core (R11-1), A2
+  put-write / covered-call (R14-3), B ETF trend (R12-2). These aren't claims to beat the market,
+  so each is judged as "not worse than SPY": the 90% bootstrap range of (sleeve Sharpe minus SPY
+  Sharpe) must have its lower end above -0.10, and the worst drawdown and worst month must improve
+  on SPY's. All three ideas are published and their history has been seen, so a pass means
+  "consistent with the papers", nothing stronger. A2 is judged on index history (CBOE PUT, BXM)
+  with a cost haircut, and on the tradable ETF from its launch as a check.
+- **Combination rule, fixed before any sleeve result (not a trial):** equal active risk across
+  the active sleeves that passed, each capped at 40%, core at least 40%, rebalanced quarterly
+  with a 5-point band. Changing it after seeing sleeve results would count as a new trial.
+- **Holdout:** one look, at the whole combined portfolio vs SPY, after every sleeve is final. Two
+  years is too short to prove an edge (a Sharpe gap's error over 24 months is about 0.7), so this
+  look is a **guard, not a proof**. Pre-registered fail: portfolio Sharpe more than 0.5 below
+  SPY's, or a drawdown more than 1.5 times SPY's in the same window.
+- **Diversification** is measured on monthly active returns (sleeve minus beta times SPY), over
+  all months and separately over months when SPY fell. It's descriptive, not a test.
+
+### 2026-12-04 · Data: mislabelled foreign listings in the universe · FIX IN, RERUN NEEDED
+The listing check found HSBA (HSBC's London line, priced in pence) labelled as a US dollar stock,
+with a "dollar volume" near $194 billion a day. It is now excluded through
+`config/universe_exclusions.yaml`, and the check suggests others by their numbers (median dollar
+volume over $15B, or no ISIN and no SEC id while trading over $1B a day). Names are added only
+after review, with a reason.
+
+- **Effect on tests 36-40:** a handful of names among about 4,000 a day, with returns winsorized,
+  so those verdicts stand. They would not move a -0.30% or -0.03% result to a pass.
+- **Effect on pending checks:** the R8-1b and R9-1 noise runs done before the exclusions are
+  provisional. The gate decisions use a run made after the exclusion file is reviewed.
+- **R9-1 (`wide --log`) stays uncleared** until: the listing check is clean, the survivor-coverage
+  table is clean (a feature family is dropped if later-delisted names have under 80% of the
+  survivors' coverage in any training year), and the post-exclusion SE is at or below 0.12%.
+  The run logs two counted rows (R9-1 and the R13-6 simple composite).
+
+### 2026-12-04 · Morning checks (free), run before the HSBA exclusion · PROVISIONAL
+- **Data fixes confirmed.** Filing times now look like New York time (busy 6-9 am and 4-5 pm).
+  1,933 insider purchases (0.48%) with impossible dates were dropped. 8-K coverage now includes
+  delisted companies (9,249 tickers, up from 4,680).
+- **Listing check.** SBER (Sberbank) has the same signature as HSBA: labelled NYSE and USD, no ISIN,
+  peak "dollar volume" $72 billion. It should be excluded too. The 39 US-listed foreign companies
+  with real ISINs (AZN, DB, TTE and so on) are fine.
+- **R8-1b (any insider buy) · NO TEST.** Median 47 names a period, 99% of periods active, but SE
+  0.13% per 21 days against a gate of 0.08%. At the expected +0.20% that is t of about 1.5.
+  Insiders stay a model feature and forward trial F3.
+- **R9-1 (wide tree model) · SE GATE MET, TEST NOT CLEARED.** SE 0.11% over 154 periods (gate
+  0.12%). But the model that produced it is not the one written down:
+  1. The survivor rule dropped the whole accounting (XBRL) family, because in 2009 and 2010
+     companies that later delisted had under 80% of the survivors' coverage (XBRL was being phased
+     in, large companies first). From 2011 the ratio is 93% or higher. The +0.30% expectation was
+     written for a model with accounting data. Research must either restate the expectation for the
+     model without it, or start training in 2011 so the family stays in, in writing, before any
+     result is seen.
+  2. 8-K and insider matching covers 85% of survivor rows but 76% of later-delisted rows through
+     2017. That passes the 80% rule, but a tree can still see who is unmatched (for example a
+     missing "days to earnings"). Needed: a free check of whether "matched to an SEC company" by
+     itself predicts returns against similar stocks. If that spread is near zero, the gap is
+     harmless.
+  3. The noise run must be repeated after the exclusions.
+- **R13-6 (simple composite)**: SE 0.08%; it rides with R9-1 as a counted second row.
