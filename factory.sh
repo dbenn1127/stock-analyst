@@ -5,6 +5,7 @@
 #
 #   ./factory.sh              # the nightly run (keeps the laptop awake by itself while it runs)
 #   ./factory.sh --no-push    # same, but leave the results on this machine
+#   COMPANY_SCREEN=1 ./factory.sh   # also run the company screen (it runs by itself on Fridays)
 #   ./scripts/install-factory-timer.sh    # run it every weekday at 21:00
 #
 # Keys come from ~/.bashrc (EODHD_API_KEY, FRED_API_KEY); nothing here reads or stores them.
@@ -22,9 +23,13 @@ mkdir -p runs/factory
   python -m analyst fetch
   python -m analyst fetch-macro || echo "macro fetch failed; VIX-based ideas will use what is on disk"
   python -m analyst factory nightly
+  # weekly company screen (Fridays), after the factory so the two never share memory
+  if [[ "$(date +%u)" == 5 || "${COMPANY_SCREEN:-}" == 1 ]]; then
+    python -m analyst.companies screen || echo "company screen failed; the research thread will use the last one"
+  fi
 } 2>&1 | tee -a runs/factory/nightly.log
 if [[ $PUSH == 1 ]]; then
-  git add runs/factory runs/log.csv
+  git add runs/factory runs/log.csv research/companies/screens
   if ! git diff --cached --quiet; then
     git commit -q -m "Factory nightly results $(date '+%Y-%m-%d')"
     git pull --rebase --autostash -q && git push -q && echo "Results pushed." \
