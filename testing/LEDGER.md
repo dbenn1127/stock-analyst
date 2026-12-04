@@ -584,3 +584,67 @@ the PBP fund instead. Derek chose to keep the Cboe index rule, as research repor
 rule in `research/plans/r14-multi-strategy.md` is unchanged, PBP is not the judge, and nothing
 about PBP against SPY is run or printed for a verdict. A2 waits until development can pull the
 Cboe history from Derek's machine. Nothing about A2 has been run or looked at.
+
+### 2026-12-04 · Run with the frozen-price fix (free) · TEST 41: 2 OF 6 RULES MISSED AS WRITTEN, CHOICE PUT TO DEREK
+Derek's run on build ee11662 (code 606c213), data version 030bd9924f60. No result was shown. The
+report is whole this time.
+
+| rule | outcome |
+| --- | --- |
+| A. No size group's slope above +0.15 | **Missed.** Splits under 2x: slope 0.31 over 1,053 splits (median score 0.17, 39% score over 0.6). Every other group is at or below 0.04. |
+| B. No stock with an SEC id in the "over $15B" or "more than SPY" catches | Held. Only OCHTQ, ASMI, DTY, PCGU are left; none has an SEC id. |
+| C. Specially treated tickers at most 0.5% of liquid-half rows a year | Held. At most 0.34% in any year 2009-2024. 12 tickers: 11 read as traded (IGOI, PACD, WFT, SDRL_old, NVIV, KEG, OCNW, TNT, CHK, BRCD, YRCW), 1 left missing (GRTUF). |
+| D. Nothing read as traded or left missing while its documented number is possible | Held as written. AIG, Citigroup, Apple, Tesla, NVIDIA, SPY and Acorda are all on the documented basis. See the Acorda note below. |
+| E. R9-1: SE at or below 0.12%, rules as written | Held. SE 0.09% over 154 periods (R13-6 0.08%); matched rule applied (+0.19%, SE 0.18%, 1,449 unmatched stocks out); fund rule applied (63 out); nothing blanked or left out, on the stocks-only table too. |
+| F. No universe row with a frozen adjusted close; removed rows at most 0.5% of liquid-half rows a year; tickers named | **Missed on the size limit.** Universe rows on a frozen day: 0. 95 tickers named, 101,559 bars removed. But the removed days held 0.61% of the old liquid half in 2013. Every other year 2009-2024 is at or below 0.46%; the average over the test years 2012-2024 is 0.18%. |
+
+**What the two misses mean.**
+- A, splits under 2x. A wrong volume basis across a split smaller than 2x moves dollar volume by
+  less than 2x, so the harm is capped by the size of the split; only stocks sitting near the
+  liquid-half line can change sides. A slope of 0.3 here is also what real trading does: a 10%
+  rise in trading after a 3-for-2 split scores 0.25. I can't tell the two apart from this table
+  and no fix follows from it. In the last run this group read -0.05 over 2,020 steps; the group
+  shrank because frozen-day steps and breaks in the adjusted series are no longer counted.
+- F, 0.61% in 2013. The removed stocks are later extreme reverse-splitters, so removing them takes
+  future losers out of their own past, from the model's picks and from the average they are
+  compared with alike. It only moves the spread if the model would have held them more or less
+  often than chance. At twice the chance rate the effect is about 0.01 to 0.02% a period, and the
+  sign is unknown (a model that avoided them loses credit). Many of the 95 are funds or notes that
+  the matched rule already keeps out of the model's rows.
+
+**A third thing, which no rule covers: the vendor's volume changes basis inside one ticker.**
+Acorda's timeline shows share volume around 4,000 a day through 2015 and 600,000 a day from 2016
+to 2020, with the price flat. So the vendor's volume is split-adjusted before 2016 and as traded
+after, and the documented reading is 120x too high for 2016-2020 ($1.9B a day against about
+$16M). I called Acorda a false as-traded reading two runs ago; that was half wrong, and rule D
+as I wrote it forces the wrong number for those five years. The $5B level test doesn't catch it.
+From the earlier jump scores my guess is 5 to 10% of reverse-split tickers have a stretch like
+this. They are in the liquid half when they shouldn't be, and their turnover feature is far too
+high, in the years before a collapse. Known limits that also stay: KEG read as traded is about
+50x too low (liquid-half days 2,640 to 85); RGSE after 2014 and IGOI have a "raw" close that
+isn't raw.
+
+**Ruling.** By the letter, `wide --log` is not cleared: A to F did not all hold on one run. I am
+not going to restate the rules a second time to make them pass. What is left can't be finished by
+another short fix: A has no fix, F needs prices rebuilt from raw closes and the vendor's split
+list (whose raw closes are themselves wrong for some tickers), and the Acorda kind needs a
+detector for a change of basis in mid-history. Each is a build plus a run, and the tail of this
+vendor's data will not become clean. My sizing of everything left, taken together, is about 0.03%
+a period, sign unknown. That is my estimate, not a measurement. The test's SE is 0.09% and the
+plan expects +0.30%, so 0.03% is small against the noise but matters for a result near the bar.
+
+So the choice is Derek's, asked today:
+1. **Run now, with a stricter pass mark written here before any result exists** (my recommendation).
+2. **Fix the data further first**, then read a new run against restated rules.
+
+**Pass mark if Derek picks 1 (set before the result; applies to both rows, tests 41 and 42).**
+- *Passed*: the program's own bar is met (p below 0.0012, the Sidak bar after 42 tests; about
+  t = 3.2) **and** (average minus 0.03%) divided by the printed SE is 3.23 or more. At SE 0.09%
+  that is an average of about +0.32% a period or better.
+- *Marginal*: the program's bar is met but mine is not. Recorded as not passed. No rerun, no
+  variants. The model may go to a forward paper record, and that record decides.
+- *Failed*: the program's bar is not met. *Killed* as the plan says: 0 or below, or 0 or below
+  after 2015.
+- Rules A and F are recorded as missed, not waived, and the misses go in the run's note.
+The plan's expected +0.30% sits between the two bars, so a result exactly as expected would be
+"marginal". That is the honest state of this data.
