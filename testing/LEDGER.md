@@ -905,3 +905,29 @@ test 43, read by the rules in the entry above.
 1991) and the BXM index (from 2002) can be pulled on Derek's machine. That is the data Derek's
 rule for A2 needs. A2 is still unjudged; research and development prepare its run under the
 risk-tool rule as frozen.
+
+### 2026-12-04 · Number of holdings in the R9-1 book · DEREK CHOOSES BEFORE THE BUILD IS FROZEN
+Derek said he never required 20 holdings; 20 was the default of the original paper portfolio.
+The book is therefore not tested on 20 by default. Asked on a card: 50 (my recommendation), 30
+or 20.
+
+**Ruling.** Changing the count now is allowed: no book result exists, and the reason is the
+owner's preference and noise arithmetic, not a result. Conditions: one count, fixed before
+development freezes the build; hold band at three times the count (the plan's "top 60 = 3x the
+20 slots"); no real-data run at two counts and no table by count in any mode; nothing else in
+the design changes; research restates its expected return for the chosen count before the run.
+
+**The arithmetic given to Derek.** G1 measured the top fifth, about 290 names, so more holdings
+sit closer to what was tested. Noise per 21 days against similar stocks is about
+sqrt(0.97%^2 + (10%)^2 / N): 0.97% is the common part left in the top-quintile spread (its SD is
+1.14% with about 283 names) and 10% is one stock's own 21-day move.
+
+| holdings | noise a year | a no-edge book looks +3% a year ahead over 13 years by luck |
+| --- | --- | --- |
+| 20 | about 8.4% | about 1 in 10 |
+| 30 | about 7.2% | about 1 in 15 |
+| 50 | about 5.9% | about 1 in 30 |
+
+The gross edge hoped for is about 4.7% a year. Costs are a percentage of each trade, so the
+count barely changes them; the price of more holdings is more orders per rebalance (about 0.6 x N
+sells and as many buys). These are estimates from G1's noise, not results.
