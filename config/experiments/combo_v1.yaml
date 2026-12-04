@@ -1,0 +1,11 @@
+name: combo_v1
+type: model
+hypothesis: Calm stocks beat volatile ones, recent losers bounce, and unusual volume marks real moves; combined they may clear costs where each alone can't.
+features:
+  - atr_pct@rank
+  - ret:window=5@rank
+  - rel_volume@rank
+  - ma_ratio@rank
+model:
+  kind: linear
+  target: excess
