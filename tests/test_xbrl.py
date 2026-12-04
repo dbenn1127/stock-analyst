@@ -95,3 +95,11 @@ def test_split_factor_puts_old_counts_on_todays_basis():
     p.close = pd.DataFrame(adj, index=dates, columns=["S"])
     f = xbrl.split_factor(p)[:, 0]
     assert np.allclose(f, [2, 2, 2, 1, 1, 1])
+
+
+def test_gross_profit_fallback():
+    facts = {"us-gaap": {
+        "GrossProfit": {"units": {"USD": [_f("2019-01-01", "2019-12-31", 300, "2020-02-20", "10-K")]}},
+        "Assets": {"units": {"USD": [_f(None, "2019-12-31", 1000, "2020-02-20", "10-K")]}}}}
+    rows = pd.DataFrame(xbrl.company_rows(facts))
+    assert np.isclose(rows.loc[rows["field"] == "gross_profit_ratio", "value"].item(), 0.3)

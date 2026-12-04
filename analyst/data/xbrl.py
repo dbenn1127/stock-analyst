@@ -41,8 +41,9 @@ TAGS = {
     "cost": ["CostOfRevenue", "CostOfGoodsAndServicesSold"],
     "ocf": ["NetCashProvidedByUsedInOperatingActivities"],
     "net_income": ["NetIncomeLoss"],
+    "gross_profit": ["GrossProfit"],  # fallback when revenue or cost of revenue is missing
 }
-STALE_DAYS = 300  # trading days a value is carried without a newer filing (about 14 months)
+STALE_DAYS = 300  # trading days a feature's value is carried without a newer filing of that feature (~14 months)
 
 
 def _paths(settings: dict) -> tuple[Path, Path]:
@@ -112,10 +113,12 @@ def company_rows(facts: dict) -> list[dict]:
         val, fil = a_val[i], a_fil[i]
         if prev is not None and prev[0] > 0:
             rows.append({"field": "asset_growth", "end": e, "filed": max(fil, prev[1]), "value": val / prev[0] - 1})
-        rev, cost = flows["revenue"].get(e), flows["cost"].get(e)
+        rev, cost, gp = flows["revenue"].get(e), flows["cost"].get(e), flows["gross_profit"].get(e)
         if rev and cost and val > 0:
             rows.append({"field": "gross_profit_ratio", "end": e, "filed": max(fil, rev[1], cost[1]),
                          "value": (rev[0] - cost[0]) / val})
+        elif gp and val > 0:
+            rows.append({"field": "gross_profit_ratio", "end": e, "filed": max(fil, gp[1]), "value": gp[0] / val})
         ni, ocf = flows["net_income"].get(e), flows["ocf"].get(e)
         if ni and ocf and prev is not None and val + prev[0] > 0:
             rows.append({"field": "accruals", "end": e, "filed": max(fil, prev[1], ni[1], ocf[1]),
@@ -276,12 +279,14 @@ def coverage(settings: dict) -> pd.DataFrame:
     panel = load_panel(settings, verbose=False)
     liquid = _liquid_half(panel)
     year = panel.dates.year
-    out = {}
+    _, ciks = load_for_panel(panel)
+    matched = np.array([str(t) in ciks for t in panel.tickers])
+    out = {"no CIK match": (liquid & ~matched).sum(axis=1).groupby(year).sum() / liquid.sum(axis=1).groupby(year).sum()}
     for name in FEATURES:
         has = feature(panel, name).notna() & liquid
         out[name] = has.sum(axis=1).groupby(year).sum() / liquid.sum(axis=1).groupby(year).sum()
         del has
     table = pd.DataFrame(out)
-    print("Share of the liquid half with each feature, by year:")
+    print("Share of the liquid half with each feature, by year (and with no SEC company id matched):")
     print(table.map("{:.0%}".format).to_string())
     return table
