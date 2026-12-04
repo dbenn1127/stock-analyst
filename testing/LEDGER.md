@@ -981,3 +981,75 @@ nothing in the book, and no design choice follows from it. Written now: I read i
 higher, shown lower, or not shown (two SEs of the difference). With about 30 names in the top
 group its SE is about 0.17% a period, so a true gap under about 0.35% will read "not shown";
 linear ranking would give about +0.09%. Derek was told to expect "not shown".
+
+### 2026-12-04 · R9-1 book code reviewed (2621acc) · COUNT CHECK CLEARED · ONE REPORTING FIX ASKED BEFORE THE BOOK RUN
+Development built the redesigned book in `analyst/widebook.py` (commit 2621acc). I read all of it,
+the changes to `analyst/wide.py` and the command line, and ran its 7 tests (all pass). No real
+data, no result.
+
+**The trading and counting rules are frozen at 2621acc.** They match the design above:
+- Forecasts on the book's decision days (each G1 period day and 5, 10, 16 trading days after it)
+  come from the same yearly models as test 41. Training rows are unchanged; a day is forecast by
+  the model of its own calendar year, trained only on rows ending 27 trading days before 1 January.
+  The buy bar is a percentile of that model's forecasts on its own training rows, so it is known
+  before the year starts. The last decision day is before the holdout.
+- Decisions at the close of day t fill at the open of t+1. Slots are equity/50 in fractional
+  shares. Kept while in the bucket's top fifth or at or over the year's bar; sold when both fail,
+  when no longer ranked, or at 273 trading days from the buy decision. Spare money buys SPY the
+  next morning, SPY is sold to pay for buys, costs on both, no borrowing. Sector cap 30%,
+  leveraged cap 10%, avoid list blocks buys, no brake, no swap rule.
+- Both commands stop unless the setup is the counted run's and the forecasts reproduce test 41's
+  saved periods (same dates, average within 0.02%, correlation at least 0.99).
+- `wide --book-counts` prints and saves counts, days held and forecast levels only. No return,
+  price or dollar figure; nothing logged. The reset rule in code is the one written above
+  (stays at 98 unless median holdings are under 10 or a name over the bar went unbought for want
+  of a slot at more than half the checks; then the listed percentile with median holdings closest
+  to 25, ties to the higher). "Median holdings" is over every day of all four books from each
+  book's first check.
+- `wide --book --log` runs once, refuses without `--log` and refuses a second run. The
+  top-2%-against-top-fifth description exists only inside that run.
+
+**One reporting fix asked of development before the book run (trading untouched).** The report's
+"stock part against the equal-weight universe" counts days with nothing in stocks as flat for
+the book but lets the universe keep moving on those days. With no minimum holdings the book can
+be empty for stretches, and the comparison would then be wrong by the universe's return on those
+days. Asked: count the universe only on days the book has money in stocks, and state both per
+year invested (whole period, after 2015, each start day, before and after costs). Found by
+reading the code, before any number exists.
+
+**How the cost rule is read (corrected the same hour, before the count check came back).** I
+first wrote it on the stock part alone. Research pointed out its plan wrote rule 3 on the whole
+book, which also counts the cost of moving money in and out of SPY and is a little harder to
+pass. The written, stricter version is the rule: "costs take more than half the gain before
+costs" = 1 minus (whole book after costs minus the matched blend) / (whole book before all
+trading costs minus the matched blend), four books together, yearly rates. If the book before
+costs does not beat the blend, the rule counts as failed. The stock-part version (1 minus stock
+part after costs against the universe / before costs against the universe) is printed beside it
+as description. The program's own list of "gates" in the report (including Sharpe against SPY)
+is not the verdict; the reading rules above are.
+
+**Next:** Derek runs the count check once; I apply the reset rule; the bar is then frozen.
+
+### 2026-12-04 · Sleeve A2 code reviewed (1913c71) · ROW COUNT CLEARED · SHARPE IS MEASURED ABOVE THE CASH RATE
+Development built A2 in `analyst/sleeve_a2.py` (1913c71) on made-up data. I read it and ran its 4
+tests (pass). Nothing about A2 has been printed on real data.
+
+It matches the rule and research's details: BXM less 0.5% a year taken off daily, SPY with
+dividends, days both have a value, 2006-01-03 to 2024-11-29, halves split at 2016-01-01, refuses
+a window that reaches the holdout, one logged run that refuses a second, kind "sleeve" (not an
+alpha test; the risk-tool family's own count of three). PUT from 2007 and the fund PBP are
+description and a check on the haircut. Drawdown from daily levels and worst calendar month are
+as I would compute them. `sleeve-a2 --rows` prints row counts only and is cleared to run now.
+
+**One thing the rule never said, fixed now for sleeves A, A2 and B before any sleeve number:
+Sharpe is the return above the cash rate, divided by volatility.** The code used the project's
+usual ratio (average return over volatility, nothing taken off). That ratio rewards a sleeve for
+simply holding less stock: SPY mixed half and half with Treasury bills gets a higher ratio than
+SPY, with no skill at all. A rule that asks "is this risk tool no worse than SPY" must not be
+passable by dilution. Measured above the cash rate, a plain mix scores exactly SPY's Sharpe. The
+published figures research quoted (0.52 against 0.61) are also above cash. Cash rate: the
+effective Fed funds rate from FRED (DFF, already in the data), each day's rate divided by 252,
+taken off both the sleeve and SPY for the Sharpe only. Yearly return, drawdown and worst month
+are unchanged. This makes the rule a little harder for a lower-volatility sleeve (about 0.03 to
+0.04 on the gap by my arithmetic from typical volatilities, not from A2's data). Only this
+version is printed. Asked of development; A2 runs after I have checked that change.
