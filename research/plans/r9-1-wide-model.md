@@ -50,3 +50,7 @@ This is the R5-2 exit with one cost rule, a light version of learning the portfo
 ## Memory budget
 
 About 4,000 liquid-half names × 3,400 rows (every 5th day over 17 years) × 30 features × 4 bytes is roughly 1.6 GB, plus training overhead. That fits in 14 GB if features are built one family at a time and stored as float32 parquet.
+
+## Addition, 2026-12-04 (before any run)
+
+Price context also includes the market state: index 1-, 3- and 12-month return and 21-day index volatility (R11-2, from round 11). This lets the trees learn interactions such as "profitable firms do better when the market is falling". It was added before R9-1 was built or run, so it involves no tuning.
