@@ -1,0 +1,70 @@
+# Results ledger
+
+The testing side of the research → build → test loop. Research (`research/`) proposes ideas and
+writes down the expected return before any test. The build side turns an idea into an experiment
+file. This ledger records what each real-data run showed and the verdict, in plain words, so a
+result is judged once and not re-argued later.
+
+`runs/log.csv` stays the official, append-only count of tests (it sets the significance bar).
+This file is the human-readable judgement on top of it.
+
+## How a result is judged
+
+1. **Is it a bug?** Look for impossible numbers (a decile spread of +1,000% in 10 days), empty or
+   frozen years (`python testing/years.py`), and anything that uses tomorrow's data today.
+2. **Is there an edge before tuning?** The picks must beat the market after costs in the model
+   test. A better Sharpe that comes only from holding calmer, lower-beta stocks is not an edge
+   (research idea R1-X4, dropped).
+3. **Did it clear the bar?** p below the Sidak bar for its test number, and the gates.
+4. **Does it match the pre-registered expectation** in `research/ideas.csv`? A result far above
+   it is a reason to look for a bug, not to celebrate.
+5. **Only then tune exits and sizing.** Stop width, hold length and swap rules are tested only on
+   a strategy that has already shown an edge. Tuning a strategy with no edge spends tests and
+   finds noise.
+
+## Test budget
+
+| As of | Tests in the log | Bar (Sidak, alpha 5%) | Distinct ideas actually tried |
+|---|---|---|---|
+| 2026-12-04 | 38 | p < 0.00135 | about 14 (23 of the 35 screens ran on prices before the cleaning fix, and 11 of those repeat each other exactly) |
+
+Every further test lowers the bar a little: test 50 needs p < 0.00103, test 100 needs p < 0.00051.
+Spend tests on ideas research scored highest, one pre-registered version each.
+
+## Entries
+
+### 2026-12-03 · Screens batch 1 and 2 (23 runs) · VOID, data bug
+Decile spreads of +150% to +1,046% per 10 days are impossible. They came from vendor price errors,
+fixed in `32793ee` (Clean vendor price errors). They still count in the log, which makes the bar
+stricter than it needs to be (safe, not harmful).
+
+### 2026-12-03 · Screens batch 3 (12 single indicators) · NO EDGE ON THEIR OWN
+After the fix, every top-minus-bottom-decile spread is under half a percent per 10 days, before
+costs. The only ranges that exclude zero point the "wrong" way for a buyer (calm beats volatile:
+atr_pct -0.44%, bb_width -0.35%; recent losers bounce: ret -0.22%) or are tiny (rel_volume
++0.10%). None is big enough to pay a 10-50 bps round trip alone. Expected from research round 2.
+
+### 2026-12-03 · combo_v1 model (test 36) · FAILED
+Top 10% picks: -0.23% vs market per 10 days after costs (90% range -0.37% to -0.11%), AUC 0.510.
+Combining four weak signals did not make a strong one; after costs the picks lose.
+
+### 2026-12-03 · combo_v1 portfolio (tests 37-38) · FAILED
+$385k to $1.00M, 5.8%/yr vs market 6.4%. Sharpe 0.51 vs 0.39 and the smaller drawdown come from
+beta 0.41 (calm stocks, ~87% invested), not from skill: daily excess return is slightly negative,
+p = 0.75. Test 37 was the same run with a benchmark bug, fixed in `707566f`.
+
+### 2026-12-04 · combo_v1 stop check (diagnostic, no test) · INCONCLUSIVE, DON'T TUNE YET
+- Raw: holding stopped-out trades to day 10 would have been +0.32% of the position better
+  (90% range +0.01% to +0.61%). The tool's headline says "the stop cost money" from this number.
+- But much of that is just the market drifting up over the extra days. After taking it out:
+  +0.15% (range -0.14% to +0.41%), which includes zero. Can't tell.
+- The stop helped in crash years (2008, 2020, 2022) and cost money in calm ones. That is what a
+  stop is for: insurance, which costs a little in normal years.
+- The comparison assumes the trade would have been held to day 10, but 75% of trades are swapped
+  out after about 6.5 days, so the real alternative is shorter.
+- **Data check open:** 0 stop-outs in 2010 and 1 in 2011, against ~100 a year elsewhere. Either
+  the book was empty (no picks cleared conviction 60 in those folds) or frozen (holdings bought in
+  the 2008-09 crash have stops set from crash-sized ATR, far below, and "extend if high
+  conviction" keeps them for years). Until this is explained, no portfolio result is trusted.
+  Check: `python testing/years.py` on the combo_v1 portfolio run.
+- **Verdict:** no stop-width tests on combo_v1. Revisit stops on the first strategy with an edge.
