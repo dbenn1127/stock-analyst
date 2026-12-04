@@ -1,0 +1,1 @@
+pick_id,written_date,ticker,cik,company,situation,decision_close,entry_rule,horizon_months,bear_value,base_value,bull_value,p_bear,p_base,p_bull,weighted_upside_pct,asymmetry_ratio,kill_criteria,benchmark,note_file,supersedes
