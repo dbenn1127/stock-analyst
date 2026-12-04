@@ -109,3 +109,10 @@ Several weak signals that each earn 0.05–0.15% can't be detected alone, but an
 - If R6-1 passes: how best to use the avoid list in a long-only book. Options are equal weight minus the avoid list, low-volatility tilts, and how to stop it becoming a hidden low-beta bet (round 1's R1-X4 warning).
 - Fundamentals from SEC XBRL (quality, accruals) as composite components at 21–63 days.
 - R2-2 insider data, as a composite component once built.
+
+## Amendment (2026-12-04, before any test): buy side first
+
+Derek's point: an avoid list on its own isn't an edge, because it says what not to buy, not what to buy. That's fair for a stock-picking system. So:
+
+- **Test 40 is now the R6-2 composite** (the buy-side signal), with the R6-1 avoid list applied as a filter in its G4 book. It's still gated on the SE-only run: SE ≤ 0.10% per 21 days, or a redesign first (round 7).
+- **R6-1 gets no standalone test.** It runs only as a filter inside the composite's book. That saves a trial. Its G1 numbers can be reported as a description but aren't judged.
