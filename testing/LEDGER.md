@@ -255,3 +255,19 @@ result that only works on some offsets is treated as luck. Scope: end-of-day str
   SPY's, or a drawdown more than 1.5 times SPY's in the same window.
 - **Diversification** is measured on monthly active returns (sleeve minus beta times SPY), over
   all months and separately over months when SPY fell. It's descriptive, not a test.
+
+### 2026-12-04 · Data: mislabelled foreign listings in the universe · FIX IN, RERUN NEEDED
+The listing check found HSBA (HSBC's London line, priced in pence) labelled as a US dollar stock,
+with a "dollar volume" near $194 billion a day. It is now excluded through
+`config/universe_exclusions.yaml`, and the check suggests others by their numbers (median dollar
+volume over $15B, or no ISIN and no SEC id while trading over $1B a day). Names are added only
+after review, with a reason.
+
+- **Effect on tests 36-40:** a handful of names among about 4,000 a day, with returns winsorized,
+  so those verdicts stand. They would not move a -0.30% or -0.03% result to a pass.
+- **Effect on pending checks:** the R8-1b and R9-1 noise runs done before the exclusions are
+  provisional. The gate decisions use a run made after the exclusion file is reviewed.
+- **R9-1 (`wide --log`) stays uncleared** until: the listing check is clean, the survivor-coverage
+  table is clean (a feature family is dropped if later-delisted names have under 80% of the
+  survivors' coverage in any training year), and the post-exclusion SE is at or below 0.12%.
+  The run logs two counted rows (R9-1 and the R13-6 simple composite).
