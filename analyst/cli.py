@@ -231,6 +231,16 @@ def _cmd_wide(s, a):
     if a.match_check:
         wide.match_check(s)
         return
+    if a.book or a.book_counts:
+        if a.se_only or a.delay or (a.book and a.book_counts) or (a.book_counts and a.log):
+            raise SystemExit("--book runs on its own with --log, and --book-counts on its own: no --se-only, "
+                             "no --delay, not both.")
+        from analyst import widebook
+        if a.book_counts:
+            widebook.counts(s)
+        else:
+            widebook.run(s, log=a.log, note=a.note)
+        return
     wide.run(s, se_only=a.se_only, log=a.log, note=a.note, delay=a.delay)
 
 
@@ -450,6 +460,11 @@ def main(argv=None) -> None:
     p.add_argument("--delay", type=int, default=0, metavar="DAYS",
                    help="delay check, not a test: the counted run again with every feature read DAYS trading days "
                         "late; never logged")
+    p.add_argument("--book", action="store_true",
+                   help="R9-1's book after costs (G4): up to 50 holdings, the rest in SPY, four start days as one "
+                        "test; needs --log, runs once")
+    p.add_argument("--book-counts", action="store_true",
+                   help="count check for the book: holdings, buys and sells, days held; no returns, never logged")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_wide)
 

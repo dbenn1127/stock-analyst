@@ -126,6 +126,19 @@ def row_days(panel, hstart, start: str | None = None, horizon: int = HORIZON, st
     return grid, periods
 
 
+def book_days(panel, grid: np.ndarray, periods: np.ndarray, every: int = HORIZON, n: int = 4) -> np.ndarray:
+    """The days the G4 book decides on: each G1 period day of the test years, and the days 5, 10 and
+    16 trading days after it (the four staggered start days of the ledger's book rule). The last one
+    is still before the holdout, because the last period day leaves a full label window before it."""
+    from analyst.portfolio import offsets_for
+
+    years = years_to_test(panel, grid, periods)
+    if not years:
+        return np.array([], dtype=int)
+    test = periods[panel.dates.year.to_numpy()[periods] >= years[0]]
+    return np.unique(np.concatenate([test + o for o in offsets_for(every, n)]))
+
+
 def build_rows(panel, labels, days: np.ndarray, keep: np.ndarray | None = None) -> pd.DataFrame:
     """One row per liquid-half name per day: di, tj, bucket, the label (bucket-neutral return) and
     its rank within the day. Names without a bucket or a label keep NaN (predicted, not trained on).
@@ -220,8 +233,11 @@ def years_to_test(panel, grid: np.ndarray, periods: np.ndarray, min_years: int |
 
 def walk_forward(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndarray, periods: np.ndarray,
                  model: dict | None = None, horizon: int = HORIZON, embargo: int = EMBARGO,
-                 min_years: int | None = None, verbose: bool = True) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(out-of-sample forecasts on the G1 period days, one line per test year about its fit)."""
+                 min_years: int | None = None, verbose: bool = True,
+                 bars: tuple | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(out-of-sample forecasts on the G1 period days, one line per test year about its fit).
+    `bars` (the G4 book) adds, for each percentile asked for, that year's model's forecast at that
+    percentile of its own training rows: a buy bar known before the test year starts."""
     from sklearn.ensemble import HistGradientBoostingRegressor
 
     params = {**MODEL, **(model or {})}
@@ -250,6 +266,10 @@ def walk_forward(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndarray, p
                      "train from": str(dates[di[train].min()].date()), "train to": str(dates[di[train].max()].date()),
                      "test periods": int(len(np.unique(di[test]))), "test rows": int(test.sum()),
                      "features used": int(used.sum())})
+        if bars:
+            fitted = m.predict(Xall[train][:, used])
+            info[-1].update({f"bar {q:g}": float(np.percentile(fitted, q)) for q in bars})
+            del fitted
         if verbose:
             print(f"  {year}: trained on {int(train.sum()):,} rows to {dates[di[train].max()].date()}, "
                   f"{int(len(np.unique(di[test])))} test periods ({time.time() - t0:.0f}s)", flush=True)
@@ -286,12 +306,15 @@ def spreads(panel, labels, signal: pd.DataFrame, value: str, keep: np.ndarray | 
 
 # --- the run ---------------------------------------------------------------------------------------
 def build(settings: dict, features=None, model: dict | None = None, verbose: bool = True,
-          require_all: bool = False, expect: dict | None = None, delay: int = 0) -> dict:
+          require_all: bool = False, expect: dict | None = None, delay: int = 0, book: bool = False,
+          bars: tuple | None = None) -> dict:
     """Everything up to the per-period spreads; nothing is printed about the mean. `require_all`
     stops before any model is fitted if the survivor rule leaves a family out (the counted test).
     `expect` is the last noise run's setup: any difference stops the run before fitting. `delay`
     is for the delay check only: every feature is read that many trading days late; rows, labels,
-    buckets and rules are the same."""
+    buckets and rules are the same. `book` (the G4 book) also forecasts the book's decision days with
+    the same yearly models: the training rows, and so the models and the period-day forecasts, are
+    unchanged; the extra forecasts come back as `book_pred`, and `bars` asks for each year's buy bars."""
     from analyst import runlog
     from analyst.data.panel import load_panel
     from analyst.labels import compute_labels
@@ -306,6 +329,9 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
     cfg = plan(settings)
     grid, periods = row_days(panel, hstart, cfg["train_start"])
     days = np.union1d(grid, periods)
+    extra = book_days(panel, grid, periods) if book else np.array([], dtype=int)
+    if book:
+        days = np.union1d(days, extra)
     if verbose:
         print(f"Training rows start {cfg['train_start']} (plan setting train_start).")
         print(f"Rows: the liquid half on {len(grid):,} training days (every {STEP}th) and {len(periods):,} "
@@ -353,7 +379,15 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
                              f"Nothing was fitted and nothing was logged.")
     if verbose:
         print("Walk-forward, one model per test year:")
-    pred, folds = walk_forward(panel, rows, F[used], grid, periods, model, verbose=verbose)
+    book_pred = None
+    if book:
+        pred, folds = walk_forward(panel, rows, F[used], grid, np.union1d(periods, extra), model, verbose=verbose,
+                                   bars=bars)
+        book_pred = pred[np.isin(pred["di"].to_numpy(), extra)].merge(
+            rows[["di", "tj", "bucket"]], on=["di", "tj"], how="left").reset_index(drop=True)  # each name's style bucket
+        pred = pred[np.isin(pred["di"].to_numpy(), periods)].reset_index(drop=True)
+    else:
+        pred, folds = walk_forward(panel, rows, F[used], grid, periods, model, verbose=verbose)
     comp = rows[["di", "tj"]].assign(score=composite(F.rename(columns=lambda c: c.split(":")[0])))
     test_days = np.unique(pred["di"].to_numpy())
     comp = comp[np.isin(comp["di"].to_numpy(), test_days)]
@@ -363,6 +397,7 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
             "by_year": family_coverage(panel, rows, F, grid, features), "survivorship": surv, "dropped": dropped,
             "survivorship_stocks": surv_stocks, "dropped_stocks": dropped_stocks, "plan": cfg,
             "masked": masked, "masked_stocks": masked_stocks, "match": match, "setup": setup, "funds": funds,
+            "book_pred": book_pred, "keep": keep,
             "model_spread": spreads(panel, labels, pred, "forecast", keep),
             "composite_spread": spreads(panel, labels, comp, "score", keep), "settings": s}
 
