@@ -91,3 +91,19 @@ Reviewed from what's publicly known about both books and from the research they 
 **What we take: R11-7 (parked):** add these bubble signs to R9-1's context (the sector's two-year return over the market, how fast it's accelerating, the change in sector volatility, and share issuance from R8-2), before R9-1's first run. Since 2005 there have been only a handful of such episodes, so the flag can't be tested on its own. It could also become a hard filter on the avoid list later, without spending a test.
 
 Credit-boom crisis warnings (rapid credit growth plus rising asset prices) are market-wide and happen about once a decade, so they belong with the R11-1 risk layer and Derek's macro reading, not the picker.
+
+## Reading list triage (Derek's screenshots, about 25 titles)
+
+Only titles were used. Verdicts come from public descriptions, not full texts.
+
+**Worth Derek's time, ranked by what they feed:**
+1. *Systematic Fixed Income* (Richardson, 2022): the most rigorous book on the list, written the way this project tests ideas. It's about bonds, so it matters only if a bond or ETF sleeve is added.
+2. *Manias, Panics, and Crashes*: already reviewed; gave R11-7 (bubble signs as risk context).
+3. *The Long Good Buy* (Oppenheimer, 2020): how stock-market cycles move through phases. Good context for Derek's macro reading and the R11-1 risk layer; no stock-picking rule.
+4. *The Price of Time* (Chancellor, 2022): the case that very low rates cause bubbles and keep weak "zombie" companies alive. Worldview reading; a zombie-firm flag (interest coverage from XBRL) could be a later feature.
+5. *Trading with Intermarket Analysis* (Murphy): popular charts linking bonds, stocks, commodities and the dollar. These links change over time, and rotating sectors through the business cycle hasn't held up well when the cycle isn't known in hindsight. R11-2's market-state features already cover the usable part.
+6. *A History of Interest Rates*: already reviewed; reference only.
+
+**Skip for this system:** the remaining bond-mechanics books (handbooks, curve trading, SOFR futures, relative value, the bond guides) and the four FX and banking books. They explain how those markets work, which is useful background, but they say nothing about choosing US stocks over 21 days.
+
+No new tests come from this list.
