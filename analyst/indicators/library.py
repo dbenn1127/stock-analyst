@@ -22,6 +22,23 @@ def _atr(p, window=14):
     return tr.ewm(alpha=1 / window, min_periods=window).mean()
 
 
+def _rolling_beta(r, x, window, chunk=1500):
+    """Rolling regression slope of each stock's returns on x, a block of tickers at a time
+    so memory stays bounded however many stocks there are."""
+    mp = window // 2
+    xs = x.astype("float64")
+    mean_x = xs.rolling(window, min_periods=mp).mean().to_numpy()
+    var_x = xs.rolling(window, min_periods=mp).var(ddof=0).to_numpy()
+    var_x = np.where(var_x == 0, np.nan, var_x)
+    out = np.full(r.shape, np.nan, dtype="float32")
+    for c0 in range(0, r.shape[1], chunk):
+        block = r.iloc[:, c0:c0 + chunk].astype("float64")
+        mean_xy = block.mul(xs, axis=0).rolling(window, min_periods=mp).mean().to_numpy()
+        mean_r = block.rolling(window, min_periods=mp).mean().to_numpy()
+        out[:, c0:c0 + chunk] = (mean_xy - mean_r * mean_x[:, None]) / var_x[:, None]
+    return pd.DataFrame(out, index=r.index, columns=r.columns)
+
+
 def _macro(p, series):
     if series not in p.macro.columns:
         raise KeyError(f"Macro series '{series}' not loaded. Have: {list(p.macro.columns)}")
@@ -50,9 +67,18 @@ def ret(p, window=5):
 
 @indicator(family="momentum")
 def rel_strength(p, window=20):
-    """Return over `window` days minus the equal-weight market's return."""
-    mkt = p.market_index / p.market_index.shift(window) - 1
-    return (p.close / p.close.shift(window) - 1).sub(mkt, axis=0)
+    """Return over `window` days minus the average return of the stock's sector over the same
+    days (minus the market's when the sector is unknown)."""
+    r = p.close / p.close.shift(window) - 1
+    members = p.universe
+    mkt = r.where(p.benchmark_members).mean(axis=1)
+    out = r.sub(mkt, axis=0)
+    sectors = p.assets["sector"].reindex(p.tickers)
+    for name in sectors.dropna().unique():
+        cols = (sectors == name).to_numpy()
+        peers = r.loc[:, cols].where(members.loc[:, cols]).mean(axis=1)
+        out.loc[:, cols] = r.loc[:, cols].sub(peers, axis=0).to_numpy()
+    return out
 
 
 @indicator(family="mean_reversion")
@@ -141,13 +167,13 @@ def net_liquidity(p):
 @indicator(family="macro")
 def macro_beta(p, series="DGS10", window=252):
     """Each stock's rolling sensitivity of daily returns to daily changes in a macro series."""
-    x = _macro(p, series).diff()
-    r = p.ret
-    mean_xy = r.mul(x, axis=0).rolling(window, min_periods=window // 2).mean()
-    mean_r = r.rolling(window, min_periods=window // 2).mean()
-    mean_x = x.rolling(window, min_periods=window // 2).mean()
-    var_x = x.rolling(window, min_periods=window // 2).var(ddof=0)
-    return (mean_xy - mean_r.mul(mean_x, axis=0)).div(var_x.replace(0, np.nan), axis=0)
+    return _rolling_beta(p.ret, _macro(p, series).diff(), window)
+
+
+@indicator(family="market")
+def beta(p, window=252):
+    """Each stock's rolling beta to the equal-weight market."""
+    return _rolling_beta(p.ret, p.market_ret, window)
 
 
 @indicator(family="macro")

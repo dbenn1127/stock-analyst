@@ -4,6 +4,9 @@
   400 signals counts once, not 400 times.
 * Confidence intervals come from a block bootstrap over days (blocks as long as the
   holding period), because overlapping windows make neighbouring days correlated.
+* p-values come from a t-statistic with Newey-West standard errors, which also allow for
+  overlapping windows, so they can go as low as the evidence supports (a bootstrap alone
+  can't report anything below 1 in the number of resamples).
 * The significance bar tightens with every test you have run (Sidak correction).
 """
 from __future__ import annotations
@@ -12,7 +15,24 @@ import numpy as np
 import pandas as pd
 
 
+def newey_west_p(x: np.ndarray, lags: int, two_sided: bool = False) -> float:
+    from scipy.stats import norm
+
+    x = np.asarray(x, dtype=float)
+    T = len(x)
+    if T < 3:
+        return np.nan
+    d = x - x.mean()
+    var = d @ d / T
+    for lag in range(1, min(lags, T - 1) + 1):
+        var += 2 * (1 - lag / (lags + 1)) * (d[lag:] @ d[:-lag]) / T
+    se = np.sqrt(max(var, 1e-30) / T)
+    t = x.mean() / se
+    return float(2 * norm.sf(abs(t)) if two_sided else norm.sf(t))
+
+
 def block_bootstrap(daily: pd.Series, block: int, n: int = 1000, seed: int = 0, two_sided: bool = False) -> dict:
+    """Mean of a daily series, a 90% block-bootstrap interval, and a Newey-West p-value."""
     x = pd.Series(daily).dropna().to_numpy(dtype=float)
     T = len(x)
     if T < max(10, 2 * block):
@@ -22,14 +42,8 @@ def block_bootstrap(daily: pd.Series, block: int, n: int = 1000, seed: int = 0, 
     starts = rng.integers(0, T - block + 1, (n, nblocks))
     idx = (starts[:, :, None] + np.arange(block)[None, None, :]).reshape(n, -1)[:, :T]
     means = x[idx].mean(axis=1)
-    m = x.mean()
-    null = means - m  # bootstrap distribution shifted to a true mean of zero
-    if two_sided:
-        p = float((np.abs(null) >= abs(m)).mean())
-    else:
-        p = float((null >= m).mean())
-    return {"mean": float(m), "lo": float(np.quantile(means, 0.05)), "hi": float(np.quantile(means, 0.95)),
-            "p": max(p, 1.0 / n), "days": T}
+    return {"mean": float(x.mean()), "lo": float(np.quantile(means, 0.05)), "hi": float(np.quantile(means, 0.95)),
+            "p": newey_west_p(x, lags=block, two_sided=two_sided), "days": T}
 
 
 def sidak_alpha(alpha: float, n_tests: int) -> float:
@@ -63,3 +77,9 @@ def by_group(daily: pd.Series, groups: pd.Series) -> pd.DataFrame:
 
 def pct(x: float, digits: int = 2) -> str:
     return "n/a" if x is None or not np.isfinite(x) else f"{x * 100:+.{digits}f}%"
+
+
+def fmt_p(p: float) -> str:
+    if p is None or not np.isfinite(p):
+        return "n/a"
+    return f"{p:.1e}" if p < 1e-4 else f"{p:.4f}"

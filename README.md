@@ -61,7 +61,8 @@ These come from the design doc's safeguards, and they're built in so you can't s
 | Lookahead | Entry is the next day's open. Macro series are shifted by their release lag. `tests/test_no_lookahead.py` checks every indicator automatically, including yours. |
 | Rising market posing as skill | The target is the return relative to the market over the same window. |
 | Costs | Costs are charged by liquidity bucket, and every result is also rerun with costs doubled. |
-| Overlapping windows, clustering | Returns are averaged per day before averaging across days. Confidence intervals use a block bootstrap over days. |
+| Overlapping windows, clustering | Returns are averaged per day before averaging across days. Confidence intervals use a block bootstrap over days, and p-values use Newey-West standard errors. |
+| Bad prints in vendor data | One-day spikes, impossible opens and broken highs/lows are cleaned at build time. 10x jumps that don't reverse are flagged and their windows skipped. Each day's most extreme 0.5% of returns is winsorized for testing. |
 | Data mining | Every test is logged, failures included. The significance bar tightens with each one (Šidák correction). |
 | Peeking | The last 2 years are locked. `holdout` allows one look and records it. |
 | Overfitting to one period | Walk-forward testing: each year is predicted by a model trained only on earlier years, with a purge gap between them. |
@@ -168,6 +169,7 @@ Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan
 - EODHD's own help pages say a paid plan doesn't guarantee complete history for every ticker. Spot-check a few known delistings and splits before trusting results.
 - **Distress delistings:** a stock that disappears after falling more than 50% in its last 60 days, or below $1, is sold at its last price minus 50% (`delisting:` in the settings). Buyouts and ticker changes keep their last price.
 - **Reused symbols:** when a ticker was reused by a newer company, only the current company's history is downloaded. For example, BBBY is the former Overstock, not the retailer that went bankrupt in 2023. `fetch-reference` reports how many symbols this affects.
+- **Memory:** with the full 2005–2026 history, expect peaks of roughly 5–7 GB during screens and backtests. On a machine with 8 GB, set `panel: start_date: "2010-01-01"` or raise `min_dollar_volume` in `config/settings.yaml`, then run `python -m analyst build`. Both make every table smaller. Keep `n_jobs: 1` for sweeps on a smaller machine.
 - **Partial days:** downloads stop at yesterday, and the panel leaves out any trailing day that only a few tickers have prices for.
 - Sector labels come from SEC industry codes mapped to 11 sectors. That's approximate, and delisted companies stay unlabelled.
 - ETFs are in the universe by default. Leveraged and inverse funds are labelled from their names and can be switched off with `include_leveraged: false` or `include_inverse: false`. To fix any label, add it to `config/asset_overrides.yaml`:

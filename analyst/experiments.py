@@ -17,10 +17,10 @@ from sklearn.metrics import roc_auc_score
 from analyst import runlog
 from analyst.backtest import build_dataset, date_windows, fit_predict, folds
 from analyst.data.panel import load_panel
-from analyst.features import feature
+from analyst.features import clear_memo, feature
 from analyst.indicators import parse_spec
 from analyst.labels import compute_labels
-from analyst.metrics import (block_bootstrap, by_group, calibration_table, daily_mean, pct,
+from analyst.metrics import (block_bootstrap, by_group, calibration_table, daily_mean, fmt_p, pct,
                              pick_mask, sidak_alpha)
 
 OPS = {">": np.greater, ">=": np.greater_equal, "<": np.less, "<=": np.less_equal, "==": np.equal}
@@ -107,7 +107,7 @@ def _evaluate_picks(panel, exp, date, excess, cost, picks, horizon, test_no, pro
         ("Still positive with costs doubled", m["net_2x_mean"] > 0, pct(m["net_2x_mean"])),
         regime_gate,
         (("Significant on the holdout" if holdout else f"Significant after {_tests(test_no)}")
-         + f" (p < {bar:.4f})", bool(np.isfinite(m["p"]) and m["p"] < bar), f"p = {m['p']:.4f}"),
+         + f" (p < {bar:.4f})", bool(np.isfinite(m["p"]) and m["p"] < bar), f"p = {fmt_p(m['p'])}"),
     ]
     tables = {"By market regime (picks, after costs)": reg, "By year (picks, after costs)": years}
     if prob is not None:
@@ -140,27 +140,33 @@ def walk_forward(panel, labels, hstart, exp: dict, holdout: bool = False) -> pd.
     n = len(panel.dates)
     pos = lambda d: panel.dates.get_indexer(d)  # noqa: E731
 
-    pairs = []
     if holdout:
         ds = build_dataset(panel, specs, labels, dev | hold)
-        pairs.append((ds.on_dates(np.flatnonzero(dev.to_numpy()), n), ds.on_dates(np.flatnonzero(hold.to_numpy()), n)))
+        splits = [(np.flatnonzero(dev.to_numpy()), np.flatnonzero(hold.to_numpy()))]
     else:
         ds = build_dataset(panel, specs, labels, dev)
-        for train_d, test_d in folds(panel.dates[dev.to_numpy()], panel.dates, h,
-                                     s["backtest"]["first_test_year_after"]):
-            pairs.append((ds.on_dates(pos(train_d), n), ds.on_dates(pos(test_d), n)))
-    if not pairs:
+        splits = [(pos(a), pos(b)) for a, b in folds(panel.dates[dev.to_numpy()], panel.dates, h,
+                                                     s["backtest"]["first_test_year_after"])]
+    if not splits:
         raise SystemExit("Not enough history for a walk-forward test. Fetch more data or lower first_test_year_after.")
     frames = []
-    for train, test in pairs:
+    for train_pos, test_pos in splits:  # one fold at a time, so only one training copy is in memory
+        train, test = ds.on_dates(train_pos, n), ds.on_dates(test_pos, n)
         out = fit_predict(train, test, kind, params, s, h, target)
+        del train
+        f32 = lambda a: np.asarray(a, dtype="float32")  # noqa: E731
         frames.append(pd.DataFrame({
-            "date": test.date, "di": test.di, "ticker": test.ticker, "excess": test.excess, "cost": test.cost,
-            "score": out["score"], "prob": out["prob"], "ev": out["ev"], "agreement": out["agreement"],
-            "uncertainty": out["uncertainty"], "conviction": out["conviction"], "base_rate": out["base_rate"],
+            "date": test.date, "di": test.di, "tj": test.tj, "excess": test.excess, "cost": test.cost,
+            "score": f32(out["score"]), "prob": f32(out["prob"]), "ev": f32(out["ev"]),
+            "agreement": f32(out["agreement"]), "uncertainty": f32(out["uncertainty"]),
+            "conviction": f32(out["conviction"]), "base_rate": np.float32(out["base_rate"]),
         }))
+        del test, out
+    del ds
     pred = pd.concat(frames, ignore_index=True)
-    pred["tier"] = tiers(pred["conviction"].to_numpy(), s)
+    del frames
+    pred["ticker"] = pd.Categorical.from_codes(pred["tj"].to_numpy(), categories=panel.tickers)
+    pred["tier"] = pd.Categorical(tiers(pred["conviction"].to_numpy(), s))
     pred.attrs.update({"kind": kind, "target": target, "features": [sp.id for sp in specs]})
     return pred
 
@@ -251,7 +257,9 @@ def run_screen(panel, labels, hstart, spec_text: str, test_no: int) -> Result:
                          "Use it in a model, a setup condition, or through macro_exposure.")
     dev, _ = date_windows(panel, labels, hstart)
     ds = build_dataset(panel, [spec], labels, dev)
-    df = pd.DataFrame({"date": ds.date, "v": ds.X[spec.id].to_numpy(dtype=float), "x": ds.excess})
+    df = pd.DataFrame({"date": ds.di.astype("int32"), "v": ds.X[spec.id].to_numpy(dtype="float32"),
+                       "x": ds.excess.astype("float32")})
+    del ds
     coverage = float(df["v"].notna().mean())
     df = df.dropna()
     g = df.groupby("date")
@@ -259,6 +267,7 @@ def run_screen(panel, labels, hstart, spec_text: str, test_no: int) -> Result:
     by_dec = df.groupby(["date", "decile"])["x"].mean().unstack()
     dec_means = by_dec.mean()
     spread = (by_dec[10] - by_dec[1]).dropna()
+    spread.index = panel.dates[spread.index.to_numpy()]
     boot = block_bootstrap(spread, block=h, n=s["backtest"]["bootstrap_samples"], two_sided=True)
 
     # information coefficient: daily rank correlation between the feature and the outcome
@@ -269,6 +278,7 @@ def run_screen(panel, labels, hstart, spec_text: str, test_no: int) -> Result:
     num = (df["rv"] * df["rx"]).groupby(df["date"]).sum()
     den = np.sqrt((df["rv"] ** 2).groupby(df["date"]).sum() * (df["rx"] ** 2).groupby(df["date"]).sum())
     ic = (num / den.replace(0, np.nan)).dropna()
+    del df
     mono = float(pd.Series(dec_means.values).corr(pd.Series(np.arange(1, len(dec_means) + 1)), method="spearman"))
 
     bar = sidak_alpha(s["gates"]["alpha"], test_no)
@@ -280,7 +290,7 @@ def run_screen(panel, labels, hstart, spec_text: str, test_no: int) -> Result:
          "monotonicity": mono, "coverage": coverage, "days": boot["days"]}
     gates = [
         (f"Significant after {_tests(test_no)} (p < {bar:.4f})", bool(np.isfinite(m["p"]) and m["p"] < bar),
-         f"p = {m['p']:.4f}"),
+         f"p = {fmt_p(m['p'])}"),
         ("Deciles line up in order (|monotonicity| >= 0.7)", abs(mono) >= 0.7, f"{mono:+.2f}"),
         ("Same direction in at least 2 of 3 regimes", int((reg["mean"] > 0).sum()) >= 2,
          ", ".join(f"{k} {pct(v * sign)}" for k, v in reg["mean"].items())),
@@ -443,7 +453,7 @@ def run_portfolio(settings: dict, path: str, vary: list[str] | None = None, note
             g = sum(1 for _, ok, _ in r.gates if ok)
             label = ", ".join(f"{k}={v}" for k, v in ov.items())
             print(f"{label:<{width}} {m['cagr']:>7.1%} {m['bench_cagr']:>7.1%} {m['sharpe']:>7.2f} "
-                  f"{m['max_drawdown']:>7.1%} {m['turnover']:>8.1f}x {r.p_value:>7.4f}  {g}/{len(r.gates)}")
+                  f"{m['max_drawdown']:>7.1%} {m['turnover']:>8.1f}x {fmt_p(r.p_value):>7}  {g}/{len(r.gates)}")
         first = results[0].test_no
         if first:
             print(f"\nThose were tests #{first}-#{first + len(results) - 1}: every setting you try counts.")
@@ -501,12 +511,13 @@ def screen(settings: dict, specs: list[str], note: str = "") -> list[Result]:
             continue
         finish(settings, res, panel.version, note, quiet=len(specs) > 1)
         results.append(res)
+        clear_memo()  # free this indicator before the next one
     if len(results) > 1:
         print(f"\n{'feature':<36} {'spread':>9} {'IC':>7} {'p':>8} {'bar':>8}  gates")
         for r in sorted(results, key=lambda r: r.p_value):
             g = sum(1 for _, ok, _ in r.gates if ok)
             print(f"{r.name:<36} {pct(r.metrics['spread']):>9} {r.metrics['ic']:>+7.3f} "
-                  f"{r.p_value:>8.4f} {r.bar:>8.4f}  {g}/{len(r.gates)}")
+                  f"{fmt_p(r.p_value):>8} {r.bar:>8.4f}  {g}/{len(r.gates)}")
     return results
 
 
@@ -573,7 +584,7 @@ def sweep(settings: dict, base_path: str, candidates: list[str], note: str = "")
         g = sum(1 for _, ok, _ in r.gates if ok)
         delta = "" if r is results[0] else pct(m["net_mean"] - b["net_mean"])
         print(f"{r.name[:44]:<44} {pct(m['net_mean']):>8} {delta:>8} {m['auc']:>6.3f} "
-              f"{m['calibration_error'] * 100:>5.1f}p {r.p_value:>7.4f}  {g}/{len(r.gates)}")
+              f"{m['calibration_error'] * 100:>5.1f}p {fmt_p(r.p_value):>7}  {g}/{len(r.gates)}")
     n_new = len(results) - (previous is not None)
     span = f"test #{first}" if n_new == 1 else f"tests #{first}-#{first + n_new - 1}"
     print(f"\nThat was {span}. Details: `python -m analyst log`.")

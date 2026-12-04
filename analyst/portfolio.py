@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from analyst.features import feature
-from analyst.metrics import block_bootstrap, by_group, pct
+from analyst.metrics import block_bootstrap, by_group, fmt_p, pct
 
 MACRO_SHOCKS = {  # series -> (shock size, how to describe it); level shocks in the series' own units
     "DGS10": (0.25, "10-year yield +0.25 pt"),
@@ -74,15 +74,6 @@ def _stress(panel, brake: dict) -> np.ndarray:
     return out
 
 
-def _rolling_beta(ret: pd.DataFrame, x: pd.Series, window: int = 252) -> pd.DataFrame:
-    mp = window // 2
-    mean_xy = ret.mul(x, axis=0).rolling(window, min_periods=mp).mean()
-    mean_r = ret.rolling(window, min_periods=mp).mean()
-    mean_x = x.rolling(window, min_periods=mp).mean()
-    var_x = x.rolling(window, min_periods=mp).var(ddof=0)
-    return (mean_xy - mean_r.mul(mean_x, axis=0)).div(var_x.replace(0, np.nan), axis=0)
-
-
 def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict | None = None) -> SimResult:
     cfg = _cfg(settings, overrides)
     conv_cfg = settings["conviction"]
@@ -100,22 +91,23 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
     last_di = panel.delisting["last"].to_numpy()
     distress = panel.delisting["distress"].to_numpy()
     keep_after_distress = 1 - float(settings["delisting"]["penalty"])
+    B = panel.breaks.to_numpy() if panel.breaks is not None else None
     atr_pct = feature(panel, "atr_pct").to_numpy()
     atr_abs = atr_pct * C
     with np.errstate(all="ignore"), __import__("warnings").catch_warnings():
         __import__("warnings").simplefilter("ignore", RuntimeWarning)
-        med_atr = np.nanmedian(np.where(panel.universe.to_numpy(), atr_pct, np.nan), axis=1)
+        med_atr = np.nanmedian(np.where(panel.universe.to_numpy(), atr_pct, np.float32(np.nan)), axis=1)
     one_way = labels.cost.ffill().to_numpy() / 2
     R = panel.ret.to_numpy()
-    beta = _rolling_beta(panel.ret, panel.market_ret).to_numpy()
+    beta = feature(panel, "beta").to_numpy()  # cached on disk after the first run
     stress = _stress(panel, brake) if brake.get("enabled", True) else np.zeros(len(dates), dtype=bool)
     sectors = panel.assets["sector"].to_numpy()
     leveraged = (panel.assets["leveraged"] | panel.assets["inverse"]).to_numpy()
-    col = {t: i for i, t in enumerate(tickers)}
 
     # predictions by day: column index, conviction, expected value
-    p = pred[["di", "ticker", "conviction", "ev"]].copy()
-    p["j"] = p["ticker"].map(col)
+    if "tj" not in pred.columns:  # hand-made predictions may carry ticker names only
+        pred = pred.assign(tj=panel.tickers.get_indexer(pred["ticker"].astype(str)))
+    p = pred[["di", "tj", "conviction", "ev"]].rename(columns={"tj": "j"})
     by_day = {int(di): (g["j"].to_numpy(), g["conviction"].to_numpy(), g["ev"].to_numpy())
               for di, g in p.groupby("di")}
     pred_days = sorted(by_day)
@@ -164,6 +156,16 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
             cash += h.shares * price - fee
             trades.append(_trade(dates[d], h, "sell", price, fee, "delisted (distress)" if distress[j] else "delisted",
                                  h.shares * price - fee - h.cost_basis, d - h.entry_di))
+
+        # ---- a flagged data break: close the position at the last good price ------------------------
+        if B is not None:
+            for j in [j for j in book if B[d, j]]:
+                h = book.pop(j)
+                price = Cf[d - 1, j]
+                fee = h.shares * price * (one_way[d - 1, j] if np.isfinite(one_way[d - 1, j]) else 0.0)
+                cash += h.shares * price - fee
+                trades.append(_trade(dates[d], h, "sell", price, fee, "data break",
+                                     h.shares * price - fee - h.cost_basis, d - h.entry_di))
 
         # ---- value the book at the close -------------------------------------------------------
         js = np.fromiter(book.keys(), dtype=int, count=len(book))
@@ -386,7 +388,7 @@ def gates(m: dict, settings: dict, bar: float, hypothesis: bool) -> list:
     return [
         ("Beats the market after costs (annual return)", m["cagr"] > m["bench_cagr"],
          f"{m['cagr']:.1%} vs {m['bench_cagr']:.1%}"),
-        (f"Significant (p < {bar:.4f})", bool(np.isfinite(m["p"]) and m["p"] < bar), f"p = {m['p']:.4f}"),
+        (f"Significant (p < {bar:.4f})", bool(np.isfinite(m["p"]) and m["p"] < bar), f"p = {fmt_p(m['p'])}"),
         (f"Ahead in at least {need} of 3 market regimes", sum(v > 0 for v in reg.values()) >= need,
          ", ".join(f"{k} {v:+.1%}/yr" for k, v in reg.items())),
         ("Better risk-adjusted return than the market (Sharpe)", bool(m["sharpe"] > m["bench_sharpe"]),

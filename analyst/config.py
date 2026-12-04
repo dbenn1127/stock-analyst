@@ -38,7 +38,8 @@ DEFAULTS: dict = {
         "dollar_volume_window": 20,
         "min_history_days": 252,
     },
-    "labels": {"horizon": 10, "benchmark": "universe"},
+    "labels": {"horizon": 10, "benchmark": "universe", "winsorize": 0.005},
+    "panel": {"start_date": None},
     "delisting": {"penalty": 0.5, "distress_drop": 0.5, "distress_price": 1.0, "lookback": 60, "gone_after": 10},
     "costs": {"buckets": [[50_000_000, 10], [10_000_000, 25], [0, 50]]},
     "backtest": {

@@ -26,19 +26,26 @@ from analyst.indicators import FeatureSpec
 
 @dataclass
 class Dataset:
+    """One row per stock per day in the universe. Tickers are kept as positions into
+    `names` (shared, never copied) to save memory on millions of rows."""
     X: pd.DataFrame
     date: np.ndarray      # datetime64
     di: np.ndarray        # position of the date in panel.dates (fast selection)
-    ticker: np.ndarray
+    tj: np.ndarray        # position of the ticker in panel.tickers
     excess: np.ndarray
     cost: np.ndarray
+    names: np.ndarray = None
+
+    @property
+    def ticker(self) -> np.ndarray:
+        return self.names[self.tj]
 
     def __len__(self) -> int:
         return len(self.date)
 
     def subset(self, mask: np.ndarray) -> "Dataset":
         return Dataset(self.X[mask].reset_index(drop=True), self.date[mask], self.di[mask],
-                       self.ticker[mask], self.excess[mask], self.cost[mask])
+                       self.tj[mask], self.excess[mask], self.cost[mask], self.names)
 
     def on_dates(self, positions: np.ndarray, n_dates: int) -> "Dataset":
         """Rows whose date position is in `positions`."""
@@ -70,14 +77,16 @@ def build_dataset(panel, specs: list[FeatureSpec], labels, date_mask: pd.Series)
             & np.isfinite(labels.excess.to_numpy())
             & np.isfinite(labels.cost.to_numpy()))
     ii, jj = np.nonzero(rows)
+    del rows
     cols = {spec.id: as_array(feature(panel, spec), shape)[ii, jj] for spec in specs}
     return Dataset(
         X=pd.DataFrame(cols),
         date=panel.dates.to_numpy()[ii],
-        di=ii.astype(np.int64),
-        ticker=panel.tickers.to_numpy()[jj],
+        di=ii.astype(np.int32),
+        tj=jj.astype(np.int32),
         excess=labels.excess.to_numpy()[ii, jj],
         cost=labels.cost.to_numpy()[ii, jj],
+        names=panel.tickers.to_numpy(),
     )
 
 
