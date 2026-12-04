@@ -123,3 +123,5 @@ Detail confirmed the same day (build c6b703f): the liquid half is still set on t
 - **Caveat on tests 39 and 40:** they ran on a liquid half that differs from the corrected one by 2 to 13% of rows a year. They stand as failed. Anywhere they are cited as evidence that price-only signals are used up, that caveat goes with them.
 
 - **Frozen bars (testing lead, 2026-12-04, before any result):** bars where the vendor's adjusted close is frozen at a placeholder value (stocks with extreme later reverse splits, such as DryShips before March 2016) are removed, because they show a false zero return every day. Data cleaning only; no plan setting changes.
+
+**Pass mark pointer (added 2026-12-04 at about 20:46 UTC, 2:46 PM Central, before research has seen any result):** Derek chose to run tests 41 and 42 now with the testing lead's stricter pass mark. The pass mark and its three zones (passed, marginal, failed) are written in `testing/LEDGER.md`, not here. This plan's hypothesis (+0.30% per 21 days) and kill rules are unchanged.
