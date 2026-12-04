@@ -51,7 +51,7 @@ Changed the same day at Derek's direction: "idk that we can make the single pick
 - There is **no ladder and no formal trial** for this bucket. The company-research thread produces ideas; Derek decides which to buy and how much, up to the 25% ceiling.
 - Money not placed in a company stays in SPY, like every other unearned dollar.
 - Because this bucket does not step up on evidence, the ceiling is the only limit the plan sets. Two suggestions, Derek's to take or leave: keep any one company to a few percent of the account at cost, so one dud can't do much damage, and add to the bucket gradually over a year or more, not all at once.
-- A plain record is kept of each purchase (date, price, size, the reason in a sentence), so that after a couple of years the bucket can be compared with simply holding SPY. That is a record for Derek, not a test, and it makes no claim of proof either way.
+- A plain record is kept of each purchase (date, price, size, the reason in a sentence), so that after a couple of years the bucket can be compared with simply holding SPY. That is a record for Derek, not a test, and it makes no claim of proof either way. The company-research thread keeps it: ideas in `research/companies/picks.csv` (with `passes.csv` and `closes.csv`), and actual paper or real buys in `research/companies/purchases.csv`.
 
 ## Real money
 
