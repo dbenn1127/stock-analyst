@@ -38,3 +38,17 @@ None of these ideas are immediate, and all are risk tools, so the live bucket do
 - It's published in a marketing journal, not a finance one, and isn't peer-reviewed for finance methods.
 
 **What's worth keeping:** its "management effectiveness" factor (return on assets and equity) is a profitability measure. We already have the stronger version, gross profitability (Novy-Marx 2013), in R8-2. The serious form of "PCA on company characteristics" is Kelly, Pruitt & Su's IPCA (2019), and R9-1's tree model covers the same ground with interactions. No test is spent.
+
+## Third item: Barardehi & Bernhardt (2021), intraday trading patterns ("What you didn't know you didn't know")
+
+A working paper on how trading costs and order flow behave **within the day**, using every NYSE trade from 2009–2012. It isn't a stock-picking paper.
+
+**Findings, in plain words:**
+- If you measure costs per fixed dollar traded instead of per clock minute, **trading is most expensive at the open and gets 25–40% cheaper by the close**. Prices move more for each dollar traded early in the day.
+- In busy markets, buying and selling pressure comes in streaks that you can predict a few minutes ahead, and the streaks move prices. In quiet markets, moves tend to reverse.
+
+**What we take from it:**
+- **R11-5, execution timing (backlog):** our system buys at the next open, which this paper says is the costliest time to trade. Buying later in the day (around 10 am, the day's average price, or the close) may be cheaper. Daily bars can't measure spreads, so this is judged on real or paper fills once the book trades, logged against that day's open, average price and close. With daily data we can backtest one side only: what a next-close entry gives up in drift. Our orders are small (about $19k), so the bid-ask spread matters more than price impact.
+- **R11-X2, intraday order-flow signals (parked):** a minutes-scale idea that needs tick data. Under the speed rule it belongs to the intraday phase, if Derek starts one.
+
+Source: an author-posted SSRN working paper (public). Only our summary is stored.
