@@ -162,6 +162,46 @@ def tsmom_volscaled(bars: Bars, lookback: int, vol_window: int = 60) -> np.ndarr
         return np.nan_to_num(np.where(total > 0, on * inv / total, 0.0))
 
 
+def _nyse_holidays(start, end) -> pd.DatetimeIndex:
+    """Regular NYSE holidays from the calendar rules (one-off closures such as storms are not
+    included; a day off by one there moves an entry by a day, nothing more)."""
+    from pandas.tseries import holiday as h
+
+    class NYSE(h.AbstractHolidayCalendar):
+        rules = [h.Holiday("New Year", month=1, day=1, observance=h.sunday_to_monday),
+                 h.USMartinLutherKingJr, h.USPresidentsDay, h.GoodFriday, h.USMemorialDay,
+                 h.Holiday("Juneteenth", month=6, day=19, start_date="2022-01-01", observance=h.nearest_workday),
+                 h.Holiday("Independence Day", month=7, day=4, observance=h.nearest_workday),
+                 h.USLaborDay, h.USThanksgivingDay,
+                 h.Holiday("Christmas", month=12, day=25, observance=h.nearest_workday)]
+
+    return NYSE().holidays(start, end)
+
+
+def month_position(dates: pd.DatetimeIndex) -> tuple[np.ndarray, np.ndarray]:
+    """For each date: (trading days left in its month after it, its trading-day number in the
+    month), counted from the calendar (weekdays minus regular NYSE holidays). Nothing here
+    looks at later rows of the price data, so it is known on the day itself."""
+    first = dates.min().to_period("M").start_time
+    last = dates.max().to_period("M").end_time.normalize()
+    sessions = pd.bdate_range(first, last).difference(_nyse_holidays(first, last))
+    month = sessions.to_period("M")
+    number = pd.Series(1, index=sessions).groupby(month).cumsum()
+    total = pd.Series(1, index=sessions).groupby(month).transform("sum")
+    pos = np.clip(sessions.searchsorted(dates, side="right") - 1, 0, None)   # last session on or before the date
+    return (total.to_numpy() - number.to_numpy())[pos], number.to_numpy()[pos]
+
+
+def month_end(bars: Bars, last_days: int, first_days: int = 0) -> np.ndarray:
+    """Hold only around the turn of the month: buy at the open after the close that has
+    `last_days` trading days of the month left, and stay in through the first `first_days`
+    trading days of the new month (0 = sell at the first open of the new month). Cash otherwise.
+    The days left in the month come from the calendar, never from later prices."""
+    left, number = month_position(bars.dates)
+    on = ((left >= 1) & (left <= last_days)) | ((left == 0) & (first_days >= 1)) | (number <= first_days - 1)
+    return equal_split(np.repeat(on[:, None], len(bars.tickers), axis=1))
+
+
 def random_entry(bars: Bars, hold: int, variant: int = 0, seed: int = 0) -> np.ndarray:
     """No edge by construction (for the size check only): enters on random days, about half the
     time in the market, and holds `hold` days. It never looks at prices."""
@@ -173,7 +213,7 @@ def random_entry(bars: Bars, hold: int, variant: int = 0, seed: int = 0) -> np.n
 
 
 RULES = {f.__name__: f for f in (trend_ma, tsmom, rsi_pullback, breakout, vix_curve, rotation, vol_target,
-                                    tsmom_volscaled, random_entry)}
+                                    tsmom_volscaled, month_end, random_entry)}
 
 # the largest lookback-like parameter, so the warm-up period can be checked
 LOOKBACK_PARAMS = ("lookback", "trend", "rsi_window", "exit_ma", "vol_window")

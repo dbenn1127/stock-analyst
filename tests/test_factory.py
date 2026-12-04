@@ -28,7 +28,7 @@ PARAMS = {"trend_ma": dict(lookback=50, band=0.01), "tsmom": dict(lookback=20, t
           "rsi_pullback": dict(rsi_window=3, entry=30, trend=100, exit_ma=5),
           "breakout": dict(lookback=40, exit_frac=0.5), "vix_curve": dict(lookback=5, threshold=0.9),
           "rotation": dict(lookback=60, top=2), "random_entry": dict(hold=5, variant=1, seed=3),
-          "vol_target": dict(lookback=20, target=0.12), "tsmom_volscaled": dict(lookback=40, vol_window=30)}
+          "month_end": dict(last_days=4, first_days=1), "vol_target": dict(lookback=20, target=0.12), "tsmom_volscaled": dict(lookback=40, vol_window=30)}
 
 
 @pytest.mark.parametrize("rule", sorted(RULES))
@@ -299,3 +299,21 @@ def test_every_spec_in_the_repo_is_valid():
     assert len({s["id"] for s in specs}) == len(specs) >= 3
     for spec in specs:
         assert gates.validate(spec, settings, None) == [], spec["id"]
+
+
+def test_month_end_counts_days_from_the_calendar():
+    from analyst.factory.rules import month_position
+
+    dates = pd.DatetimeIndex(["2024-11-22", "2024-11-25", "2024-11-26", "2024-11-27", "2024-11-29",
+                              "2024-12-02", "2024-12-03", "2024-12-04"])       # Nov 28 2024: Thanksgiving
+    left, number = month_position(dates)
+    assert list(left[:5]) == [4, 3, 2, 1, 0] and list(number[5:]) == [1, 2, 3]
+    one = np.ones((len(dates), 1))
+    bars = Bars(dates, ["T"], one, one, one, one)
+    assert list(RULES["month_end"](bars, last_days=3, first_days=0)[:, 0]) == [0, 1, 1, 1, 0, 0, 0, 0]
+    # first_days=2: still holding over the first two trading days of December
+    # (the weight at a close is held from the next open to the open after)
+    assert list(RULES["month_end"](bars, last_days=3, first_days=2)[:, 0]) == [0, 1, 1, 1, 1, 1, 0, 0]
+    # a date missing from the price data (a halt) does not shift the count
+    left2, _ = month_position(dates.delete(2))
+    assert list(left2[:4]) == [4, 3, 1, 0]
