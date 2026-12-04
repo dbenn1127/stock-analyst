@@ -32,6 +32,7 @@ This file is the human-readable judgement on top of it.
 |---|---|---|---|
 | 2026-12-04 | 39 | p < 0.0013 | about 14 (23 of the 35 screens ran on prices before the cleaning fix, and 11 of those repeat each other exactly) |
 | 2026-12-04, after tests 41-42 | 42 | test 43 needs p < 0.00119 | about 17. One pass so far: R9-1 at G1 (test 41) |
+| 2026-12-04, after test 43 | 43 | test 44 needs p < 0.00117 | about 17. One pass so far: R9-1 at G1 (test 41); its book (test 43) survived costs but trailed SPY |
 
 Every further test lowers the bar a little: test 50 needs p < 0.00103, test 100 needs p < 0.00051.
 Spend tests on ideas research scored highest, one pre-registered version each.
@@ -1134,3 +1135,109 @@ not cover the window. A half-and-half mix of SPY and cash scores exactly SPY's S
 test. Research expects BXM less 0.5% to show a gap of about -0.15 to -0.25, a drawdown of 65% to
 75% of SPY's and 4 to 5 points a year given up: more likely to miss the rule than meet it. One
 run; if it misses, the options bucket stays at 0% and no other index, window or haircut is tried.
+
+### 2026-12-04 · Sleeve A2 (covered calls, BXM less 0.5% a year) · DID NOT MEET THE RISK-TOOL RULE
+One run of `sleeve-a2 --log` by Derek (code 0a4763d, data version 030bd9924f60), 2006-01-04 to
+2024-11-29, 4,756 days. Risk-tool family: one of its three trials is used.
+
+| part of the rule | needed | result | |
+| --- | --- | --- | --- |
+| Sharpe above cash minus SPY's, whole window | -0.10 or better | -0.22 (0.32 against 0.54) | missed |
+| the same, 2006-2015 | -0.25 or better | -0.11 | met |
+| the same, 2016-2024 | -0.25 or better | -0.36 (0.39 against 0.76) | missed |
+| worst drawdown | no more than 67% of SPY's | 73% (-40.5% against -55.2%) | missed |
+| worst month | better than SPY's | -15.1% against -16.5% | met |
+
+Yearly return 5.3% against SPY's 10.7%: 5.4 points a year given up. Resampling range of the
+Sharpe gap -0.35 to -0.07.
+
+**Reading.** Three of five parts missed, so the sleeve does not pass. It did cut risk somewhat
+(a shallower worst drawdown and a slightly better worst month), but it gave up half of SPY's
+return to do it, so per unit of risk it was clearly worse, and worse still since 2016. It came
+out where research expected before the run (gap -0.15 to -0.25, drawdown 65% to 75% of SPY's, 4
+to 5 points given up).
+
+**Did the Sharpe-above-cash ruling decide it? No.** The drawdown part does not use Sharpe and
+missed on its own. The whole-window gap missed by 0.12, and the ruling moves the gap by about
+0.03 to 0.04 by my earlier arithmetic.
+
+**Checks on the run.** The fund PBP (from 2007-12-20) earned 0.14 points a year less than BXM
+less the haircut over the same days, so the 0.5% haircut was about right and not too small.
+PUT less the haircut, shown as description from 2007: Sharpe above cash 0.41 against SPY's 0.53,
+drawdown -37.4%. It gets no verdict and is not a second try.
+
+**What follows (written before the run, research plan and ledger).** The options bucket stays
+at 0% and its money stays in SPY. A2 is not rerun on another index, window or haircut. A
+different option strategy would be a new idea with its own written expectation and its own place
+in the count; with A2 used, the risk-tool family has two trials left (sleeves A and B).
+
+### 2026-12-04 · R9-1 book (test 43, G4) · THE EDGE SURVIVES COSTS AGAINST ITS FAIR BENCHMARK · THE BOOK TRAILS SPY: NOT RECOMMENDED STAND-ALONE (rule 6)
+One run of `wide --book --log` by Derek (run 20261204-163856-r9-1-book-7c97, code 0a4763d, data
+version 030bd9924f60), 2012-01-03 to 2024-11-01, four start days together, after costs. Forecasts
+are test 41's (same 154 dates, correlation 1.0000). Holdings and trade counts match the count
+check exactly. Read by the rules written before the run.
+
+| rule written beforehand | result | reading |
+| --- | --- | --- |
+| Rule 6: whole book against SPY buy and hold | 14.06% a year against 14.47% (-0.41); ahead on 1 of 4 start days | **trails: not recommended stand-alone** |
+| Whole book beats the matched blend after costs, average and at least 3 of 4 | +2.51% a year (14.06% against 11.54%); 4 of 4 (+1.73 to +3.17) | met |
+| At or below zero against the blend after 2015 | +2.28% a year | not dropped |
+| Costs take more than half the gain before costs | 17% (+3.02% before costs, +2.51% after) | not dropped |
+
+$385,000 became $2,076,752; SPY buy and hold became $2,172,593. Sharpe 0.71 against SPY's 0.90,
+worst drawdown -36.9% against -33.7%, volatility 21.9% a year. On average 59% in stocks (median
+27 holdings) and 41% in SPY. Turnover 2.2 times the book a year; costs 0.33% (stocks) plus 0.08%
+(SPY) of the book a year, lower than my estimate from the counts.
+
+**Against what research wrote beforehand:** blend +1.9% expected (range +0.8 to +3.0), got
++2.51; stock part +3.5% over the universe expected, got +4.29 (+3.41 after 2015); costs a fifth
+to a quarter expected, got 17%; "about level with SPY", got -0.41. Everything landed inside the
+written ranges.
+
+**Verdict, both halves.**
+1. The G1 edge survived a real book after costs. Per dollar in stocks the picks earned 12.3% a
+   year against 8.0% for the average stock on the same days, on all four start days. R9-1 is
+   not dropped.
+2. The book as designed is not recommended as a stand-alone portfolio (Derek's rule 6). It
+   ended behind plain SPY with more risk. The reason is not the picks, it is the pool they come
+   from: the average stock in our universe earned 8.0% a year over these 13 years against SPY's
+   14.5%. A 4-point edge over a pool that lagged SPY by 6.5 points still loses to SPY. Every
+   dollar moved from SPY into the picks earned 12.3% instead of 14.5%, with bigger swings.
+
+**Honest limits.**
+- This is economics, not proof. A book of about 27 names is noisy: by my earlier arithmetic the
+  +2.5% against the blend is about two standard errors over 13 years. The program's own figure
+  (p 0.0027 against a bar of 0.00119) is not a pass and was never the rule. The evidence for the
+  edge is still test 41; this run says costs did not eat it.
+- The picks were riskier than the average stock, which the matched blend does not adjust for.
+  Stock part against the universe by year: +34 points in 2020, -19 in 2022, -7 in 2018; whole
+  book beta to the universe 1.09 with only 59% in stocks. Some of the gain over the universe may
+  be pay for extra risk. Test 41 compared like with like and is the cleaner number.
+- Not carried by one year, but 2020 is the largest: book minus blend was positive in 9 of 13
+  years and averages +3.5 points with 2020, +2.2 without. Stock part minus universe was positive
+  in 10 of 13.
+- 2022 was the bad year: book -31.1% against SPY's -18.2%, stock part -37.7% against the
+  universe's -18.4%. It was also the year the book was fullest (median 50 holdings). The
+  floating count put the most money in stocks in the model's worst year. In the other full
+  year, 2012, the stock part was +1.9 over the universe. Two years prove nothing, but nothing
+  here shows that "more names over the bar" means a better time to be invested, as Derek was
+  told before the run.
+
+**Description written beforehand (names over the bar against the whole top fifth).** +0.49% a
+period (SE 0.30%) against +0.39% (SE 0.09%); difference +0.10% (SE 0.27%). Read as written:
+**not shown**. Nothing measured says the very top ranks earn more than the rest of the top
+group. The estimate equals what a straight-line ranking would give (+0.09%).
+
+**Exits (four books).** Left the top fifth 4,601 (average gain $182 each); no longer ranked
+1,220 (average loss $130); stopped trading 132 (131 ordinary at +$247 on average, 1 in distress);
+time limit 83 (+$1,445 on average); data break 1. Four sales had no opening price and used the
+last price.
+
+**What follows.**
+- No real-money use of this book. No variants of this book: the bar, the band, the limit and the
+  count had their one try.
+- R9-1 stays alive as a stock-picking edge. Any new way to use it (for example, taking away the
+  bet on smaller stocks against large ones) is a new design from research with its expectation
+  written first, and a new counted test. The forward paper record and the single holdout look
+  are still ahead and unchanged.
+- Test count is 43. Test 44 needs p < 0.00117.
