@@ -24,7 +24,7 @@ LIMITS = {"min_price": 1.0, "min_cap": 50e6, "max_cap": 2e9, "min_dv": 250e3, "m
 DV_DAYS = 63
 INSIDER_DAYS = 90
 MIN_DV_DAYS = 20  # new listings (spin-offs, conversions) count once they have a month of trading
-SPLIT_JUMP = 0.2  # a change of more than this in raw / adjusted close since the share count was filed = a split
+STALE_SHARES_DAYS = 400  # a share count filed longer ago than this is not trusted (foreign filers stop tagging it)
 
 
 def cost_tier(dv63: float) -> float:
@@ -83,7 +83,6 @@ def snapshot(close_raw: pd.DataFrame, close_adj: pd.DataFrame, dollar_volume: pd
     out["cik"] = [str(ciks.get(str(t), "")).lstrip("0") for t in out.index]
     if types is not None:
         out["type"] = types.reindex(out.index).fillna("unknown")
-    ratio_now = (close_raw.iloc[i] / close_adj.iloc[i]).reindex(out.index)
 
     for c in ("shares", "equity", "net_income_ttm", "roe", "leverage", "filed"):
         out[c] = np.nan
@@ -98,24 +97,30 @@ def snapshot(close_raw: pd.DataFrame, close_adj: pd.DataFrame, dollar_volume: pd
                     out["filed"] = out["cik"].map(s["filed"])
         old = shares_years_ago(f, day)
         out["shares_3y_ago"] = out["cik"].map(old["value"])
+        # share counts are as filed; later splits are read from the vendor's two closes (analyst/data/splits.py)
+        from analyst.data import splits
+
+        first = max(0, close_raw.index.searchsorted(day - pd.DateOffset(years=4)))
         cols = close_raw.columns.get_indexer(out.index)
-        raw_np, adj_np = close_raw.to_numpy(), close_adj.to_numpy()
+        cum = splits.later(splits.steps(close_adj.iloc[first: i + 1, cols].to_numpy(),
+                                        close_raw.iloc[first: i + 1, cols].to_numpy()))
+        k = np.arange(len(cols))
 
         def to_today(filed: pd.Series) -> np.ndarray:
             """Factor that puts a share count filed on `filed` on today's basis (splits since then)."""
-            fi = close_raw.index.searchsorted(pd.to_datetime(filed).fillna(day).to_numpy(), side="right") - 1
-            fi = np.clip(fi, 0, None)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                step = (raw_np[fi, cols] / adj_np[fi, cols]) / ratio_now.to_numpy()
-            return np.where(np.isfinite(step) & (np.abs(step - 1) > SPLIT_JUMP), step, 1.0)
+            fi = close_raw.index.searchsorted(pd.to_datetime(filed).fillna(day).to_numpy(), side="right") - 1 - first
+            return np.exp(cum[np.clip(fi, 0, None), k])
 
+        stale = (day - pd.to_datetime(out["filed"])).dt.days > STALE_SHARES_DAYS
         step = to_today(out["filed"])
-        out["split_adjusted"] = step != 1.0
-        out["shares"] = out["shares"] * step
+        out["split_adjusted"] = np.abs(step - 1) > 1e-6
+        out["shares"] = (out["shares"] * step).where(~stale)
+        out["shares_stale"] = stale
         out["shares_3y_ago"] = out["shares_3y_ago"] * to_today(out["cik"].map(old["filed"]))
     else:
         out["shares_3y_ago"] = np.nan
         out["split_adjusted"] = False
+        out["shares_stale"] = False
 
     out["market_cap"] = out["price"] * out["shares"]
     with np.errstate(divide="ignore", invalid="ignore"):
