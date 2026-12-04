@@ -191,3 +191,26 @@ def test_errors_never_show_the_key(monkeypatch):
         http.get(Broken(), "https://eodhd.com/api/eod/X.US", {"api_token": "SUPERSECRET42"}, quiet=True)
     assert "SUPERSECRET42" not in str(err.value)
     assert http.scrub("token=SUPERSECRET42") == "token=***"
+
+
+def test_final_bulk_day_replaces_half_finished_history_bar(env):
+    import os
+    import time
+
+    s, _ = env
+    eodhd.fetch_reference(s)
+    root = eodhd._root(s)
+    hist = root / "history"
+    rows = pd.DataFrame(_history(300, 100, 2e6))
+    rows["date"] = pd.to_datetime(rows["date"])
+    half = rows.copy()
+    half.loc[half.index[-1], ["volume"]] = np.nan  # a bar caught mid-session
+    store.save(half[eodhd.COLUMNS], hist / "AAA")
+    old = time.time() - 3600
+    for f in hist.iterdir():
+        os.utime(f, (old, old))
+    final = rows.tail(1).assign(ticker="AAA")[["ticker"] + eodhd.COLUMNS]
+    store.save(final.reset_index(drop=True), root / "daily" / str(rows["date"].iloc[-1].date()))
+    long = eodhd.load_long(s)
+    last = long[long["ticker"] == "AAA"].sort_values("date").iloc[-1]
+    assert last["volume"] == pytest.approx(2e6), "the bulk file's final bar wins"

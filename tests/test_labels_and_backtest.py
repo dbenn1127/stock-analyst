@@ -90,11 +90,28 @@ def test_screen_and_setup_run(settings, tmp_path):
     assert res.metrics["matches"] > 0
 
 
-def test_thin_last_day_is_left_out():
-    from analyst.data.panel import _trim_thin_days
+def test_thin_days_are_left_out():
+    from analyst.data.panel import _drop_thin_days
 
-    idx = pd.bdate_range("2024-01-01", periods=40)
+    idx = pd.bdate_range("2024-01-01", periods=60)
     close = pd.DataFrame(1.0, index=idx, columns=[f"T{i}" for i in range(100)])
-    close.iloc[-1, 6:] = np.nan  # only 6 of 100 tickers have the last day
-    out = _trim_thin_days({"close": close}, verbose=False)
-    assert out["close"].index[-1] == idx[-2]
+    vol = close * 1000
+    close.iloc[30, 6:] = np.nan   # a holiday where 6 tickers carry stray prices
+    close.iloc[-1, 6:] = np.nan   # a last day downloaded before it was finished
+    out = _drop_thin_days({"close": close, "volume": vol}, verbose=False)
+    assert idx[30] not in out["close"].index and out["close"].index[-1] == idx[-2]
+    assert len(out["close"]) == 58
+
+
+def test_one_missing_day_does_not_empty_the_universe(panel):
+    import copy
+
+    from analyst.data.panel import Panel
+
+    fields = {f: getattr(panel, f).copy() for f in ("open", "high", "low", "close", "volume")}
+    day = panel.dates[800]
+    for f in fields:
+        fields[f].loc[day, fields[f].columns[5:]] = np.nan  # most stocks missing for one day
+    hurt = Panel(copy.deepcopy(panel.settings), fields, panel.macro, panel.version + "-gap", panel.assets)
+    after = panel.dates[805]
+    assert hurt.universe.loc[after].sum() >= 0.9 * panel.universe.loc[after].sum()
