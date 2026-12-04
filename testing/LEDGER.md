@@ -1276,3 +1276,49 @@ costs, which flatters it slightly.
   2 points a year either way).
 - Rule from now on: a book is compared with the pool its model ranks from, never with a wider
   universe. I reviewed this report's code and did not catch that the two differed.
+
+### 2026-12-04 · Sleeve A gets one frozen setting; leverage in calm markets (R23-2) is admitted as a fourth trial · RULED BEFORE ANYTHING IS RUN
+Research wrote both up in `research/rounds/round-20.md` (892a442) before any run. No
+volatility-target result on real data exists: the factory's version (f007) was parked unrun, and
+sleeve A never had a single setting, only a grid. A2's result has been seen; that is the only
+related number.
+
+**The rule, one setting, for both.** Each day after the close: SPY's recent volatility from its
+daily returns with a 20-trading-day half-life (at least 252 days of history before the first
+day), yearly rate. Target share in SPY = 15% divided by that volatility, floor 0. Trade at the
+next open, to the target, only when the target is more than 10 points from the share actually
+held. Sleeve A caps the share at 100%. R23-2 caps it at 150%. The 15% is SPY's long-run
+volatility from a published factsheet, not fitted. Confirmed as sleeve A's setting.
+
+**Money rules, fixed now.** Money not in SPY earns the cash rate (FRED DFF / 252 a day). Money
+borrowed above 100% pays the cash rate plus 1% a year. SPY trades pay the cost model. Window
+2006-01-03 to 2024-11-29, halves at 2016-01-01, SPY with dividends as the comparison, Sharpe
+above cash, drawdown from daily levels, worst calendar month: all as A2 was measured.
+
+**Sleeve A** is judged by the risk-tool rule as frozen. It uses the second of that family's
+trials. Research expects 8.5% to 10% a year, Sharpe above cash 0.55 to 0.65, worst fall 30% to
+40%, worst month -8% to -11%.
+
+**R23-2 is a fourth trial, and that is an exception recorded as one.** The family was frozen at
+three so that nobody could try versions until one passed. R23-2 is sleeve A's rule with another
+ceiling, so it is exactly the kind of neighbour that freeze was for. It is admitted because it
+makes a different claim (more return than SPY, not less risk), research reports Derek asked for
+it, and its rule is written before either version is run. The family is now four: A, A2 (used,
+missed), B, R23-2. No fifth.
+- Its rule, one run, all four parts: after financing and trading costs, (1) yearly return above
+  SPY's; (2) Sharpe above cash no more than 0.10 below SPY's overall and no more than 0.25 below
+  in each half; (3) worst fall no deeper than SPY's; (4) worst month no worse than SPY's. The
+  worst single day, the average share held and 2012-2024 figures are description.
+- Part (1) alone means little: holding more than 100% of a rising market raises the return by
+  itself. Parts (2) to (4) are the test. A pass reads "more return for more risk, without a
+  deeper fall than SPY in this history". It never reads "edge".
+- Research expects 10.7% to 12.2% a year, Sharpe 0.52 to 0.62, worst fall 35% to 50%, worst
+  month -10% to -16%.
+- A pass leads to a paper record only. Real money is Derek's decision, with a written drawdown
+  rule first. The history has no one-day crash from a calm market at 150% (1987 is outside it),
+  which is the main risk and cannot be tested here.
+
+**How they are run.** One command runs both, each logged once as a sleeve, each refusing a
+second run, no settings on the command line. Both run whatever the other shows, so nobody
+decides on the second after seeing the first. No other ceiling, target, half-life or band is
+tried afterwards, for either.
