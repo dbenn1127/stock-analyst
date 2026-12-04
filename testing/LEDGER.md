@@ -762,3 +762,32 @@ What it says in plain words:
   so it stays a description, at t 2.7.
 - Expect losing stretches when this is traded on paper: about 4 periods in 10 lose, and a full
   year below zero has happened once in thirteen.
+
+### 2026-12-04 · Three-bucket portfolio proposal (R21-0) · RULING: ALLOWED AS A DEPLOYMENT SCHEDULE, WITH CONDITIONS
+Research proposed ceilings for three buckets (systematic, options, researched companies; Derek
+chooses the split) and "ladders" that move paper money out of SPY one rung at a time. Asked: does
+this change the R14 combination rule after a sleeve result (R9-1's G1 is now known)?
+
+- **Ceilings are the owner's preference and not a trial**, on two conditions: they are set once,
+  now, before G4 or any sleeve verdict, and they are not revisited because one bucket did well.
+- **The ladder is a schedule for how fast paper money moves, not a new combination rule.** It is
+  allowed because every rung is at or below what the frozen R14 rule permits (30% for R9-1 against
+  the 40% cap) and rungs move only at scheduled looks by rules written beforehand.
+- **The holdout look is unchanged.** It is still one look at the R14 combination as frozen, at its
+  full weights, whatever rung the paper account is on. Scoring the holdout on the three-bucket
+  weights instead would be a change after a sleeve result and would need Derek's decision first.
+- **Rule 6 still gates the first rung.** If the G4 book trails buy-and-hold SPY after costs, R9-1
+  gets no rung as a stand-alone book; it can enter only as a sleeve under the R14 rule.
+- **A rung is time served without a red flag, not evidence.** With zero true edge, R9-1 is "not
+  flagged" at its 12-period look about 78% of the time (the flag is -0.25%, the SE is 0.32%), and
+  company picks are "ahead of their controls" at 12 months about half the time. The plan must say
+  so, and real money must never key off a rung. The plan's real-money conditions stand as written.
+- **Bucket 3 uses the F4 measure, whatever F4 freezes** (picks against the logged passes, or a
+  matched control; one of them, chosen before the first pick), not a second definition.
+- The company-picks record is its own forward family, F4, outside F1 to F3. Not frozen yet.
+
+**R19-1 (the R9-1 kind of model on the non-liquid half, net of spreads):** a new idea and a new
+alpha test, after G4. Before any SE-only run is read: the spread estimate from end-of-day data is
+fixed in writing; the data checks of rules A to F are rerun on that half, where the vendor's
+faults concentrate; and the expected net gain is written down. The spend rule (expected t of 2.5
+or more) applies.
