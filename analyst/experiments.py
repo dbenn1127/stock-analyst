@@ -552,7 +552,9 @@ def run_portfolio(settings: dict, path: str, vary: list[str] | None = None, note
                     f"({m['start']} to {m['end']}): {m['cagr']:.1%}/yr vs market {m['bench_cagr']:.1%}; "
                     f"Sharpe {m['sharpe']:.2f} vs {m['bench_sharpe']:.2f}; worst drawdown "
                     f"{m['max_drawdown']:.1%} vs {m['bench_max_drawdown']:.1%}")
-        tables = {}
+        if np.isfinite(m.get("spy_cagr", np.nan)):
+            headline += f"; SPY buy and hold {m['spy_cagr']:.1%}/yr, Sharpe {m['spy_sharpe']:.2f}"
+        tables = {"Benchmarks": portfolio.benchmark_table(m, settings["portfolio"]["starting_equity"])}
         if by_offset is not None:
             headline += (f"; average of {len(by_offset)} staggered start days (best {m['offset_cagr_best']:.1%}/yr, "
                          f"worst {m['offset_cagr_worst']:.1%}/yr)")
