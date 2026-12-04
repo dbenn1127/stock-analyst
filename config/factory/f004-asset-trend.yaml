@@ -16,6 +16,7 @@ source: >
   Faber (2007) A Quantitative Approach to Tactical Asset Allocation; Moskowitz, Ooi and Pedersen
   (2012) Time Series Momentum; Harvey, Rattray and van Hemert (2021) Strategic Risk Management ch. 1 and 4;
   Concretum Group (2026) GTAA update. Idea R12-2.
+priority: 10                 # run first: this is sleeve B of the portfolio plan
 rule: trend_ma
 tickers: [SPY, EFA, IEF, GLD, VNQ]
 grid:
