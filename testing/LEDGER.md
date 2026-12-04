@@ -783,9 +783,9 @@ this change the R14 combination rule after a sleeve result (R9-1's G1 is now kno
   company picks are "ahead of their controls" at 12 months about half the time. The plan must say
   so, and real money must never key off a rung. The plan's real-money conditions stand as written.
 - **Bucket 3 has no test behind it.** Derek decided the same day that company research is ideas
-  only (entry below), so that bucket is his discretionary money up to its ceiling. The plan's
-  bucket-3 ladder, which climbed on "picks ahead of their controls", has nothing to read and
-  should be removed or reworded by research as Derek's own choice.
+  only (entry below), so that bucket is his discretionary money up to its ceiling. Research
+  removed the plan's bucket-3 ladder the same hour (326474b): that bucket now has a ceiling and a
+  plain purchase record, which is a record and not a test.
 - **Derek's ceilings, chosen 2026-12-04 before G4 or any sleeve verdict: systematic 50%,
   options 25%, researched companies 25%**, "we can adjust later if we choose". They are his to
   change, with a date and a reason written down. A change made because a bucket did well or
