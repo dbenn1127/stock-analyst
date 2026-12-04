@@ -648,3 +648,15 @@ So the choice is Derek's, asked today:
 - Rules A and F are recorded as missed, not waived, and the misses go in the run's note.
 The plan's expected +0.30% sits between the two bars, so a result exactly as expected would be
 "marginal". That is the honest state of this data.
+
+**Added the same hour, before any result (research lead's two questions).**
+- *Odds, if the idea is exactly as good as the plan says (+0.30%, SE 0.09%):* passed about 4 in
+  10, marginal about 1 in 10, failed about 5 in 10. With 42 tests the bar sits almost on top of
+  the expected edge, so a true edge of that size fails about half the time. The stricter mark
+  moves about 1 chance in 10 from "passed" to "marginal". Derek was told before choosing.
+- *What "marginal" leads to:* a forward paper record of R9-1 as built, nothing changed. It is not
+  a fourth fast-idea trial: the F family is for ideas never backtested, and this is one
+  confirmation of one hypothesis already written down, so it sits outside that family with its
+  own rules written before it starts. It will be slow. One period's spread has an SD of about
+  1.1%, so a year of paper (12 periods) has an SE of about 0.32% and three years about 0.19%.
+  A marginal result therefore means "unproven for a long time", with no money on it meanwhile.
