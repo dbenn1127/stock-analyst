@@ -906,28 +906,55 @@ test 43, read by the rules in the entry above.
 rule for A2 needs. A2 is still unjudged; research and development prepare its run under the
 risk-tool rule as frozen.
 
-### 2026-12-04 · Number of holdings in the R9-1 book · DEREK CHOOSES BEFORE THE BUILD IS FROZEN
-Derek said he never required 20 holdings; 20 was the default of the original paper portfolio.
-The book is therefore not tested on 20 by default. Asked on a card: 50 (my recommendation), 30
-or 20.
+### 2026-12-04 · The R9-1 book is redesigned by Derek before any book result · SCORE BAR, FLOATING COUNT, LONG HOLDS
+Derek said he never required 20 holdings (it was the old paper-portfolio default), that he wants
+the count to move with how many stocks are good ("one month we have 10 and another we have 40"),
+and that he does not want many trades. On my card he chose "Score bar: 0 to 50 stocks". No book
+result exists and none of his reasons is a result, so this is the owner's design, made before
+the test. It replaces the top-20 / top-60 / 42-day book in the entry "How test 43 will be read",
+which was never built to completion or run. My backstop ruling applied to the plan as then
+written; it is overtaken, not reversed.
 
-**Ruling.** Changing the count now is allowed: no book result exists, and the reason is the
-owner's preference and noise arithmetic, not a result. Conditions: one count, fixed before
-development freezes the build; hold band at three times the count (the plan's "top 60 = 3x the
-20 slots"); no real-data run at two counts and no table by count in any mode; nothing else in
-the design changes; research restates its expected return for the chosen count before the run.
+**The design sent to research and development (research writes it into the plan with its
+expectation; nothing runs until then):**
+- Buy bar, set per test year before the year starts: the 98th percentile of that year's model's
+  forecasts on its own training rows. Every ranking-set name at or above it is bought when a slot
+  is free. At most 50 holdings, no minimum.
+- Equal positions of 2% of the book, no volatility scaling. Money not in stocks is held in SPY.
+- A holding is kept while it is in the top fifth of the ranking set that day, the group G1
+  measured. It is sold when it leaves, or 252 trading days after the buy decision. Checked every
+  21 trading days; four offsets as before. No cost-swap rule.
+- Avoid list blocks buys only.
 
-**The arithmetic given to Derek.** G1 measured the top fifth, about 290 names, so more holdings
-sit closer to what was tested. Noise per 21 days against similar stocks is about
-sqrt(0.97%^2 + (10%)^2 / N): 0.97% is the common part left in the top-quintile spread (its SD is
-1.14% with about 283 names) and 10% is one stock's own 21-day move.
+**Why 98, the top fifth and 252.** 98 gives about 30 holdings in a typical month, the middle of
+what Derek described. The top fifth is the only group with a measured edge. 252 is a pure
+backstop. They are picked blind and get one try.
 
-| holdings | noise a year | a no-edge book looks +3% a year ahead over 13 years by luck |
-| --- | --- | --- |
-| 20 | about 8.4% | about 1 in 10 |
-| 30 | about 7.2% | about 1 in 15 |
-| 50 | about 5.9% | about 1 in 30 |
+**Count check first (free, no returns).** One command prints only counts on real data: names
+clearing the bar per rebalance, holdings, trades per month, how long names stay in the top fifth.
+Written now: if the median holdings are under 10, or the cap of 50 binds in more than half the
+rebalances, the percentile is reset once from that check alone to give a median near 25, and
+then frozen. Nothing else may be changed after the count check.
 
-The gross edge hoped for is about 4.7% a year. Costs are a percentage of each trade, so the
-count barely changes them; the price of more holdings is more orders per rebalance (about 0.6 x N
-sells and as many buys). These are estimates from G1's noise, not results.
+**How the one run will be read (replaces the reading rules above where they differ).**
+- Headline: the four-offset average, net of costs. "Beats" still means the average and at least
+  three of four offsets.
+- Rule 6 is read on the whole book (stocks plus the SPY it parks in) against buy-and-hold SPY.
+- Research's drop rules are read on the stock part alone, per dollar invested, against the
+  equal-weight universe, so SPY parking can't blur them. Research restates them for this design.
+- Economics, not a significance pass. One run. No variants of the bar, the band or the limit.
+
+**What I told Derek, for the record.** The test showed the top fifth beats similar stocks on
+average. It did not show that the model knows when there are more good trades, so the floating
+count is an untested extra. Nothing measured shows the very top ranks earn more than the rest of
+the top group; I have not looked, because choosing the count after seeing which did best would
+inflate the result. Holding fewer stocks mainly raises the swings (noise about 8.4% a year at 20
+names, 7.2% at 30, 5.9% at 50, against a gross edge near 4.7%). The clearer gain is from trading
+less, at about 0.25% a round trip.
+
+**A hindsight channel found in the book simulator, to be fixed in this book.** `portfolio.py`
+sizes in whole shares at the adjusted open and skips a buy whose price is above its slot. A
+stock that later reverse-splits has an adjusted price inflated by the later factor, so with small
+slots the simulator cannot buy exactly the stocks that later collapse into reverse splits, while
+later winners are never blocked. Asked of development: fractional shares in this book, with a
+synthetic test. Tests 37, 38 and 40 ran with the channel at $19k slots; they failed and stand.
