@@ -3,6 +3,7 @@
     stopcheck   did the stop-loss help? (analyst/stopcheck.py)
     swapcheck   did swapping a holding for a "stronger" idea help?
     decay       how a day's top picks do, day by day, from 1 to 30 days after entry
+    costcheck   what the picks' trading actually costs: spreads estimated from high, low and close
 
 None of these is counted as a test in the run log: they look at rules you already run.
 The rule changes they lead to (`portfolio --vary ...`, a `plan:` block) are counted.
@@ -288,6 +289,19 @@ def decay_report(name: str, curve: pd.DataFrame, who: str, picks: pd.DataFrame, 
 
 def run_decay(settings: dict, path: str, top: int = 20, days: int = 30) -> pd.DataFrame:
     """A model's top `top` picks each day, or every match of a setup."""
+    exp, panel, labels, picks, who = picks_for(settings, path, top)
+    if picks.empty:
+        raise SystemExit("No picks to follow.")
+    curve = decay_curve(panel, labels, picks, days)
+    save_report(settings, "decay", exp["name"], decay_report(exp["name"], curve, who, picks, panel),
+                {"curve.csv": curve.reset_index()})
+    return curve
+
+
+# --- cost audit --------------------------------------------------------------------------------
+def picks_for(settings: dict, path: str, top: int = 20):
+    """(exp, panel, labels, picks, who): a model's top `top` per day by conviction, or every setup match.
+    picks has di, tj and cost (the round trip the cost model charges)."""
     from analyst.experiments import _context, load_experiment, setup_matches
 
     exp = load_experiment(path)
@@ -295,16 +309,118 @@ def run_decay(settings: dict, path: str, top: int = 20, days: int = 30) -> pd.Da
         panel, labels, hstart = _context(settings)
         ds, match = setup_matches(panel, labels, hstart, exp)
         picks = pd.DataFrame({"di": ds.di[match], "tj": ds.tj[match], "cost": ds.cost[match]})
-        del ds
-        who = "Every setup match"
-    else:
-        exp, panel, labels, pred = score_experiment(settings, path, "decay")
-        picks = top_picks(pred, top)
-        del pred
-        who = f"Each day's top {top} by conviction"
+        return exp, panel, labels, picks, "Every setup match"
+    exp, panel, labels, pred = score_experiment(settings, path, "this diagnostic")
+    return exp, panel, labels, top_picks(pred, top), f"Each day's top {top} by conviction"
+
+
+def spread_estimates(panel, di: np.ndarray, tj: np.ndarray, window: int = 21, chunk: int = 1500) -> pd.DataFrame:
+    """Effective spread estimates from daily high, low and close, averaged over the `window` days
+    ending on each pick day (only past data), as a fraction of price. Both are full spreads,
+    i.e. roughly what a round trip of market orders pays.
+
+    Abdi & Ranaldo (2017): with c = log close and eta = log mid-range (log high + log low) / 2,
+        S^2 = 4 * mean[(c[t-1] - eta[t-1]) * (c[t-1] - eta[t])].
+    Returned as the signed S^2 (column abdi_ranaldo_sq): one stock's 21-day value is noisy and often
+    negative, so average S^2 over many picks first and take the square root of the average (floored at 0).
+    Corwin & Schultz (2012): from two-day high-low ranges, with the second day's high and low
+    moved for an overnight gap, each two-day estimate floored at 0, then averaged.
+    """
+    H, L, C = panel.high, panel.low, panel.close
+    k = 3 - 2 * np.sqrt(2)
+    ar = np.full(len(di), np.nan, dtype="float32")  # signed squared spread; pool before the square root
+    cs = np.full(len(di), np.nan, dtype="float32")
+    for c0 in range(0, H.shape[1], chunk):
+        cols = slice(c0, c0 + chunk)
+        sel = (tj >= c0) & (tj < c0 + chunk)
+        if not sel.any():
+            continue
+        h = np.log(H.iloc[:, cols].to_numpy("float64"))
+        lo = np.log(L.iloc[:, cols].to_numpy("float64"))
+        c = np.log(C.iloc[:, cols].to_numpy("float64"))
+        eta = (h + lo) / 2
+        prod = np.full_like(c, np.nan)
+        prod[1:] = (c[:-1] - eta[:-1]) * (c[:-1] - eta[1:])
+        mean = pd.DataFrame(prod).rolling(window, min_periods=window // 2).mean().to_numpy()
+        s_ar = 4 * mean
+        # Corwin-Schultz: adjust day t's high/low for the gap from day t-1's close
+        h2, l2 = h.copy(), lo.copy()
+        gap_up = lo[1:] > c[:-1]
+        gap_dn = h[1:] < c[:-1]
+        shift = np.where(gap_up, lo[1:] - c[:-1], np.where(gap_dn, h[1:] - c[:-1], 0.0))
+        h2[1:] -= shift
+        l2[1:] -= shift
+        beta = np.full_like(c, np.nan)
+        gamma = np.full_like(c, np.nan)
+        beta[1:] = (h[:-1] - lo[:-1]) ** 2 + (h2[1:] - l2[1:]) ** 2
+        gamma[1:] = (np.maximum(h[:-1], h2[1:]) - np.minimum(lo[:-1], l2[1:])) ** 2
+        with np.errstate(invalid="ignore"):
+            alpha = (np.sqrt(2 * beta) - np.sqrt(beta)) / k - np.sqrt(gamma / k)
+            s2 = np.clip(2 * (np.exp(alpha) - 1) / (1 + np.exp(alpha)), 0, None)
+        s_cs = pd.DataFrame(s2).rolling(window, min_periods=window // 2).mean().to_numpy()
+        ar[sel] = s_ar[di[sel], tj[sel] - c0]
+        cs[sel] = s_cs[di[sel], tj[sel] - c0]
+        del h, lo, c, eta, prod, mean, s_ar, h2, l2, beta, gamma, alpha, s2, s_cs
+    return pd.DataFrame({"abdi_ranaldo_sq": ar, "corwin_schultz": cs})
+
+
+def cost_audit(panel, picks: pd.DataFrame, window: int = 21) -> pd.DataFrame:
+    est = spread_estimates(panel, picks["di"].to_numpy(), picks["tj"].to_numpy(), window)
+    out = picks.reset_index(drop=True).assign(**{c: est[c].to_numpy() for c in est})
+    out["charged_bps"] = (out["cost"] * 1e4).round(0)
+    out["year"] = panel.dates[out["di"].to_numpy()].year
+    return out
+
+
+def pooled_ar(sq: pd.Series) -> float:
+    """Abdi-Ranaldo spread for a group: square root of the average signed S^2, floored at 0."""
+    m = float(np.nanmean(sq)) if np.isfinite(sq).any() else np.nan
+    return float(np.sqrt(max(m, 0.0))) if np.isfinite(m) else np.nan
+
+
+def _audit_table(df: pd.DataFrame, by: str) -> pd.DataFrame:
+    g = df.groupby(by)
+    return pd.DataFrame({"picks": g.size(), "charged (bps)": g["cost"].mean() * 1e4,
+                         "Abdi-Ranaldo (bps)": g["abdi_ranaldo_sq"].apply(pooled_ar) * 1e4,
+                         "Corwin-Schultz (bps)": g["corwin_schultz"].mean() * 1e4})
+
+
+def cost_report(name: str, df: pd.DataFrame, who: str, panel, settings: dict, window: int) -> str:
+    buckets = sorted(settings["costs"]["buckets"], key=lambda b: -b[0])
+    names = {}
+    for i, (threshold, bps) in enumerate(buckets):
+        upper = buckets[i - 1][0] if i else None
+        rng = f"${threshold / 1e6:,.0f}M+" if upper is None else f"${threshold / 1e6:,.0f}-{upper / 1e6:,.0f}M"
+        names[float(bps)] = f"{rng} ({bps:g} bps)"
+    df = df.assign(bucket=df["charged_bps"].map(names).fillna(df["charged_bps"].astype(str)))
+    first, last = panel.dates[df["di"].min()].date(), panel.dates[df["di"].max()].date()
+    fmt = {c: "{:.1f}".format for c in ["charged (bps)", "Abdi-Ranaldo (bps)", "Corwin-Schultz (bps)"]}
+    overall = _audit_table(df.assign(all="all picks"), "all")
+    ar, ch = overall["Abdi-Ranaldo (bps)"].iloc[0], overall["charged (bps)"].iloc[0]
+    lines = [f"# Cost audit: {name}", "",
+             f"{who}, {first} to {last}. Not counted as a test in the run log.", "",
+             f"Estimated effective spreads from each stock's daily high, low and close over the {window} trading "
+             "days before the pick, in basis points of price. A full spread is roughly what a round trip of "
+             "market orders pays, so compare it with the round trip the cost model charges. Both estimators "
+             "are noisy for a single stock, so they are pooled over each group of picks: Abdi-Ranaldo as the "
+             "square root of the average squared estimate (the paper's own method), Corwin-Schultz as the "
+             "average of its two-day estimates floored at 0, which runs high when prices are volatile. Read "
+             "Abdi-Ranaldo first. Neither measures market impact, and fills at the opening auction can cost "
+             "less than the day's quoted spread.",
+             "",
+             f"**Across all picks: charged {ch:.1f} bps a round trip; estimated spread {ar:.1f} bps "
+             f"(Abdi-Ranaldo), {overall['Corwin-Schultz (bps)'].iloc[0]:.1f} bps (Corwin-Schultz).**", "",
+             "## By cost bucket (20-day dollar volume, from settings costs.buckets)", "",
+             md_table(_audit_table(df, "bucket").rename_axis("bucket"), fmt), "",
+             "## By year", "", md_table(_audit_table(df, "year").rename_axis("year"), fmt), ""]
+    return "\n".join(lines)
+
+
+def run_costcheck(settings: dict, path: str, top: int = 20, window: int = 21) -> pd.DataFrame:
+    exp, panel, labels, picks, who = picks_for(settings, path, top)
     if picks.empty:
-        raise SystemExit("No picks to follow.")
-    curve = decay_curve(panel, labels, picks, days)
-    save_report(settings, "decay", exp["name"], decay_report(exp["name"], curve, who, picks, panel),
-                {"curve.csv": curve.reset_index()})
-    return curve
+        raise SystemExit("No picks to audit.")
+    df = cost_audit(panel, picks, window)
+    save_report(settings, "costcheck", exp["name"], cost_report(exp["name"], df, who, panel, settings, window),
+                {"picks.csv": df})
+    return df

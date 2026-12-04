@@ -11,7 +11,7 @@ Requires Python 3.11 or newer.
 ```bash
 pip install -r requirements.txt       # pyarrow is optional but makes storage faster
 python -m analyst fetch --source synthetic   # fake market: 400 stocks + 15 ETFs, 2014-2026, works offline
-python -m pytest                      # 72 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
+python -m pytest                      # 74 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
 ```
 
 ## The loop
@@ -41,7 +41,8 @@ python -m analyst portfolio config/experiments/baseline.yaml --vary max_position
 python -m analyst stopcheck config/experiments/baseline.yaml
 python -m analyst stopcheck config/experiments/baseline.yaml --set stop_atr=3
 python -m analyst swapcheck config/experiments/baseline.yaml   # did swaps help? sold vs bought vs kept
-python -m analyst decay config/experiments/baseline.yaml       # top picks' excess return, day 1 to 30
+python -m analyst decay config/experiments/baseline.yaml       # top picks' excess return, day 1 to 30 (--days 60; setups too)
+python -m analyst costcheck config/experiments/baseline.yaml   # picks' spreads estimated from high/low/close vs the cost model
 
 # 7. Once, when everything is final: test it on the locked holdout years
 python -m analyst holdout config/experiments/baseline.yaml

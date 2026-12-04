@@ -14,6 +14,7 @@
     holdout FILE          one look at the locked holdout years
     stopcheck FILE        did the stop-loss help? stopped-out trades vs holding to the planned exit
     swapcheck FILE        did swaps help? the stock sold vs the stocks bought and the holdings kept
+    costcheck FILE        estimated spreads of the picks (Abdi-Ranaldo, Corwin-Schultz) vs the cost model
     decay FILE            a model's top picks (or a setup's matches): excess return 1 to N days after entry
     brief                 tonight's brief: market check, picks, paper portfolio, scorecard (HTML)
     log                   the experiment log
@@ -148,6 +149,11 @@ def _cmd_decay(s, a):
     diagnostics.run_decay(s, a.file, a.top, a.days)
 
 
+def _cmd_costcheck(s, a):
+    from analyst import diagnostics
+    diagnostics.run_costcheck(s, a.file, a.top, a.window)
+
+
 def _cmd_brief(s, a):
     from analyst import brief
     brief.build(s, a.experiment, a.top, force_log=a.force_log, open_browser=a.open, as_of=a.as_of)
@@ -247,6 +253,12 @@ def main(argv=None) -> None:
     p.add_argument("--top", type=int, default=20, help="model picks per day (default 20; setups use every match)")
     p.add_argument("--days", type=int, default=30, help="longest hold to measure (default 30)")
     p.set_defaults(fn=_cmd_decay)
+
+    p = sub.add_parser("costcheck", help="the picks' estimated spreads vs the cost model's charge")
+    p.add_argument("file")
+    p.add_argument("--top", type=int, default=20, help="model picks per day (default 20; setups use every match)")
+    p.add_argument("--window", type=int, default=21, help="trading days averaged per estimate (default 21)")
+    p.set_defaults(fn=_cmd_costcheck)
 
     p = sub.add_parser("brief", help="tonight's brief as an HTML page")
     p.add_argument("--experiment", help="model experiment whose picks to use (default: brief.experiment in settings)")
