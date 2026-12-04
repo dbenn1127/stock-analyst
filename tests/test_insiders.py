@@ -110,3 +110,23 @@ def test_dollars_days_since_and_officer_share():
     assert np.isnan(share[5]) and share[6] == 1 and share[11] == 0.5 and share[32] == 0
     no_role = insiders.officer_share(dates, tick, close, buys.drop(columns="officer"), window=20)
     assert np.isnan(no_role).all()
+
+
+def test_purchases_match_by_company_id_first():
+    dates = pd.bdate_range("2013-05-01", "2013-07-30")
+    tickers = pd.Index(["BBBY", "BBBY_old", "CLASSA", "CLASSB", "LATER"])
+    close = np.ones((len(dates), 5))
+    close[:, 4] = np.nan  # LATER has no price yet
+    d = pd.Timestamp("2013-06-04")
+    buys = pd.DataFrame({
+        "owner": ["a", "b", "c", "d"], "cik": ["0004", "7", "9", "5"],
+        "ticker": ["BBBY", "CLASSB", "LATER", "NOWHERE"], "sec_ticker": [""] * 4, "symbol_taken": [False] * 4,
+        "trans_date": [d] * 4, "filing_date": [d] * 4})
+    cik_cols = {"4": [1], "7": [2, 3], "9": [4]}  # the old company behind BBBY_old; one company with two classes
+    ev = insiders.knowable_events(dates, tickers, close, buys, cik_cols)
+    # a renamed listing gets its company's purchase; the filed share class wins; no price that day
+    # and an unknown company with an unknown symbol are left out
+    assert sorted(ev["tj"]) == [1, 3]
+    n = insiders.knowable_buyers(dates, tickers, close, buys, window=5, cik_cols=cik_cols)
+    assert n[dates.get_loc(pd.Timestamp("2013-06-05"))].tolist() == [0, 1, 0, 1, 0]
+    assert sorted(insiders.knowable_events(dates, tickers, close, buys)["tj"]) == [3]  # symbols alone miss BBBY_old

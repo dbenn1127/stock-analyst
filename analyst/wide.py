@@ -320,22 +320,22 @@ def later_delisted(panel, slack: int = 5) -> np.ndarray:
 
 
 def insider_matchable(panel) -> np.ndarray:
-    """Per ticker: True if an insider filing could be matched to it: it's in the SEC's current list
-    or some Form 3/4/5 used its symbol, and the symbol isn't a renamed "X_old" listing or reused."""
+    """Per ticker: True if an insider filing could be matched to it: the ticker has an SEC company
+    id (today's list, or the insider-filing symbol links for delisted and renamed listings), or
+    some filing used its symbol and the symbol isn't a renamed "X_old" listing or reused."""
     from analyst.data import insiders
 
     out = np.zeros(len(panel.tickers), dtype=bool)
     buys = insiders.load(panel.settings)
     if buys is None or not len(buys):
         return out
+    for cols in insiders.company_columns(panel).values():
+        out[cols] = True
     known = set(buys["ticker"].astype(str)) | set(buys.get("sec_ticker", pd.Series(dtype=str)).astype(str))
-    links = insiders.load_symbols(panel.settings)
-    if links is not None and len(links):
-        known |= set(links["symbol"].astype(str))
     reused = {str(t).split("_")[0] for t in panel.tickers if "_" in str(t)}
     for j, t in enumerate(panel.tickers):
         t = str(t)
-        out[j] = "_" not in t and t in known and t not in reused
+        out[j] |= "_" not in t and t in known and t not in reused
     return out
 
 

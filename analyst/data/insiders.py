@@ -20,11 +20,13 @@ Dating: the tables carry the filing date but not the acceptance time, so every p
 counted on the first trading day *after* the filing date. That's a day late for filings
 accepted before 4 pm, never early, so there's no lookahead.
 
-Tickers: by the issuer's SEC company id (CIK) through the SEC's current ticker list, when that
-ticker trades on the day. Otherwise the symbol written on the filing, so delisted companies
-stay, unless the symbol was reused by another company (the panel holds a renamed "X_old"
-listing, or the SEC lists the symbol under a different CIK today), since it could then point
-to the wrong company. Either way a ticker counts only on days it has a price.
+Tickers: by the issuer's SEC company id (CIK). Each panel ticker has one CIK (`company_columns`):
+the SEC's current list for names trading today, and for delisted or renamed listings ("X_old")
+the company whose insider filings used that symbol most while the ticker traded. A purchase goes
+to the ticker of its CIK that has a price that day. Purchases whose CIK matches no ticker fall
+back to the symbol written on the filing, unless the symbol was reused by another company (the
+panel holds a renamed "X_old" listing, or the SEC lists the symbol under a different CIK
+today), since it could then point to the wrong company.
 
 Zips are kept in data/raw/sec/form345 (about 80 files, 1-2 GB in all) so a rerun only fetches
 new quarters. The purchases are stored as data/raw/reference/insider_buys, which gives the
@@ -230,11 +232,29 @@ def routine_flags(buys: pd.DataFrame) -> pd.Series:
                       for o, t, y, m in ym.to_numpy()], index=buys.index)
 
 
-def knowable_events(dates: pd.DatetimeIndex, tickers: pd.Index, close: np.ndarray,
-                    buys: pd.DataFrame | None) -> pd.DataFrame:
+def company_columns(panel) -> dict[str, list[int]]:
+    """CIK -> the panel columns (tickers) of that company, for matching purchases by issuer CIK.
+    Empty when there's no insider data (synthetic data), so nothing is looked up online."""
+    from analyst.data import xbrl
+
+    if load(panel.settings) is None:
+        return {}
+    col = {str(t): j for j, t in enumerate(panel.tickers)}
+    out: dict[str, list[int]] = {}
+    for t, cik in xbrl.ticker_ciks(panel, xbrl.sec_current_map(panel.settings), load_symbols(panel.settings)).items():
+        out.setdefault(str(cik).lstrip("0"), []).append(col[t])
+    return out
+
+
+def knowable_events(dates: pd.DatetimeIndex, tickers: pd.Index, close: np.ndarray, buys: pd.DataFrame | None,
+                    cik_cols: dict[str, list[int]] | None = None) -> pd.DataFrame:
     """Non-routine purchases placed on the panel: one row each with di (the first trading day it is
     knowable: the day after its filing date), tj (ticker column), owner, value ($) and officer
-    (True/False, or NaN when the stored data predates the role column)."""
+    (True/False, or NaN when the stored data predates the role column).
+
+    With `cik_cols` (see company_columns) a purchase goes to the ticker of its issuer CIK that has
+    a price that day (the filed symbol first when the company has several listings). Purchases left
+    unmatched use the symbol rules in the module notes."""
     cols = ["di", "tj", "owner", "value", "officer"]
     n, m = len(dates), len(tickers)
     if buys is None or not len(buys):
@@ -243,31 +263,44 @@ def knowable_events(dates: pd.DatetimeIndex, tickers: pd.Index, close: np.ndarra
     col = pd.Series(np.arange(m), index=tickers)
     di = dates.searchsorted(b["filing_date"].dt.normalize().to_numpy(), side="right")  # the next trading day
     ok = (di < n) & (b["filing_date"] >= dates[0]).to_numpy()
-    trading = lambda t: np.array([ok[i] and t[i] in col.index and np.isfinite(close[di[i], col[t[i]]])  # noqa: E731
+    filed = b["ticker"].astype(str).to_numpy()
+    tj = np.full(len(b), -1, dtype=int)
+    if cik_cols and "cik" in b:
+        names = [str(t) for t in tickers]
+        ciks = b["cik"].astype(str).str.lstrip("0").to_numpy()
+        for i in np.flatnonzero(ok):
+            cand = [j for j in cik_cols.get(ciks[i], ()) if np.isfinite(close[di[i], j])]
+            if cand:
+                same = [j for j in cand if names[j] == filed[i]]
+                tj[i] = same[0] if same else cand[0]
+    left = ok & (tj < 0)
+    trading = lambda t: np.array([left[i] and t[i] in col.index and np.isfinite(close[di[i], col[t[i]]])  # noqa: E731
                                   for i in range(len(t))], dtype=bool)
     sec_t = (b["sec_ticker"] if "sec_ticker" in b else pd.Series("", index=b.index)).fillna("").astype(str).to_numpy()
-    filed = b["ticker"].astype(str).to_numpy()
     reused = {str(t).split("_")[0] for t in tickers if "_" in str(t)}  # e.g. BBBY_old: the symbol now means another firm
     taken = (b["symbol_taken"] if "symbol_taken" in b else pd.Series(False, index=b.index)).fillna(False).to_numpy(bool)
     use_sec = trading(sec_t)
     use_filed = ~use_sec & trading(filed) & ~np.isin(filed, list(reused)) & ~taken
-    ok = use_sec | use_filed
+    by_symbol = use_sec | use_filed
+    if by_symbol.any():
+        chosen = np.where(use_sec, sec_t, filed)
+        tj[by_symbol] = col[chosen[by_symbol]].to_numpy()
+    ok = tj >= 0
     if not ok.any():
         return pd.DataFrame(columns=cols)
-    chosen = np.where(use_sec, sec_t, filed)
     officer = b["officer"].astype(float).to_numpy() if "officer" in b else np.full(len(b), np.nan)
-    return pd.DataFrame({"di": di[ok], "tj": col[chosen[ok]].to_numpy(), "owner": b["owner"].to_numpy()[ok],
+    return pd.DataFrame({"di": di[ok], "tj": tj[ok], "owner": b["owner"].to_numpy()[ok],
                          "value": (b["value"].to_numpy(dtype=float) if "value" in b else np.full(len(b), np.nan))[ok],
                          "officer": officer[ok]})
 
 
 def knowable_buyers(dates: pd.DatetimeIndex, tickers: pd.Index, close: np.ndarray, buys: pd.DataFrame | None,
-                    window: int = 21) -> np.ndarray:
+                    window: int = 21, cik_cols: dict | None = None) -> np.ndarray:
     """Number of distinct non-routine insiders whose purchase became knowable in the last `window`
     trading days, per day and stock. A purchase is knowable the trading day after its filing date."""
     n, m = len(dates), len(tickers)
     out = np.zeros((n, m), dtype=np.float32)
-    ev = knowable_events(dates, tickers, close, buys)
+    ev = knowable_events(dates, tickers, close, buys, cik_cols)
     if not len(ev):
         return out
     first = ev.groupby(["tj", "owner"])["di"].apply(np.sort)  # each insider's knowable days, per stock
@@ -289,18 +322,18 @@ def _window_sum(n: int, m: int, di, tj, values, window: int) -> np.ndarray:
     return out
 
 
-def buy_dollars(dates, tickers, close, buys, window: int = 21) -> np.ndarray:
+def buy_dollars(dates, tickers, close, buys, window: int = 21, cik_cols: dict | None = None) -> np.ndarray:
     """Dollars of non-routine purchases that became knowable in the last `window` trading days."""
-    ev = knowable_events(dates, tickers, close, buys)
+    ev = knowable_events(dates, tickers, close, buys, cik_cols)
     return _window_sum(len(dates), len(tickers), ev["di"], ev["tj"], ev["value"], window)
 
 
-def days_since_buy(dates, tickers, close, buys, cap: int = 252) -> np.ndarray:
+def days_since_buy(dates, tickers, close, buys, cap: int = 252, cik_cols: dict | None = None) -> np.ndarray:
     """Trading days since the latest non-routine purchase became knowable (0 on the day itself);
     NaN when there was none in the last `cap` days."""
     n, m = len(dates), len(tickers)
     last = np.full((n, m), -1, dtype=np.int32)
-    ev = knowable_events(dates, tickers, close, buys)
+    ev = knowable_events(dates, tickers, close, buys, cik_cols)
     if len(ev):
         last[ev["di"].to_numpy(int), ev["tj"].to_numpy(int)] = ev["di"].to_numpy(int)
     last = np.maximum.accumulate(last, axis=0)
@@ -309,11 +342,11 @@ def days_since_buy(dates, tickers, close, buys, cap: int = 252) -> np.ndarray:
     return since
 
 
-def officer_share(dates, tickers, close, buys, window: int = 63) -> np.ndarray:
+def officer_share(dates, tickers, close, buys, window: int = 63, cik_cols: dict | None = None) -> np.ndarray:
     """Share of the non-routine purchases knowable in the last `window` days made by an officer
     (the rest are directors who aren't officers). NaN with no purchases, or without role data."""
     n, m = len(dates), len(tickers)
-    ev = knowable_events(dates, tickers, close, buys)
+    ev = knowable_events(dates, tickers, close, buys, cik_cols)
     ev = ev[ev["officer"].notna()] if len(ev) else ev
     if not len(ev):
         return np.full((n, m), np.nan, dtype=np.float32)
