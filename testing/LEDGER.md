@@ -271,3 +271,29 @@ after review, with a reason.
   table is clean (a feature family is dropped if later-delisted names have under 80% of the
   survivors' coverage in any training year), and the post-exclusion SE is at or below 0.12%.
   The run logs two counted rows (R9-1 and the R13-6 simple composite).
+
+### 2026-12-04 · Morning checks (free), run before the HSBA exclusion · PROVISIONAL
+- **Data fixes confirmed.** Filing times now look like New York time (busy 6-9 am and 4-5 pm).
+  1,933 insider purchases (0.48%) with impossible dates were dropped. 8-K coverage now includes
+  delisted companies (9,249 tickers, up from 4,680).
+- **Listing check.** SBER (Sberbank) has the same signature as HSBA: labelled NYSE and USD, no ISIN,
+  peak "dollar volume" $72 billion. It should be excluded too. The 39 US-listed foreign companies
+  with real ISINs (AZN, DB, TTE and so on) are fine.
+- **R8-1b (any insider buy) · NO TEST.** Median 47 names a period, 99% of periods active, but SE
+  0.13% per 21 days against a gate of 0.08%. At the expected +0.20% that is t of about 1.5.
+  Insiders stay a model feature and forward trial F3.
+- **R9-1 (wide tree model) · SE GATE MET, TEST NOT CLEARED.** SE 0.11% over 154 periods (gate
+  0.12%). But the model that produced it is not the one written down:
+  1. The survivor rule dropped the whole accounting (XBRL) family, because in 2009 and 2010
+     companies that later delisted had under 80% of the survivors' coverage (XBRL was being phased
+     in, large companies first). From 2011 the ratio is 93% or higher. The +0.30% expectation was
+     written for a model with accounting data. Research must either restate the expectation for the
+     model without it, or start training in 2011 so the family stays in, in writing, before any
+     result is seen.
+  2. 8-K and insider matching covers 85% of survivor rows but 76% of later-delisted rows through
+     2017. That passes the 80% rule, but a tree can still see who is unmatched (for example a
+     missing "days to earnings"). Needed: a free check of whether "matched to an SEC company" by
+     itself predicts returns against similar stocks. If that spread is near zero, the gap is
+     harmless.
+  3. The noise run must be repeated after the exclusions.
+- **R13-6 (simple composite)**: SE 0.08%; it rides with R9-1 as a counted second row.
