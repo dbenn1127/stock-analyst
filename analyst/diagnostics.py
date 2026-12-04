@@ -269,12 +269,12 @@ def decay_curve(panel, labels, picks: pd.DataFrame, days: int = 30, chunk: int =
     return pd.DataFrame.from_dict(results, orient="index").rename_axis("day")
 
 
-def decay_report(name: str, curve: pd.DataFrame, top: int, picks: pd.DataFrame, panel) -> str:
+def decay_report(name: str, curve: pd.DataFrame, who: str, picks: pd.DataFrame, panel) -> str:
     peak_g = int(curve["gross"].idxmax())
     peak_n = int(curve["net per day"].idxmax())
     first, last = panel.dates[picks["di"].min()].date(), panel.dates[picks["di"].max()].date()
     lines = [f"# Decay curve: {name}", "",
-             f"Each day's top {top} by conviction, {first} to {last}, entered at the next open. "
+             f"{who}, {first} to {last}, entered at the next open. "
              "Not counted as a test in the run log.", "",
              f"- Gross excess return peaks on day {peak_g}: {pct(curve.loc[peak_g, 'gross'])}",
              f"- Net of one round trip, return per day held is best on day {peak_n}: "
@@ -287,10 +287,24 @@ def decay_report(name: str, curve: pd.DataFrame, top: int, picks: pd.DataFrame, 
 
 
 def run_decay(settings: dict, path: str, top: int = 20, days: int = 30) -> pd.DataFrame:
-    exp, panel, labels, pred = score_experiment(settings, path, "decay")
-    picks = top_picks(pred, top)
-    del pred
+    """A model's top `top` picks each day, or every match of a setup."""
+    from analyst.experiments import _context, load_experiment, setup_matches
+
+    exp = load_experiment(path)
+    if exp["type"] == "setup":
+        panel, labels, hstart = _context(settings)
+        ds, match = setup_matches(panel, labels, hstart, exp)
+        picks = pd.DataFrame({"di": ds.di[match], "tj": ds.tj[match], "cost": ds.cost[match]})
+        del ds
+        who = "Every setup match"
+    else:
+        exp, panel, labels, pred = score_experiment(settings, path, "decay")
+        picks = top_picks(pred, top)
+        del pred
+        who = f"Each day's top {top} by conviction"
+    if picks.empty:
+        raise SystemExit("No picks to follow.")
     curve = decay_curve(panel, labels, picks, days)
-    save_report(settings, "decay", exp["name"], decay_report(exp["name"], curve, top, picks, panel),
+    save_report(settings, "decay", exp["name"], decay_report(exp["name"], curve, who, picks, panel),
                 {"curve.csv": curve.reset_index()})
     return curve

@@ -79,9 +79,10 @@ def _regime_gate(daily: pd.Series, panel, need: int):
     return reg, (f"Positive in at least {need} of 3 market regimes", positive >= need, detail)
 
 
-def liquidity_third(panel, di: np.ndarray, tj: np.ndarray, chunk: int = 256) -> np.ndarray:
+def liquidity_third(panel, di: np.ndarray, tj: np.ndarray, chunk: int = 256, with_adv: bool = False):
     """1 (least liquid) to 3 (most liquid) for each row: its average dollar volume ranked within
-    that day's universe. Only the days asked for are ranked, a block of days at a time."""
+    that day's universe. Only the days asked for are ranked, a block of days at a time.
+    with_adv=True also returns each row's average dollar volume."""
     adv = panel.avg_dollar_volume.to_numpy()
     uni = panel.universe.to_numpy()
     days = np.unique(di)
@@ -94,7 +95,8 @@ def liquidity_third(panel, di: np.ndarray, tj: np.ndarray, chunk: int = 256) -> 
         lo, hi = np.searchsorted(sdi, block[0]), np.searchsorted(sdi, block[-1], side="right")
         rows = order[lo:hi]
         out[rows] = ranks[np.searchsorted(block, di[rows]), tj[rows]]
-    return np.clip(np.ceil(out * 3), 1, 3)
+    third = np.clip(np.ceil(out * 3), 1, 3)
+    return (third, adv[di, tj]) if with_adv else third
 
 
 STRESS_YEARS = (2008, 2020)
@@ -105,16 +107,26 @@ def _robustness_tables(panel, date, excess, cost, picks, di, tj) -> tuple[dict, 
     m, tables = {}, {}
     net = excess - cost
     if di is not None and tj is not None and picks.any():
-        third = liquidity_third(panel, di[picks], tj[picks])
-        d = pd.DataFrame({"date": date[picks], "third": third, "gross": excess[picks], "net": net[picks]})
-        per_day = d.groupby(["third", "date"])[["gross", "net"]].mean()
-        t = per_day.groupby(level="third").agg(gross=("gross", "mean"), net=("net", "mean"), days=("net", "size"))
+        third, adv = liquidity_third(panel, di[picks], tj[picks], with_adv=True)
+        d = pd.DataFrame({"date": date[picks], "third": third, "gross": excess[picks], "net": net[picks],
+                          "cost": cost[picks], "adv": adv})
+        per_day = d.groupby(["third", "date"])[["gross", "net", "cost"]].mean()
+        t = per_day.groupby(level="third").agg(gross=("gross", "mean"), cost=("cost", "mean"), net=("net", "mean"),
+                                               days=("net", "size"))
         t["picks per day"] = d.groupby("third").size() / t["days"]
+        t["median $ volume (M)"] = d.groupby("third")["adv"].median() / 1e6
         t.index = t.index.map({1.0: "1 (least liquid)", 2.0: "2", 3.0: "3 (most liquid)"}).rename("liquidity third")
         tables["By liquidity third (picks; 20-day dollar volume ranked within the day's universe)"] = t
         for i, (_, row) in enumerate(t.iterrows(), 1):
             m[f"net_liq{i}"] = float(row["net"])
             m[f"gross_liq{i}"] = float(row["gross"])
+            m[f"cost_liq{i}"] = float(row["cost"])
+        b = d.assign(bps=(d["cost"] * 1e4).round(0)).groupby("bps").agg(
+            picks=("cost", "size"), median_adv=("adv", "median"), gross=("gross", "mean"))
+        b["share of picks"] = b["picks"] / b["picks"].sum()
+        b["median $ volume (M)"] = b.pop("median_adv") / 1e6
+        tables["Cost buckets charged (picks; round trip in basis points, from settings costs.buckets)"] = (
+            b.rename_axis("round trip (bps)"))
     d_net = daily_mean(net[picks], date[picks])
     year = pd.DatetimeIndex(d_net.index).year
     rows = {"all years": d_net}
@@ -288,8 +300,8 @@ def _condition(values: np.ndarray, op: str, value) -> np.ndarray:
         return OPS[op](values, value)
 
 
-def run_setup(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = False) -> Result:
-    h = labels.horizon
+def setup_matches(panel, labels, hstart, exp: dict, holdout: bool = False):
+    """The setup's dataset and which rows match every condition."""
     conds = exp["conditions"]
     specs = [parse_spec(c["feature"]) for c in conds]
     dev, hold = date_windows(panel, labels, hstart)
@@ -297,6 +309,12 @@ def run_setup(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = Fa
     match = np.ones(len(ds), dtype=bool)
     for c, spec in zip(conds, specs):
         match &= _condition(ds.X[spec.id].to_numpy(dtype=float), c["op"], c["value"])
+    return ds, match
+
+
+def run_setup(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = False) -> Result:
+    h = labels.horizon
+    ds, match = setup_matches(panel, labels, hstart, exp, holdout)
     if match.sum() == 0:
         raise SystemExit("The setup never matched. Loosen a condition.")
     m, gates, tables = _evaluate_picks(panel, exp, ds.date, ds.excess, ds.cost, match, h, test_no, holdout=holdout,
@@ -308,7 +326,7 @@ def run_setup(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = Fa
                 f"vs base {m['base_rate']:.1%}")
     bar = panel.settings["gates"]["alpha"] if holdout else sidak_alpha(panel.settings["gates"]["alpha"], test_no)
     return Result("holdout" if holdout else "setup", exp["name"], headline, m["p"], bar, test_no,
-                  gates, m, tables, [sp.id for sp in specs], exp)
+                  gates, m, tables, [parse_spec(c["feature"]).id for c in exp["conditions"]], exp)
 
 
 # --- screen ----------------------------------------------------------------------------------

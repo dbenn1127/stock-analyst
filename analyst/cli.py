@@ -14,7 +14,7 @@
     holdout FILE          one look at the locked holdout years
     stopcheck FILE        did the stop-loss help? stopped-out trades vs holding to the planned exit
     swapcheck FILE        did swaps help? the stock sold vs the stocks bought and the holdings kept
-    decay FILE            the top picks' excess return 1 to 30 days after entry, gross and net
+    decay FILE            a model's top picks (or a setup's matches): excess return 1 to N days after entry
     brief                 tonight's brief: market check, picks, paper portfolio, scorecard (HTML)
     log                   the experiment log
     clear-cache           delete cached features and labels
@@ -242,9 +242,9 @@ def main(argv=None) -> None:
     p.add_argument("--set", nargs="+", help="portfolio settings to use, e.g. hold_rank=60 (one value each)")
     p.set_defaults(fn=_cmd_swapcheck)
 
-    p = sub.add_parser("decay", help="the top picks' excess return 1 to 30 days after entry")
+    p = sub.add_parser("decay", help="a model's top picks, or a setup's matches: excess return day 1 to N")
     p.add_argument("file")
-    p.add_argument("--top", type=int, default=20, help="picks per day (default 20)")
+    p.add_argument("--top", type=int, default=20, help="model picks per day (default 20; setups use every match)")
     p.add_argument("--days", type=int, default=30, help="longest hold to measure (default 30)")
     p.set_defaults(fn=_cmd_decay)
 
