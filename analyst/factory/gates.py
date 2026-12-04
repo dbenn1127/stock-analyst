@@ -185,10 +185,11 @@ def run_spec(settings: dict, panel, spec: dict, reg: pd.DataFrame, seed: int = 0
     scores = dev_scores(dev)
     pc = engine.plateau_check(scores, shape, cfg["min_positive_share"], cfg["min_plateau_ratio"])
     scores2x = dev_scores(dev, 2 * cost)
+    dsr = engine.deflated_sharpe(engine.grid_returns(dev, spec["rule"], combos, cost)[:, win], pc["chosen"])
     chosen = combos[pc["chosen"]]
     g1_pass = pc["plateau"] and pc["chosen_value"] >= cfg["min_sharpe"]
     bh = engine.sharpe(engine.next_open_returns(dev)[win].mean(axis=1))
-    res["sweep"] = {"sharpe": [round(float(x), 3) for x in scores], "sharpe_2x_cost": [round(float(x), 3) for x in scores2x],
+    res["sweep"] = {"deflated_sharpe": dsr, "sharpe": [round(float(x), 3) for x in scores], "sharpe_2x_cost": [round(float(x), 3) for x in scores2x],
                     "chosen": {k: chosen[k] for k in names}, "chosen_index": pc["chosen"],
                     **{k: v for k, v in pc.items() if k != "chosen"}, "buy_hold_sharpe": float(bh)}
     res["gates"]["g1"] = {"pass": bool(g1_pass), "value": pc["chosen_value"],

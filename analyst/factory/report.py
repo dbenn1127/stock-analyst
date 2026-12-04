@@ -188,6 +188,7 @@ GLOSSARY = """
 <dt>Plateau</dt><dd>A broad region of the sweep where neighbouring settings all do well. The factory uses the middle of the plateau, never the single best cell.</dd>
 <dt>Shuffle test</dt><dd>The price history is scrambled many times: same daily moves, same calm and stormy spells, but the order of ups and downs is random, so any real pattern is gone. The whole sweep is rerun on each scrambled copy. p is the share of scrambled copies that did as well as the real history: a small p means luck is an unlikely explanation.</dd>
 <dt>Walk-forward</dt><dd>Stepping through later years: every 21 trading days the setting is re-picked using only the past, then traded for the next 21 days. It is the closest a backtest gets to how you'd really have run it.</dd>
+<dt>Deflated Sharpe</dt><dd>A Sharpe marked down for how many settings were tried: the chance (0 to 1) that the chosen setting is really better than the luckiest no-edge setting would look. Near 1 is good; around 0.5 or lower means trying many settings could explain it. Shown for information only.</dd>
 <dt>The bar</dt><dd>Every strategy tried makes a lucky pass more likely, so the p needed gets stricter with each trial (Sidak correction). The count is in runs/log.csv, kind "factory".</dd>
 <dt>Holdout</dt><dd>The last two years of data are locked away. The factory never reads them.</dd>
 </dl></div>
@@ -282,7 +283,11 @@ def dashboard(settings: dict, night: dict) -> Path:
             setting = ", ".join(f"{k} = {v}" for k, v in sw["chosen"].items())
             p.append(f"<p><b>Sweep:</b> {'a broad plateau' if sw['plateau'] else 'a spike or no plateau'}. "
                      f"{sw['positive_share']:.0%} of the {len(sw['sharpe'])} settings made money on the development years. "
-                     f"{'Setting used (middle of the plateau)' if sw['plateau'] else 'Least bad neighbourhood'}: {_e(setting)}. Buy and hold scored {sw['buy_hold_sharpe']:.2f} over the same years.</p>")
+                     f"{'Setting used (middle of the plateau)' if sw['plateau'] else 'Least bad neighbourhood'}: {_e(setting)}. Buy and hold scored {sw['buy_hold_sharpe']:.2f} over the same years."
+                     + (f" Deflated Sharpe {sw['deflated_sharpe']['dsr']:.2f}: the chance this setting is better than the luckiest "
+                        f"of {sw['deflated_sharpe']['trials']} no-edge settings would look (which is a Sharpe of about "
+                        f"{sw['deflated_sharpe']['luck_sharpe']:.2f}). For information; the shuffle tests decide." if "deflated_sharpe" in sw else "")
+                     + "</p>")
             charts = [sweep_chart(r)]
             if "g2" in r["gates"]:
                 charts.append(hist_chart(r["gates"]["g2"], "Gate 2: real result vs luck"))

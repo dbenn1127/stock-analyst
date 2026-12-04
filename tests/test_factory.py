@@ -253,3 +253,15 @@ def test_size_check_command_reports_the_spread(tmp_path, monkeypatch):
     out = gates.size_check(settings, panel, "T0", runs=40, perms=19, seed=2)
     assert 0.3 <= out["mean_p"] <= 0.7 and "watch" in out
     assert (registry.folder(settings) / "size_check.json").exists()
+
+
+def test_deflated_sharpe_marks_down_for_the_number_of_tries():
+    rng = np.random.default_rng(10)
+    noise = rng.normal(0, 0.01, (40, 1000))
+    best = int(np.argmax(noise.mean(axis=1)))
+    d = engine.deflated_sharpe(noise, best)                 # best of 40 no-edge settings: nothing special
+    assert d["trials"] == 40 and d["dsr"] < 0.9 and d["luck_sharpe"] > 0
+    edge = noise.copy()
+    edge[3] += 0.002                                        # one setting with a large real edge
+    assert engine.deflated_sharpe(edge, 3)["dsr"] > 0.99
+    assert engine.deflated_sharpe(np.zeros((5, 100)), 0)["dsr"] == 0.0

@@ -79,6 +79,31 @@ def summary(r: np.ndarray) -> dict:
             "time_in_market": None, "days": int(len(r)), "years": round(years, 2)}
 
 
+def deflated_sharpe(R: np.ndarray, chosen: int) -> dict:
+    """Deflated Sharpe ratio of one setting out of a sweep (Bailey and Lopez de Prado 2014).
+
+    Plain words: the chance that the chosen setting's true Sharpe is above what the luckiest of
+    this many settings would show with no edge at all, allowing for fat tails and lopsided
+    returns. Near 1 is good; near 0.5 or below means the sweep alone could explain it. Shown for
+    information only: the shuffle tests are the gate. Neighbouring settings are very alike, so
+    counting each as a separate try makes this number stricter than it needs to be.
+    R: daily returns of every setting over the window, shape (settings, days)."""
+    from scipy.stats import kurtosis, norm, skew
+
+    n, t = R.shape
+    sd = R.std(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sr = np.where(sd > 1e-12, R.mean(axis=1) / sd, 0.0)      # per day, not annualised
+    x = R[chosen]
+    if sd[chosen] <= 1e-12 or n < 2:
+        return {"dsr": 0.0, "trials": int(n), "luck_sharpe": 0.0}
+    gamma = 0.5772156649
+    sr0 = sr.std(ddof=1) * ((1 - gamma) * norm.ppf(1 - 1 / n) + gamma * norm.ppf(1 - 1 / (n * np.e)))
+    denom = np.sqrt(max(1 - skew(x) * sr[chosen] + (kurtosis(x, fisher=False) - 1) / 4 * sr[chosen] ** 2, 1e-12))
+    dsr = norm.cdf((sr[chosen] - sr0) * np.sqrt(t - 1) / denom)
+    return {"dsr": float(dsr), "trials": int(n), "luck_sharpe": float(sr0 * np.sqrt(DAYS_PER_YEAR))}
+
+
 class WindowStats:
     """Sharpe of every setting over any window in O(settings), from running sums."""
 
