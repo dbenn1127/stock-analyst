@@ -113,3 +113,11 @@ Detail confirmed the same day (build c6b703f): the liquid half is still set on t
 - Nothing else in the plan changes. One more `wide --se-only` follows the fix, with the gate at 0.12% as before.
 
 **The number for "large" (testing lead, 2026-12-04, set before the count is seen):** if more than 25 fund-labelled tickers with no ISIN were ever in the universe, all of them leave R9-1's rows by rule. At 25 or fewer, the testing lead reads the names and the foreign ones go into the exclusions file by hand.
+
+## Notes after the volume-fix run, 2026-12-04 (only noise levels seen, no mean)
+
+- **Fund rule, reasoning corrected.** The count of fund-labelled tickers with no ISIN was 63, so by the rule they all left R9-1's rows. The reason written above ("most likely a foreign line") turned out to be wrong: most are real US funds and notes that later closed. The rule stays as written because it was fixed before the count was seen, and the tilt from removing 63 small funds is tiny. Changing it now, after seeing which names it caught, would be the worse habit.
+- **Noise level with as-traded dollar volume:** SE 0.09% over 154 periods, matched rule and fund rule applied, nothing blanked or left out. The model's own conditions are met.
+- **Test 41 is still not cleared**, for a data reason, not a model one: reading each ticker's volume basis from the jump around its splits was too noisy (one stock wrongly dropped from most of its past, DryShips dropped as unclear, a few impossible numbers left). Development is on version 2 with the testing lead's bound: at most 0.5% of liquid-half rows a year on specially treated tickers, and no SEC-matched stock with an impossible number.
+- **What the fix showed:** the dividend part was real. Before 2015, 7 to 10% of liquid-half rows a year were missing because dividends had shrunk the old dollar-volume numbers.
+- **Caveat on tests 39 and 40:** they ran on a liquid half that differs from the corrected one by 2 to 13% of rows a year. They stand as failed. Anywhere they are cited as evidence that price-only signals are used up, that caveat goes with them.
