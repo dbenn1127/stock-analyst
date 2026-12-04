@@ -28,3 +28,13 @@ None of these ideas are immediate, and all are risk tools, so the live bucket do
 - **R11-2** (backlog, for development): add index 1-, 3- and 12-month trend and 21-day index volatility to R9-1's price-context features, **before** R9-1 is first run.
 - **R11-3** (parked): trend-based rebalancing for Derek's real holdings, if he wants that work.
 - **R11-4** (backlog): a pre-registered drawdown stop rule, written with the testing lead before any real money.
+
+## Second item: "The Selection of Winning Stocks Using Principal Component Analysis" (Hargreaves & Mani 2015)
+
+**Verdict: drop (R11-X1).** It's a classroom-style demonstration, not evidence:
+- 101 Australian health-care stocks, three months in 2015, five stocks picked, no trading costs, no comparison with a simple benchmark like "buy profitable stocks".
+- The PCA was run only on stocks already trending up, so the picks were chosen with hindsight.
+- Three months of five stocks beating the index (11–15% vs 3–6%) is well within luck. Health care was a hot sector then.
+- It's published in a marketing journal, not a finance one, and isn't peer-reviewed for finance methods.
+
+**What's worth keeping:** its "management effectiveness" factor (return on assets and equity) is a profitability measure. We already have the stronger version, gross profitability (Novy-Marx 2013), in R8-2. The serious form of "PCA on company characteristics" is Kelly, Pruitt & Su's IPCA (2019), and R9-1's tree model covers the same ground with interactions. No test is spent.
