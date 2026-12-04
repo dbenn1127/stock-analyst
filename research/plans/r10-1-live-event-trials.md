@@ -21,3 +21,7 @@ Written 2026-12-04, **before any live event is logged**, at the testing lead's r
 | T3 | Insider open-market purchase (Form 4 code P, officer/director, ≥ $10k) | Filed in the last 5 days | +0.10% | The fast part of R8-1; R8-1 itself stays a backtest |
 
 Expected weekly SE is about 0.10–0.15% per period mean after a year, so at these sizes a 12-month read is a kill check, not a pass. Plain words: these trials mainly tell us whether anything survives our next-open delay, and whether an intraday phase is worth building.
+
+## Clarification, 2026-12-04 (before any event logged)
+
+T1's top quintile is taken among liquid-half names with at least one scored article that week, and the score must also be above 0. Decision dates fall every 5 trading days from the log's start. Form 4 and 8-K events come from the nightly EDGAR feed, timed by acceptance time. Run nightly.sh after about 10:30 pm ET.
