@@ -215,6 +215,16 @@ Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan
 
 - The Massive downloader is still available (`source: massive`). It's free, but only goes back 2 years.
 
+## Research group
+
+`research/` is where trading papers get turned into ideas worth testing, one "round" at a time. `research/README.md` explains the method and the scoring sheet, `papers.csv` and `ideas.csv` record every paper and idea reviewed, and `rounds/` holds each round's write-up.
+
+```bash
+python -m analyst.research status      # ideas ranked by score, with status
+python -m analyst.research check       # catch mistakes in the two logs
+python -m analyst.research new-round   # start the next round (then see research/PROMPT.md)
+```
+
 ## Layout
 
 ```
