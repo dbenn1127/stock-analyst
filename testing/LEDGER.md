@@ -157,3 +157,11 @@ similar stocks, show no edge in liquid US stocks since 2008. Together with tests
 closes off price-and-volume signals as a buy-side edge for this system. The remaining route is
 information that isn't in prices: filings, news, insider trades, fundamentals (research rounds 2, 4
 and 7).
+
+### Forward paper trials (Derek's speed rule, 2026-12-04)
+Ideas whose move happens within about a day (earnings, headlines, filing-day reactions, news
+scores) are never backtested. They are logged forward (R10-1, R7-4) and stay descriptive for 6
+months. After that, each event type gets one pre-registered paper trial. Those trials are their own
+family, with their own Sidak count starting at 1, because forward data has never been searched.
+The backtest count (`runs/log.csv`) is unchanged by them. A paper result is judged on the same
+style-neutral spread, after the next-open fill and costs.
