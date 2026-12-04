@@ -39,7 +39,7 @@ The research lead had recommended 60/25/15, on the grounds that the systematic p
 - A flag at any look moves that strategy down one rung. A second flag takes it to zero.
 
 **Bucket 2, options (ceiling 25%)**
-- Now: 0%. Nothing can start until option-selling passes its frozen test (sleeve A2), which waits for the Cboe index history.
+- Now: 0%, and it stays there. **Update 2026-12-04:** option-selling (sleeve A2, covered calls judged on the Cboe BuyWrite index) was tested once and did not meet the risk rule: about half of SPY's return (5.3% a year against 10.7%) for a fall about three quarters as deep. Details in r14-multi-strategy.md. The bucket's money stays in SPY. The rungs below now wait for a different option strategy, which would be a new idea with its own written expectation and its own test; they do not apply to A2 any more.
 - Passes: **10%** on paper for 12 months, done the simple way (one monthly index position, decided after the close).
 - After 12 months tracking the index version within a stated tolerance: **25%**.
 - Protection: a fixed yearly budget, proposed at no more than **1% of the account a year**, spent on index put spreads on a fixed calendar. It is insurance. It is expected to lose money in most years, and it is only bought if Derek wants it.
