@@ -218,8 +218,8 @@ def _with_fundamentals(monkeypatch, uneven, start="2017-01-02"):
     that later-delisted names have none in the years `uneven` picks."""
     real = wide.add_features
 
-    def planted(panel, rows, features=None, verbose=True):
-        F = real(panel, rows, features, verbose)
+    def planted(panel, rows, features=None, verbose=True, delay=0):
+        F = real(panel, rows, features, verbose, delay=delay)
         gone = wide.later_delisted(panel)[rows["tj"].to_numpy()]
         year = panel.dates.year.to_numpy()[rows["di"].to_numpy()]
         for c in ("roe", "sue", "book_to_market", "leverage"):
@@ -343,4 +343,82 @@ def test_fund_rule_reads_the_count_and_is_part_of_the_setup(ctx, small_buckets, 
     before = runlog.tests_so_far(s)
     with pytest.raises(SystemExit, match="fund_rule"):
         wide.run(s, se_only=False, log=True, model=SMALL)
+    assert runlog.tests_so_far(s) == before
+
+
+def test_delay_reads_every_feature_a_day_late(ctx, small_buckets):
+    from analyst.features import feature
+
+    _, panel, labels, hstart = ctx
+    grid, _ = wide.row_days(panel, hstart, start="2017-01-02")
+    rows = wide.build_rows(panel, labels, grid[:30])
+    feats = [("rel_strength:window=21", "price", "raw"), ("market_return:window=21", "market", "raw"),
+             ("rel_strength:window=5", "price", "rank")]
+    now, late = wide.add_features(panel, rows, feats, verbose=False), wide.add_features(panel, rows, feats, verbose=False, delay=1)
+    di, tj = rows["di"].to_numpy(), rows["tj"].to_numpy()
+    full = feature(panel, "rel_strength:window=21").to_numpy()
+    assert np.array_equal(late["rel_strength:window=21"], full[di - 1, tj].astype("float32"), equal_nan=True)
+    assert np.array_equal(now["rel_strength:window=21"], full[di, tj].astype("float32"), equal_nan=True)
+    market = feature(panel, "market_return:window=21").to_numpy(dtype="float32")
+    assert np.array_equal(late["market_return:window=21"], market[di - 1], equal_nan=True)
+    ranked = late["rel_strength:window=5"]
+    assert ranked.between(0, 1).all() and np.isclose(ranked.groupby(di).max(), 1).all()  # ranked within the row's own day
+    assert not np.array_equal(now["rel_strength:window=5"], ranked)
+
+
+def _leaky(monkeypatch, ctx):
+    """Plant a feature that sees one day ahead. News comes out the day after each decision day and
+    gives away that stock's next month; the leaky feature stamps it on the decision day itself.
+    Read a day late, the feature is empty on decision days, as it should have been."""
+    from analyst import features
+
+    _, panel, labels, hstart = ctx
+    monkeypatch.setattr(wide, "START", "2017-01-02")
+    monkeypatch.setattr(wide, "MIN_TRAIN_YEARS", 1)
+    days = np.union1d(*wide.row_days(panel, hstart, wide.START))
+    days = days[~np.isin(days + 1, days)]                    # the day before a decision day stays empty
+    leak = pd.DataFrame(np.nan, index=panel.dates, columns=panel.tickers, dtype="float32")
+    leak.iloc[days] = labels.excess.iloc[days].to_numpy()
+    real = features.feature
+    monkeypatch.setattr(features, "feature",
+                        lambda panel, spec, verbose=False: leak if spec == "leak" else real(panel, spec, verbose))
+    return [("leak", "price", "rank"), ("rel_strength:window=21", "price", "rank")]
+
+
+def test_a_one_day_leak_shows_at_delay_0_and_is_gone_at_delay_1(ctx, small_buckets, monkeypatch):
+    s = ctx[0]
+    feats = _leaky(monkeypatch, ctx)
+    leaked = neutral.stats(wide.build(s, feats, SMALL, verbose=False)["model_spread"]["neutral"])
+    delayed = neutral.stats(wide.build(s, feats, SMALL, verbose=False, delay=1)["model_spread"]["neutral"])
+    assert leaked["t"] > 6 and leaked["mean"] > 0.03          # the answer is in the feature: a large spread
+    assert abs(delayed["t"]) < 3 and abs(delayed["mean"]) < leaked["mean"] / 4   # read a day late, it's gone
+    assert delayed["periods"] == leaked["periods"]            # same rows, same periods
+
+
+def test_delay_check_is_never_a_test(ctx, small_buckets, monkeypatch, capsys):
+    s, _, _, _ = ctx
+    monkeypatch.setattr(wide, "START", "2017-01-02")
+    monkeypatch.setattr(wide, "MIN_TRAIN_YEARS", 1)
+    wide._state_path(s).unlink(missing_ok=True)
+    with pytest.raises(SystemExit, match="no `wide --se-only` setup"):
+        wide.run(s, se_only=False, delay=1, model=SMALL)          # nothing to show it matches the counted run
+    wide.run(s, se_only=True, model=SMALL)
+    saved = wide._state_path(s).read_text()
+    before = runlog.tests_so_far(s)
+    for kind in ({"log": True, "se_only": False}, {"se_only": True}):
+        with pytest.raises(SystemExit, match="not a test"):
+            wide.run(s, delay=1, model=SMALL, **kind)
+    capsys.readouterr()
+    out = wide.run(s, se_only=False, delay=1, model=SMALL)
+    text = capsys.readouterr().out
+    assert text.count("DELAY CHECK, not a test") == 2 and "read 1 trading day late" in text and "Counted as tests" not in text
+    assert "By year" in text and "After 2015" in text and "Survivor check" in text   # the counted run's report
+    assert out["delay"] == 1 and out["tests"] == [] and np.isfinite(out["model"]["mean"])
+    assert runlog.tests_so_far(s) == before and wide._state_path(s).read_text() == saved   # nothing logged or rewritten
+    import json
+
+    wide._state_path(s).write_text(json.dumps(json.loads(saved) | {"fund_rule": "removed"}))  # not the counted run's setup
+    with pytest.raises(SystemExit, match="setup differs"):
+        wide.run(s, se_only=False, delay=1, model=SMALL)
+    wide._state_path(s).write_text(saved)
     assert runlog.tests_so_far(s) == before

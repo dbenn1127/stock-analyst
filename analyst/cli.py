@@ -231,7 +231,7 @@ def _cmd_wide(s, a):
     if a.match_check:
         wide.match_check(s)
         return
-    wide.run(s, se_only=a.se_only, log=a.log, note=a.note)
+    wide.run(s, se_only=a.se_only, log=a.log, note=a.note, delay=a.delay)
 
 
 def _cmd_neutral(s, a):
@@ -447,6 +447,9 @@ def main(argv=None) -> None:
     p.add_argument("--log", action="store_true", help="run the test and count it in the run log (as two)")
     p.add_argument("--match-check", action="store_true",
                    help="data-quality check: matched vs unmatched stocks' style-neutral spread (free, not the model)")
+    p.add_argument("--delay", type=int, default=0, metavar="DAYS",
+                   help="delay check, not a test: the counted run again with every feature read DAYS trading days "
+                        "late; never logged")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_wide)
 

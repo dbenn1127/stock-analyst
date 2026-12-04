@@ -163,20 +163,25 @@ def build_rows(panel, labels, days: np.ndarray, keep: np.ndarray | None = None) 
     return out
 
 
-def add_features(panel, rows: pd.DataFrame, features=None, verbose: bool = True) -> pd.DataFrame:
+def add_features(panel, rows: pd.DataFrame, features=None, verbose: bool = True, delay: int = 0) -> pd.DataFrame:
     """Each feature's values on the rows, float32, one feature at a time (a full-size feature is
-    hundreds of MB, so it's read, sampled and dropped before the next)."""
+    hundreds of MB, so it's read, sampled and dropped before the next). `delay` (the delay check
+    only) reads every feature that many trading days late: the row for day t gets what was known
+    on day t - delay. Ranks are still taken within the row's own day."""
     from analyst.features import clear_memo, feature
 
     di, tj = rows["di"].to_numpy(), rows["tj"].to_numpy()
+    seen = di - int(delay)
+    if (seen < 0).any():
+        raise SystemExit("The delay reaches back before the first day of data.")
     out = {}
     for spec, family, how in (features or FEATURES):
         t0 = time.time()
         f = feature(panel, spec)
         if isinstance(f, pd.Series):  # market-wide: one value per date
-            v = f.to_numpy(dtype="float32")[di]
+            v = f.to_numpy(dtype="float32")[seen]
         else:
-            v = f.to_numpy()[di, tj].astype("float32")
+            v = f.to_numpy()[seen, tj].astype("float32")
         del f
         clear_memo()
         if how == "rank":
@@ -281,10 +286,12 @@ def spreads(panel, labels, signal: pd.DataFrame, value: str, keep: np.ndarray | 
 
 # --- the run ---------------------------------------------------------------------------------------
 def build(settings: dict, features=None, model: dict | None = None, verbose: bool = True,
-          require_all: bool = False, expect: dict | None = None) -> dict:
+          require_all: bool = False, expect: dict | None = None, delay: int = 0) -> dict:
     """Everything up to the per-period spreads; nothing is printed about the mean. `require_all`
     stops before any model is fitted if the survivor rule leaves a family out (the counted test).
-    `expect` is the last noise run's setup: any difference stops the run before fitting."""
+    `expect` is the last noise run's setup: any difference stops the run before fitting. `delay`
+    is for the delay check only: every feature is read that many trading days late; rows, labels,
+    buckets and rules are the same."""
     from analyst import runlog
     from analyst.data.panel import load_panel
     from analyst.labels import compute_labels
@@ -315,7 +322,7 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
         print(describe_match(match))
         print(describe_funds(funds))
         print(f"{len(rows):,} rows. Features, one at a time (the first run computes them; later runs read the cache):")
-    F = add_features(panel, rows, features, verbose)
+    F = add_features(panel, rows, features, verbose, **({"delay": delay} if delay else {}))
     surv, dropped = survivorship_check(panel, rows, F, grid, features)  # read before anything is blanked
     masked, _ = survivor_rule(surv)
     surv_stocks, _ = survivorship_check(panel, rows, F, grid, features, stocks_only=True)
@@ -337,6 +344,10 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
         diff = [k for k in MUST_MATCH if setup[k] != expect.get(k)]
         if diff:
             was = "; ".join(f"{k}: noise run {expect.get(k)!r}, now {setup[k]!r}" for k in diff)
+            if delay:
+                raise SystemExit(f"The delay check is not run: the setup differs from the counted run's ({was}), so "
+                                 f"it wouldn't be the same test read a day late. Tell the testing lead. Nothing was "
+                                 f"fitted and nothing was logged.")
             raise SystemExit(f"The test is not run: the setup differs from the last `wide --se-only` ({was}). "
                              f"Run `wide --se-only` again and have the testing lead read it first. "
                              f"Nothing was fitted and nothing was logged.")
@@ -686,22 +697,35 @@ def _noise(x: pd.Series) -> dict:
 
 
 def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "", features=None,
-        model: dict | None = None) -> dict:
+        model: dict | None = None, delay: int = 0) -> dict:
+    """`delay` (1 or more) is the delay check the testing lead asked for after the counted test: the
+    same run with every feature read that many trading days late. A result that depends on seeing a
+    day ahead falls apart; a real one barely moves. It is not a test: it can't be logged, it writes
+    nothing to the run log, and it stops if the setup differs from the counted run's."""
     from analyst import runlog
     from analyst.data.panel import data_stamp
     from analyst.diagnostics import md_table, save_report
     from analyst.metrics import pct, sidak_alpha
 
-    if se_only == log:
+    delay = int(delay or 0)
+    if delay < 0:
+        raise SystemExit("--delay must be 1 or more trading days.")
+    if delay and (log or se_only):
+        raise SystemExit("--delay is a check on the counted test, not a test: run it on its own, without --log or "
+                         "--se-only. Nothing was fitted and nothing was logged.")
+    if not delay and se_only == log:
         raise SystemExit("Use --se-only (the noise level, mean hidden) or --log (the test, counted in the run log "
                          "as two: R9-1 and the R13-6 composite). There's no unlogged look at the result.")
     expect = None
-    if log:
+    if log or delay:
         expect = last_noise_setup(settings)
         if expect is None:
             raise SystemExit("The test is not run: there's no `wide --se-only` run to compare the setup with. "
-                             "Run it first and have the testing lead read it. Nothing was logged.")
-    b = build(settings, features, model, require_all=log, expect=expect)
+                             "Run it first and have the testing lead read it. Nothing was logged."
+                             if log else
+                             "The delay check is not run: there's no `wide --se-only` setup to compare with, so it "
+                             "can't be shown to match the counted run. Nothing was fitted.")
+    b = build(settings, features, model, require_all=bool(log or delay), expect=expect, delay=delay)
     ms, cs = b["model_spread"], b["composite_spread"]
     first, last = ms["date"].min().date(), ms["date"].max().date()
     cov = md_table(b["coverage"][["family", "share of training rows with a value"]],
@@ -763,8 +787,9 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
 
     stats_m, stats_c = neutral.stats(ms["neutral"]), neutral.stats(cs["neutral"])
     raw_m = neutral.stats(ms["raw"])
-    first_no = runlog.tests_so_far(settings) + 1
-    bar = sidak_alpha(settings["gates"]["alpha"], first_no + 1)  # two results are seen, so both face the later bar
+    if not delay:
+        first_no = runlog.tests_so_far(settings) + 1
+        bar = sidak_alpha(settings["gates"]["alpha"], first_no + 1)  # two results are seen, so both face the later bar
     headline = (f"R9-1 wide model: style-neutral top quintile {pct(stats_m['mean'])} per {HORIZON} days before costs, "
                 f"SE {pct(stats_m['se'])}, t = {stats_m['t']:.2f} over {stats_m['periods']} periods")
     headline_c = (f"R13-6 plain rank composite: style-neutral top quintile {pct(stats_c['mean'])} per {HORIZON} days "
@@ -776,15 +801,30 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
     after = float(ms[ms["date"] >= "2016-01-01"]["neutral"].mean())
     after_c = float(cs[cs["date"] >= "2016-01-01"]["neutral"].mean())
     fmt = {"periods": "{:.0f}".format, "mean": pct, "se": pct, "t": "{:.2f}".format, "p": "{:.4f}".format}
+    days = f"{delay} trading day" + ("s" if delay != 1 else "")
+    top = (["# R9-1 wide model: style-neutral spread", "", headline, "", headline_c, "",
+            f"Counted as tests #{first_no} (R9-1) and #{first_no + 1} (R13-6): both results are seen, so both count."]
+           if not delay else
+           [f"# DELAY CHECK, not a test: R9-1 wide model with every feature read {days} late", "",
+            f"**DELAY CHECK, not a test.** Every feature is read {days} late: the row for day t gets what was known "
+            f"on day t - {delay}, in training and test rows alike. Labels, universe, liquid half, buckets, the "
+            f"matched and fund rules and the model settings are those of the counted run, and the setup was checked "
+            f"against it before anything was fitted. Nothing is logged and no test is counted. The testing lead "
+            f"reads the R9-1 average below against the rule already written in testing/LEDGER.md.", "",
+            headline, "", headline_c])
     text = "\n".join([
-        "# R9-1 wide model: style-neutral spread", "", headline, "", headline_c, "",
-        f"Counted as tests #{first_no} (R9-1) and #{first_no + 1} (R13-6): both results are seen, so both count.", "",
+        *top, "",
         setup, "", md_table(table, fmt), "",
         f"After 2015 (the plan's kill check): R9-1 {pct(after)} per period, R13-6 {pct(after_c)}.", "",
         "## By year (average spread per period)", "", md_table(years, {"R9-1": pct, "R13-6 composite": pct}), "",
         "## Walk-forward folds", "", folds, "", "## Survivor check", "", rule, "", surv, "",
         "## What the training rows hold, by year (share of liquid-half rows, after any blanking)",
         "", by_year, "", "## Feature coverage", "", cov, ""])
+    if delay:
+        save_report(settings, "diagnostic", f"r9_1_delay_check_{delay}", text,
+                    {"periods.csv": ms, "composite_periods.csv": cs})  # prints it too; never touches the run log
+        return {"headline": headline, "model": stats_m, "composite": stats_c, "raw": raw_m, "after_2015": after,
+                "delay": delay, "tests": []}
     used = [f for f, fam, _ in (features or FEATURES) if fam not in b["dropped"]]
     common = {"Spreads": table, "By year": years, "Folds": b["folds"], "Survivor check": sv}
     for k, (name, idea, st, aft, head, feats) in enumerate([
