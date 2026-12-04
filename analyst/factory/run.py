@@ -12,11 +12,26 @@ from analyst.factory import gates, registry
 def queue(settings: dict) -> tuple[list[dict], list[str]]:
     """Specs still to run, and notes about specs that can't run."""
     todo, notes = [], []
+    weak = [r for r in gates.all_results(settings) if r["verdict"] == "not testable here"]
     # lower `priority` runs first (default 50), then by id. Priority is not part of the frozen spec.
     for spec in sorted(gates.load_specs(settings), key=lambda x: (x.get("priority", 50), str(x.get("id")))):
         done = gates.load_result(settings, spec.get("id", ""))
         if done is None or done["verdict"] == "not run":
-            todo.append(spec)
+            held = False
+            # ledger rule: a not-testable idea may not come back with only a higher expected Sharpe
+            for r in weak:
+                if r["id"] != spec.get("id") and r["spec"]["rule"] == spec.get("rule") \
+                        and sorted(r["spec"]["tickers"]) == sorted(spec.get("tickers") or []):
+                    if spec.get("testing_cleared"):
+                        continue
+                    notes.append(f"{spec['id']} uses the same rule and tickers as {r['id']}, which was not testable here "
+                                 f"(expected {r['power']['expected']:.2f}, needed {r['power']['needed']:.2f}). The ledger "
+                                 f"allows a return only with a changed rule or instrument and new evidence; raising the "
+                                 f"expected Sharpe alone counts as a spent trial. It is held until the testing lead clears it "
+                                 f"(`testing_cleared: true` in the spec file).")
+                    held = not spec.get("testing_cleared")
+            if not held:
+                todo.append(spec)
         elif done["spec_hash"] != gates.spec_hash(spec):
             notes.append(f"{spec['id']}: the spec file changed after it was tested. The recorded result stands; "
                          f"to test the new version, copy it under a new id (it counts as a new trial).")

@@ -347,3 +347,22 @@ def test_needed_to_pass_matches_the_p_value_rule():
     need = gates.needed_to_pass(null, 0.01)
     assert gates._perm_result(need + 1e-6, null, 0.01)["pass"] and not gates._perm_result(need, null, 0.01)["pass"]
     assert gates.needed_to_pass(null[:50], 0.01) == float("inf")      # too few shuffles to ever reach p < 1%
+
+
+def test_a_not_testable_idea_coming_back_under_a_new_id_is_flagged(tmp_path, monkeypatch):
+    import yaml
+    from analyst.factory import run
+
+    bars = make_bars(n=2600, ar=0.25, drift=0.0, seed=5)
+    settings, res = _run(tmp_path, bars, dict(SPEC, id="weak", expected_sharpe=0.3), monkeypatch, cost_bps=1)
+    assert res["verdict"] == "not testable here"
+    folder = tmp_path / "config" / "factory"
+    folder.mkdir(parents=True)
+    (folder / "weak2.yaml").write_text(yaml.safe_dump(dict(SPEC, id="weak2", expected_sharpe=9.0)))
+    (folder / "other.yaml").write_text(yaml.safe_dump(dict(SPEC, id="other", tickers=["T1"])))
+    todo, notes = run.queue(settings)
+    assert {x["id"] for x in todo} == {"other"}                      # weak2 is held, not run
+    assert len(notes) == 1 and notes[0].startswith("weak2 uses the same rule and tickers as weak")
+    (folder / "weak2.yaml").write_text(yaml.safe_dump(dict(SPEC, id="weak2", expected_sharpe=9.0, testing_cleared=True)))
+    todo, notes = run.queue(settings)
+    assert {x["id"] for x in todo} == {"weak2", "other"} and notes == []

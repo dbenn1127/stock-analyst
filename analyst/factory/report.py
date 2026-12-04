@@ -332,7 +332,7 @@ def decision(settings: dict, night: dict, results: list[dict]) -> str:
     if any(r.get("held") and r["id"] in night["ran"] for r in results):
         return "Nothing needs a decision today: a pass is waiting for the testing lead's review before it counts."
     if night["notes"]:
-        return "A spec file changed after it was tested (see notes). Decide: put the old version back, or give the new one a new id."
+        return "A spec needs a look before it can run (see the notes under Queue and budget). Nothing for you unless the testing thread asks."
     if not night["waiting"] and not night["ran"]:
         return "The queue is empty. Decide what the research thread should look for next (or reply 'your call')."
     if not night["waiting"]:
