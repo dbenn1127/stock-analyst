@@ -67,16 +67,16 @@ def ret(p, window=5):
 
 @indicator(family="momentum")
 def rel_strength(p, window=20):
-    """Return over `window` days minus the average return of the stock's sector over the same
-    days (minus the market's when the sector is unknown)."""
+    """Return over `window` days minus the median return of the stock's sector over the same
+    days (the market's median when the sector is unknown). Medians ignore bad prints."""
     r = p.close / p.close.shift(window) - 1
     members = p.universe
-    mkt = r.where(p.benchmark_members).mean(axis=1)
+    mkt = r.where(p.benchmark_members).median(axis=1)
     out = r.sub(mkt, axis=0)
     sectors = p.assets["sector"].reindex(p.tickers)
     for name in sectors.dropna().unique():
         cols = (sectors == name).to_numpy()
-        peers = r.loc[:, cols].where(members.loc[:, cols]).mean(axis=1)
+        peers = r.loc[:, cols].where(members.loc[:, cols]).median(axis=1)
         out.loc[:, cols] = r.loc[:, cols].sub(peers, axis=0).to_numpy()
     return out
 

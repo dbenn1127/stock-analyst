@@ -58,3 +58,15 @@ def test_rel_strength_is_not_just_the_return_ranking(panel):
     day = panel.dates[1000]
     corr = pd.concat([a.loc[day], b.loc[day]], axis=1).dropna().corr(method="spearman").iloc[0, 1]
     assert corr < 0.99, "sector-relative strength should differ from the plain return ranking"
+
+
+def test_market_average_ignores_bad_prints():
+    from analyst.data.clean import winsorized_row_mean
+
+    idx = pd.bdate_range("2024-01-01", periods=5)
+    vals = pd.DataFrame(np.random.default_rng(1).normal(0.0005, 0.01, (5, 1000)), index=idx)
+    members = pd.DataFrame(True, index=idx, columns=vals.columns)
+    clean = winsorized_row_mean(vals, members)
+    vals.iloc[2, 0] = 9.0  # one stock "gains" 900% on a bad print
+    dirty = winsorized_row_mean(vals, members)
+    assert abs(dirty.iloc[2] - clean.iloc[2]) < 0.0005
