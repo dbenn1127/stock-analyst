@@ -668,8 +668,9 @@ The pass mark above applies. Rules A and F stay recorded as missed. No result ex
 was written.
 
 ### 2026-12-04 · R9-1 wide model (test 41) · PASSED G1 · R13-6 composite (test 42) · FAILED
-Derek's one run of `python -m analyst wide --log`, code d13122a line (data version 030bd9924f60,
-same as the last noise run; setup matched). First pass in this ledger.
+Derek's one run of `python -m analyst wide --log`, after PR 13 was merged (data version
+030bd9924f60, the same as the last noise run; the setup matched or the run would have stopped).
+First pass in this ledger.
 
 | | R9-1 tree model (test 41) | R13-6 plain composite (test 42) |
 | --- | --- | --- |
