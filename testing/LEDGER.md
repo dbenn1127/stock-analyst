@@ -870,3 +870,38 @@ after this one.
   and volatility scaling hold cash and that moves the SPY comparison.
 - One run. No unlogged look at the book on real data. No exit, sizing or threshold variants.
 - Order: delay check read, then development's frozen commit recorded here, then the run.
+
+### 2026-12-04 · Delay check on test 41 (free, not a test) · THE PASS STANDS
+Derek's run of `python -m analyst wide --delay 1` (code ba9baf6, reviewed by me before the run),
+data version 030bd9924f60, the same as the counted run; the setup matched or it would have
+stopped. Every input was read one extra trading day late, in training and test rows alike.
+
+| | counted run (test 41) | inputs one day late |
+| --- | --- | --- |
+| R9-1 spread per 21 days | +0.39%, t 4.26 | **+0.35%, t 3.79** (SE 0.09%, 154 periods) |
+| R9-1 after 2015 | +0.33% | +0.31% |
+| R13-6 composite | +0.10%, t 1.36 | +0.11%, t 1.39 |
+
+Rule written before the run: below +0.19% the pass is suspended for a leak hunt; at or above, the
+pass stands and is no stronger. **+0.35% is above +0.19%, so the pass stands.** About nine tenths
+of the spread survives a day's delay. That is what slow information looks like (quarterly
+financials, insider windows of 21 and 63 days), and the small drop is in line with the few fresh
+inputs losing a day (5-day relative strength, 8-Ks in the last 5 days). An input that peeked a
+day ahead would have lost most of the spread.
+
+What this does and does not show:
+- It rules out the most common leak, an input dated one day too early. It does not rule out a
+  leak with a longer reach (a value restated months later and stored under its first date, or
+  survivorship in which companies have data). Those were covered by the survivor rule, the
+  matched-company rule and my reading of the code, not by this check.
+- The delayed number is not a result and replaces nothing. The tested model is the model.
+- A practical point for the paper record: the edge does not depend on acting the same evening.
+  A day's delay costs about a tenth of it.
+
+**Next:** development freezes the G4 book; I record its commit here; then Derek's one run of
+test 43, read by the rules in the entry above.
+
+**Sleeve A2 note.** The same command ran the Cboe check: free history for the PUT index (from
+1991) and the BXM index (from 2002) can be pulled on Derek's machine. That is the data Derek's
+rule for A2 needs. A2 is still unjudged; research and development prepare its run under the
+risk-tool rule as frozen.
