@@ -784,7 +784,11 @@ this change the R14 combination rule after a sleeve result (R9-1's G1 is now kno
   so, and real money must never key off a rung. The plan's real-money conditions stand as written.
 - **Bucket 3 uses the F4 measure, whatever F4 freezes** (picks against the logged passes, or a
   matched control; one of them, chosen before the first pick), not a second definition.
-- The company-picks record is its own forward family, F4, outside F1 to F3. Not frozen yet.
+- The company-picks record is its own forward family, F4, outside F1 to F3 (registered below).
+- **Derek's ceilings, chosen 2026-12-04 before G4 or any sleeve verdict: systematic 50%,
+  options 25%, researched companies 25%**, "we can adjust later if we choose". They are his to
+  change, with a date and a reason written down. A change made because a bucket did well or
+  badly is performance chasing and will be recorded as such here.
 
 **R19-1 (the R9-1 kind of model on the non-liquid half, net of spreads):** a new idea and a new
 alpha test, after G4. Before any SE-only run is read: the spread estimate from end-of-day data is
