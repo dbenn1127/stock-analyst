@@ -202,11 +202,17 @@ def walk_forward(panel, labels, hstart, exp: dict, holdout: bool = False) -> pd.
                                                      s["backtest"]["first_test_year_after"])]
     if not splits:
         raise SystemExit("Not enough history for a walk-forward test. Fetch more data or lower first_test_year_after.")
-    frames = []
+    frames, fold_info = [], []
     for train_pos, test_pos in splits:  # one fold at a time, so only one training copy is in memory
         train, test = ds.on_dates(train_pos, n), ds.on_dates(test_pos, n)
         out = fit_predict(train, test, kind, params, s, h, target)
         del train
+        info = {"test": "holdout" if holdout else str(pd.Timestamp(panel.dates[test_pos[0]]).year), **out["fold"]}
+        fold_info.append(info)
+        if info["flat_or_inverted"]:
+            print(f"  WARNING: test {info['test']}: calibration on {info['cal_from']} to {info['cal_to']} is "
+                  f"flat or inverted (AUC {info['cal_auc']:.3f}, {info['cal_levels']} levels), so few or no "
+                  "stocks can clear the conviction bar that year.")
         f32 = lambda a: np.asarray(a, dtype="float32")  # noqa: E731
         frames.append(pd.DataFrame({
             "date": test.date, "di": test.di, "tj": test.tj, "excess": test.excess, "cost": test.cost,
@@ -220,7 +226,7 @@ def walk_forward(panel, labels, hstart, exp: dict, holdout: bool = False) -> pd.
     del frames
     pred["ticker"] = pd.Categorical.from_codes(pred["tj"].to_numpy(), categories=panel.tickers)
     pred["tier"] = pd.Categorical(tiers(pred["conviction"].to_numpy(), s))
-    pred.attrs.update({"kind": kind, "target": target, "features": [sp.id for sp in specs]})
+    pred.attrs.update({"kind": kind, "target": target, "features": [sp.id for sp in specs], "folds": fold_info})
     return pred
 
 
@@ -257,6 +263,9 @@ def run_model(panel, labels, hstart, exp: dict, test_no: int, holdout: bool = Fa
     tier_table, tier_gate = _tier_table(pred, panel)
     gates.insert(-1, tier_gate)
     tables["Conviction tiers (realized, after costs)"] = tier_table
+    if pred.attrs.get("folds"):
+        tables["Walk-forward folds: calibration window and base rate"] = pd.DataFrame(pred.attrs["folds"]).set_index("test")
+        m["flat_folds"] = int(sum(f["flat_or_inverted"] for f in pred.attrs["folds"]))
     m["model"] = f"{pred.attrs['kind']} ({pred.attrs['target']})"
     m["high_per_day"] = float(tier_table.loc["High", "avg per day"])
     m["high_mean"] = float(tier_table.loc["High", "mean after costs"])

@@ -166,7 +166,21 @@ def fit_predict(train: Dataset, test: Dataset, kind: str, params: dict, settings
     iso.fit(cal_score, cal.excess > 0)
     score = predict(test.X)
     prob = iso.predict(score)
-    base_rate = float((fit.excess > 0).mean())
+    base_rate = float((fit.excess > 0).mean())  # sizes win-only expected values (unchanged)
+    cal_win = cal.excess > 0
+    # The "better than the base rate" test compares calibrated probabilities with the win rate of the
+    # same window they were calibrated on, so both sides come from one period.
+    cal_base_rate = float(cal_win.mean())
+    levels = int(len(np.unique(iso.predict(cal_score))))
+    try:
+        from sklearn.metrics import roc_auc_score
+        cal_auc = float(roc_auc_score(cal_win, cal_score)) if 0 < cal_win.mean() < 1 else np.nan
+    except ValueError:
+        cal_auc = np.nan
+    fold = {"cal_from": str(pd.Timestamp(cal.date.min()).date()) if len(cal) else "",
+            "cal_to": str(pd.Timestamp(cal.date.max()).date()) if len(cal) else "",
+            "cal_auc": cal_auc, "cal_levels": levels, "cal_base_rate": cal_base_rate, "fit_base_rate": base_rate,
+            "flat_or_inverted": bool((np.isfinite(cal_auc) and cal_auc <= 0.5) or levels <= 2)}
 
     def expected_value(s, p, cost):
         if target == "excess":
@@ -178,7 +192,7 @@ def fit_predict(train: Dataset, test: Dataset, kind: str, params: dict, settings
     c = settings["conviction"]
     (agree, unc), (_, cal_unc) = conviction.side_model(fit, [test, cal], n_bags=int(c["bags"]), seed=seed)
     positive = cal_ev > 0  # anchor against the ideas that would have qualified
-    conv = conviction.score(ev, prob, base_rate, agree, unc, np.sort(cal_ev[positive]),
+    conv = conviction.score(ev, prob, cal_base_rate, agree, unc, np.sort(cal_ev[positive]),
                             np.sort(cal_unc[positive]), settings)
     return {"score": score, "prob": prob, "ev": ev, "agreement": agree, "uncertainty": unc,
-            "conviction": conv, "base_rate": base_rate}
+            "conviction": conv, "base_rate": cal_base_rate, "fold": fold}

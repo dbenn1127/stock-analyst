@@ -126,3 +126,16 @@ def test_liquidity_thirds_split_each_day_evenly(panel):
     assert counts.sum() == len(tj) and counts.max() - counts.min() <= 1
     adv = panel.avg_dollar_volume.iloc[di].to_numpy()[tj]
     assert adv[third == 3].min() > adv[third == 1].max()
+
+
+def test_conviction_base_rate_comes_from_the_calibration_window(panel, settings, tmp_path):
+    exp_path = tmp_path / "e.yaml"
+    exp_path.write_text("name: b\ntype: model\nfeatures: ['ret:window=5@rank', 'atr_pct@rank']\n")
+    labels = compute_labels(panel)
+    pred = experiments.walk_forward(panel, labels, runlog.holdout_start(settings, panel.dates),
+                                    experiments.load_experiment(exp_path))
+    folds_info = pred.attrs["folds"]
+    assert folds_info and all({"cal_auc", "cal_levels", "cal_base_rate", "flat_or_inverted"} <= set(f) for f in folds_info)
+    for f in folds_info:
+        rows = pred[pd.DatetimeIndex(pred["date"]).year == int(f["test"])]
+        assert np.allclose(rows["base_rate"].to_numpy(), f["cal_base_rate"])
