@@ -11,6 +11,7 @@
     sweep FILE --add SPEC...   baseline vs baseline + each candidate, in parallel
     portfolio FILE        trade the picks with the portfolio rules (--vary to compare settings)
     holdout FILE          one look at the locked holdout years
+    brief                 tonight's brief: market check, picks, paper portfolio, scorecard (HTML)
     log                   the experiment log
     clear-cache           delete cached features and labels
 """
@@ -122,6 +123,11 @@ def _cmd_holdout(s, a):
     experiments.holdout(s, a.file, a.force, a.note)
 
 
+def _cmd_brief(s, a):
+    from analyst import brief
+    brief.build(s, a.experiment, a.top, force_log=a.force_log, open_browser=a.open, as_of=a.as_of)
+
+
 def _cmd_log(s, a):
     from analyst import runlog
     df = runlog.read(s)
@@ -198,6 +204,15 @@ def main(argv=None) -> None:
     p.add_argument("--force", action="store_true")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_holdout)
+
+    p = sub.add_parser("brief", help="tonight's brief as an HTML page")
+    p.add_argument("--experiment", help="model experiment whose picks to use (default: brief.experiment in settings)")
+    p.add_argument("--top", type=int, help="how many picks to list")
+    p.add_argument("--open", action="store_true", help="open it in the browser")
+    p.add_argument("--force-log", action="store_true",
+                   help="re-score and overwrite today's logged picks (normally they are written once)")
+    p.add_argument("--as-of", help="build the brief for an earlier date using only data up to then (YYYY-MM-DD)")
+    p.set_defaults(fn=_cmd_brief)
 
     p = sub.add_parser("log", help="show the experiment log")
     p.add_argument("--last", type=int, default=25)

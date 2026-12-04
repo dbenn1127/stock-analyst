@@ -64,6 +64,7 @@ DEFAULTS: dict = {
         "limits": {"max_beta": 1.3, "max_volatility": 0.25, "drawdown_alert": 0.15},
     },
     "gates": {"max_calibration_error": 0.03, "min_regimes_positive": 2, "alpha": 0.05},
+    "brief": {"experiment": "config/experiments/baseline.yaml", "top_n": 25},
 }
 
 

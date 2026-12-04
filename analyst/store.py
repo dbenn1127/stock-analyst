@@ -72,5 +72,26 @@ def fingerprint(paths: list[Path]) -> str:
     return h.hexdigest()[:12]
 
 
+def prune(folder: str | Path, match, keep: int = 2) -> int:
+    """Delete all but the `keep` newest entries in `folder` for which match(stem) is true.
+    Caches are keyed on the data version, which changes every night, so old entries pile up."""
+    import shutil
+
+    folder = Path(folder)
+    if not folder.exists():
+        return 0
+    entries = [p for p in folder.iterdir() if match(p.stem if p.is_file() else p.name)]
+    groups: dict[str, list[Path]] = {}
+    for p in entries:  # a parquet and a pickle of the same stem count as one entry
+        groups.setdefault(p.stem if p.is_file() else p.name, []).append(p)
+    ranked = sorted(groups.values(), key=lambda ps: max(q.stat().st_mtime for q in ps), reverse=True)
+    removed = 0
+    for ps in ranked[keep:]:
+        for q in ps:
+            shutil.rmtree(q, ignore_errors=True) if q.is_dir() else q.unlink(missing_ok=True)
+        removed += 1
+    return removed
+
+
 def stable_hash(*parts) -> str:
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()

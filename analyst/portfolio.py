@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from analyst.features import feature
+from analyst.macro import latest_beta
 from analyst.metrics import block_bootstrap, by_group, fmt_p, pct
 
 MACRO_SHOCKS = {  # series -> (shock size, how to describe it); level shocks in the series' own units
@@ -47,6 +48,7 @@ class SimResult:
     metrics: dict
     params: dict
     breaches: dict = field(default_factory=dict)
+    orders: pd.DataFrame = field(default_factory=pd.DataFrame)  # decided at the last close, for the next open
 
 
 def _cfg(settings: dict, overrides: dict | None = None) -> dict:
@@ -188,7 +190,7 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
         rows.append(snap)
 
         # ---- decide tomorrow's orders ---------------------------------------------------------
-        if d not in by_day or d == end:
+        if d not in by_day:
             continue
         cj, cconv, cev = by_day[d]
         today = dict(zip(cj, cconv))
@@ -261,6 +263,8 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
             lev_val += shares * C[d, j] * leveraged[j]
         pending_sells = list(exits.items())
 
+    conv_today = dict(zip(by_day[end][0], by_day[end][1]))
+    orders = _orders_table(pending_sells, pending_buys, book, tickers, Cf, C, end, sectors, conv_today)
     daily = pd.DataFrame(rows).set_index("date")
     trades = pd.DataFrame(trades)
     holdings = _holdings_table(book, Cf, d, daily["equity"].iloc[-1], dates)
@@ -268,7 +272,25 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
     daily["benchmark"] = bench / bench.iloc[0] * equity0
     risk_now, alerts, breaches = _risk(panel, cfg, daily, book, Cf, d, beta, R)
     metrics = _metrics(daily, trades, panel, labels)
-    return SimResult(daily, trades, holdings, risk_now, alerts, metrics, cfg, breaches)
+    return SimResult(daily, trades, holdings, risk_now, alerts, metrics, cfg, breaches, orders)
+
+
+def _orders_table(sells, buys, book, tickers, Cf, C, d, sectors, conv_today: dict) -> pd.DataFrame:
+    rows = []
+    for j, reason in sells:
+        h = book.get(j)
+        if h is None:
+            continue
+        rows.append({"action": "SELL", "ticker": h.ticker, "shares": h.shares, "est. price": round(float(Cf[d, j]), 2),
+                     "est. value": round(float(h.shares * Cf[d, j])), "reason": reason,
+                     "conviction": float(conv_today.get(j, np.nan)),  # today's score (blank if not scored)
+                     "stop": np.nan, "sector": h.sector or ""})
+    for j, shares, stop_dist, conv in buys:
+        price = float(C[d, j])
+        rows.append({"action": "BUY", "ticker": tickers[j], "shares": int(shares), "est. price": round(price, 2),
+                     "est. value": round(shares * price), "reason": "new idea", "conviction": conv,
+                     "stop": round(price - stop_dist, 2), "sector": sectors[j] or ""})
+    return pd.DataFrame(rows)
 
 
 def _trade(date, h: Holding, side: str, price: float, fee: float, reason: str, pnl: float, days: int) -> dict:
@@ -317,7 +339,7 @@ def _risk(panel, cfg, daily, book, Cf, d, beta, R):
     for sid, (shock, label) in MACRO_SHOCKS.items():
         if sid not in panel.macro.columns or not len(js):
             continue
-        b = feature(panel, f"macro_beta:series={sid}").to_numpy()[d, js]
+        b = latest_beta(panel, sid, d)[js]
         level = panel.macro[sid].iloc[d]
         size = float(shock[:-1]) / 100 * level if isinstance(shock, str) else shock
         sens[label] = float(np.nansum(values * b * size))
@@ -352,6 +374,13 @@ def _risk(panel, cfg, daily, book, Cf, d, beta, R):
 def _metrics(daily: pd.DataFrame, trades: pd.DataFrame, panel, labels) -> dict:
     eq, bm = daily["equity"], daily["benchmark"]
     r, rb = eq.pct_change().dropna(), bm.pct_change().dropna()
+    if len(r) < 5:  # a brand-new paper account: too early for statistics
+        return {"start": str(eq.index[0].date()), "end": str(eq.index[-1].date()),
+                "final_equity": float(eq.iloc[-1]), "days": int(len(eq)), "trades": int(len(trades)),
+                "total_return": float(eq.iloc[-1] / eq.iloc[0] - 1), "bench_return": float(bm.iloc[-1] / bm.iloc[0] - 1),
+                "cagr": np.nan, "bench_cagr": np.nan, "sharpe": np.nan, "bench_sharpe": np.nan,
+                "max_drawdown": float((eq / eq.cummax() - 1).min()), "bench_max_drawdown": np.nan,
+                "p": np.nan, "regimes": {}}
     years = len(r) / 252
     cagr = lambda s: (s.iloc[-1] / s.iloc[0]) ** (1 / years) - 1 if years > 0 else np.nan  # noqa: E731
     sharpe = lambda x: x.mean() / x.std() * np.sqrt(252) if x.std() > 0 else np.nan  # noqa: E731
@@ -365,7 +394,8 @@ def _metrics(daily: pd.DataFrame, trades: pd.DataFrame, panel, labels) -> dict:
     reg = by_group(excess, panel.regime).rename_axis("regime")
     reg = reg[reg["days"] >= 60]
     return {
-        "start": str(eq.index[0].date()), "end": str(eq.index[-1].date()),
+        "start": str(eq.index[0].date()), "end": str(eq.index[-1].date()), "days": int(len(eq)),
+        "total_return": float(eq.iloc[-1] / eq.iloc[0] - 1), "bench_return": float(bm.iloc[-1] / bm.iloc[0] - 1),
         "final_equity": float(eq.iloc[-1]), "cagr": cagr(eq), "bench_cagr": cagr(bm),
         "volatility": float(r.std() * np.sqrt(252)), "sharpe": sharpe(r), "bench_sharpe": sharpe(rb),
         "max_drawdown": dd(eq), "bench_max_drawdown": dd(bm), "beta": float(beta),

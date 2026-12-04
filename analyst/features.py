@@ -68,6 +68,8 @@ def base_feature(panel, spec: FeatureSpec, verbose: bool = False) -> pd.DataFram
     else:
         raise TypeError(f"Indicator {spec.name} must return a DataFrame or Series, got {type(out)}")
     store.save(out, path)
+    params = path.name.rsplit("-", 1)[0]
+    store.prune(path.parent, lambda stem: stem.rsplit("-", 1)[0] == params, keep=2)
     _MEMO[memo_key] = out
     if verbose:
         print(f"  {spec.name}{dict(spec.params) or ''}: computed in {time.time() - t0:.1f}s")

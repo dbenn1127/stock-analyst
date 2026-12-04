@@ -11,7 +11,7 @@ Requires Python 3.11 or newer.
 ```bash
 pip install -r requirements.txt       # pyarrow is optional but makes storage faster
 python -m analyst fetch --source synthetic   # fake market: 400 stocks + 15 ETFs, 2014-2026, works offline
-python -m pytest                      # 34 checks: lookahead, labels, purging, holdout, portfolio, downloaders, key safety
+python -m pytest                      # 53 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
 ```
 
 ## The loop
@@ -99,6 +99,35 @@ High is 80 and above, Medium is 60 to 79, and anything lower is no trade. Every 
 Each run saves `portfolio.png` (account value, drawdown, exposure), plus `daily.csv`, `trades.csv` and `holdings.csv`, next to the report.
 
 `--vary` compares settings: `--vary max_positions=10,20,30 brake.enabled=true,false` runs all six combinations. Every combination counts as a test, because picking the best of many settings is data mining too.
+
+## The daily brief
+
+```bash
+python -m analyst brief --open
+```
+
+One HTML page in `runs/briefs/` (`latest.html` is always the newest), built from the last close. It works offline and needs nothing installed beyond the requirements. It covers the stock-level work; the wider macro picture is left to a research pack. Sections:
+
+| Section | What it shows |
+| --- | --- |
+| Market check | Whether the portfolio's stress brake is on and why (VIX term structure, credit spreads), the market's trend and breadth, and the 10-year yield's monthly move |
+| Today's picks | High and Medium conviction names from the experiment, with odds, expected gap vs the market after costs, ETF / leveraged labels, and how each has typically moved when the 10-year yield rose 0.25 pt |
+| Paper portfolio | The portfolio rules trading only the logged picks from $385,000: orders for the next open, holdings, risk, what a macro shock would cost, and the account vs the market |
+| Scorecard | Every logged pick graded once its 10 days are up, by conviction tier, plus calibration |
+
+A banner at the top says whether the experiment has passed its model test, portfolio test and holdout. Until it has, the picks are a paper trial.
+
+**The prediction log is write-once.** The first brief for a date saves that day's scores to `data/paper/<experiment>-<version>/`. Running the brief again that evening reuses them, so the paper portfolio and scorecard are graded on what the system said at the time. Editing an experiment's features or model gives it a new version, and a fresh track record. `--force-log` overwrites the day's entry (use it only if the data was wrong).
+
+Options: `--experiment FILE` picks whose picks to show (default `brief.experiment` in settings, `baseline.yaml`), `--top N` sets how many are listed, and `--as-of YYYY-MM-DD` rebuilds the brief for an earlier evening using only data up to then. Days logged that way are marked as replayed in the scorecard.
+
+Nightly routine, after the close:
+
+```bash
+python -m analyst fetch && python -m analyst fetch-macro && python -m analyst brief --open
+```
+
+The first brief after new data recomputes the indicators the model uses over the full history, so expect a few minutes on the full market. Old cache entries are cleaned up automatically.
 
 ## Feature specs
 
@@ -196,6 +225,9 @@ analyst/backtest.py             walk-forward, purging, models, calibration
 analyst/experiments.py          screen, setup, model, sweep, portfolio, holdout
 analyst/conviction.py           conviction scores and tiers
 analyst/portfolio.py            portfolio simulator and risk monitor
+analyst/live.py                 tonight's scores and the write-once prediction log
+analyst/macro.py                market check and each stock's sensitivity to macro series
+analyst/brief.py                the HTML brief
 analyst/metrics.py              bootstrap, calibration, multiple-testing bar
 analyst/runlog.py               experiment log and holdout lock
 tests/                          lookahead, labels, purging, holdout guard, portfolio rules
@@ -203,8 +235,8 @@ tests/                          lookahead, labels, purging, holdout guard, portf
 
 ## Not built yet
 
-- The nightly `brief` command: today's orders, the risk monitor on your actual holdings, and a write-once prediction log (phase 3)
-- The dashboard: macro landscape, sector rotation chart, picks and risk
+- Your real holdings in the brief (it runs a paper account today)
+- Scheduling the nightly fetch and brief
 - Earnings dates and news event labels (phase 4)
 - Peer-group shrinkage for single-stock setup statistics
 - ALFRED vintages for revised macro series
