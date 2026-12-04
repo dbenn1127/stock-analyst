@@ -31,6 +31,7 @@ This file is the human-readable judgement on top of it.
 | As of | Tests in the log | Bar (Sidak, alpha 5%) | Distinct ideas actually tried |
 |---|---|---|---|
 | 2026-12-04 | 39 | p < 0.0013 | about 14 (23 of the 35 screens ran on prices before the cleaning fix, and 11 of those repeat each other exactly) |
+| 2026-12-04, after tests 41-42 | 42 | test 43 needs p < 0.00119 | about 17. One pass so far: R9-1 at G1 (test 41) |
 
 Every further test lowers the bar a little: test 50 needs p < 0.00103, test 100 needs p < 0.00051.
 Spend tests on ideas research scored highest, one pre-registered version each.
@@ -665,3 +666,67 @@ The plan's expected +0.30% sits between the two bars, so a result exactly as exp
 `python -m analyst wide --log` may be run once, as tests 41 and 42, on the data as it stands.
 The pass mark above applies. Rules A and F stay recorded as missed. No result existed when this
 was written.
+
+### 2026-12-04 · R9-1 wide model (test 41) · PASSED G1 · R13-6 composite (test 42) · FAILED
+Derek's one run of `python -m analyst wide --log`, code d13122a line (data version 030bd9924f60,
+same as the last noise run; setup matched). First pass in this ledger.
+
+| | R9-1 tree model (test 41) | R13-6 plain composite (test 42) |
+| --- | --- | --- |
+| Style-neutral top-quintile spread per 21 days, before costs | **+0.39%** | +0.10% |
+| SE, periods | 0.09%, 154 | 0.08%, 154 |
+| t, p (Newey-West, two-sided) | 4.26, below 0.0001 | 1.36, 0.175 |
+| Program's bar (p < 0.0012 after 42 tests) | met | not met |
+| My mark: (average - 0.03%) / SE at or above 3.23 | **3.9, met** (3.93 to 3.94 whatever the rounding) | not reached |
+| After 2015 | +0.33% | -0.00% |
+| Written down beforehand | +0.30% | +0.15% |
+| Verdict | **Passed** | **Failed**; after 2015 is not above zero, so closed as a strategy. Stays as the benchmark. |
+
+Read against "How a result is judged":
+1. *Bug?* No impossible numbers. 12 of 13 years positive (2022: -0.43%); no empty years; 38
+   features in every fold. The raw spread against the whole liquid half is +0.40% (SE 0.12%), so
+   the result does not come from the style adjustment. After seeing the result I re-read the
+   dating of every non-price input: insider purchases count from the trading day after the filing
+   date; 8-Ks by acceptance time, next day if after the close; financial values from the trading
+   day after filing, never replaced by a later restatement of an older period; the routine-insider
+   rule uses prior years only; dividends by ex-date; expected earnings day from last year's date.
+   Market and sector inputs are the same for every stock in a bucket and can't sort stocks inside
+   it. I found nothing that uses later information. A code reading is not proof; see the delay
+   check below.
+2. *Bar.* Cleared with room: the 0.03% deduction for the data's known faults leaves t at 3.9.
+3. *Expectation.* +0.39% against +0.30% written down: one SE above. Not "far above".
+4. *Trees against the simple composite.* +0.39% against +0.10%. The gap was not a pre-registered
+   test, so it is a description: the combinations appear to carry the result, not the ingredients.
+
+**What the pass is, and is not.**
+- It is G1: the top fifth of about 1,470 scored stocks (roughly 290 names) beat similar stocks by
+  about 0.39% a period, about 4.7% a year, **before costs**, over 2012-2024.
+- It is not a portfolio result. Whether 20 stocks keep it after costs and beat SPY is G4, not run.
+- Rules A and F stay recorded as missed. The data version carries the known faults listed above.
+- It is one pass out of 42 tests. The bar was set for that, and the result clears it with room.
+- No money decision follows from G1.
+
+**What follows (in this order).**
+1. *Shape check, free, same result:* the run saved `periods.csv` and `composite_periods.csv`.
+   Asked Derek for them. Written before I see them, to be reported as description only: share of
+   periods above zero, median, the average with the best 5 periods removed, first half against
+   second half, and R9-1 minus R13-6 period by period. None of these can change the verdict; a
+   pass that rests on a handful of periods will be said so plainly.
+2. *Delay check, a bug check that can only take the pass away.* Same model, same settings, every
+   input delayed one extra trading day (decide on day t with what was known on day t-1), labels
+   unchanged. Not logged, not a counted test, never a replacement for the tested model: the
+   tested model stays the model whatever this shows. **Written now: if the delayed spread is
+   below +0.19% (half), the pass is suspended and development hunts for the leak before anything
+   is built on it. At or above +0.19%, the pass stands, no stronger than before.** Reason: these
+   inputs are slow (quarterly financials, 21- and 63-day insider windows) and the hold is 21 days,
+   so a real edge loses little from one day; an input that peeks ahead loses nearly everything.
+3. *G4, the plan's 20-stock book* (top 20, hold while in the top 60, 42-day backstop, cost-aware
+   swaps, avoid list as a filter). Development may build it now on synthetic data. It is test 43:
+   four rebalance offsets as one entry, net of the cost model, against the equal-weight universe
+   and buy-and-hold SPY. A 20-stock book can't reach the Sidak bar (power check), so it is read as
+   economics: does it beat SPY after costs, on every offset. No exit or sizing variants.
+   It is run on real data only after the delay check has been read.
+4. *Forward paper record* of the model as built can start at any time; it spends no test.
+
+**R13-6.** Not promoted, as written beforehand. Its 2016-2020 years are negative; 2021-2024
+positive. It stays in reports as the benchmark the trees are compared with.
