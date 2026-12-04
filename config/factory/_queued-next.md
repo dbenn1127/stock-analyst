@@ -10,3 +10,14 @@ Specs waiting on a new rule or data (f007 and f008 are now queued as spec files)
 Not queued, with reasons: pairs and cointegration trades need a short leg (long-only account);
 short-volatility ETF rotation (R14-6: simulated history, crash risk); calendar effects (R14-4:
 expected t about 1.8).
+
+## Rule from the testing lead, 2026-12-04
+
+Every new spec must carry `expected_sharpe` (the honest expected Sharpe in the development window,
+after costs, for the middle of the plateau) and a one-paragraph `expected_basis`, written before it
+runs. A free power check (shuffled histories only) decides whether the spec is testable: if the
+expected Sharpe is below the level the shuffles reach at the trial's bar, it is marked "not testable
+here" and costs no trial. On the 4-year window that level is about 1.0, so slow rules (trend,
+rotation, vol targeting) don't belong in the factory. f003 and f005 to f008 are parked for that
+reason. f010 (TLT month-end) carries an expected Sharpe of 0.6.
+

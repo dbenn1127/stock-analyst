@@ -20,3 +20,10 @@ grid:
   last_days: [3, 4, 5, 6, 7]
   first_days: [0, 1, 2]
 fixed: {}
+# Written before any run (research lead, 2026-12-04), for the testing lead's power check:
+expected_sharpe: 0.6         # development window (2006-04 to 2010-04), middle of the plateau, after costs
+expected_basis: >
+  Published and practitioner tests put the last-five-days TLT trade near a Sharpe of 1 before costs
+  over 2002-2025, with a flat stretch in 2023-2024. Marked down to 0.6 because the paper finds the
+  effect grew after 2008 (most of this window is earlier), the factory scores the middle of the
+  plateau rather than the best setting, and published numbers flatter the idea.

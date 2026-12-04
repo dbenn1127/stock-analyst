@@ -56,11 +56,12 @@ The near-term useful step isn't another signal. It's sleeve A: a vol-managed ind
 
 ## Ledger details (testing lead, 2026-12-04; frozen before any sleeve runs)
 
-- **Risk-tool family:** its own count, 3 trials (A, A2, B), p < 0.017. A pass needs all three of:
-  - the lower end of the 90% bootstrap range of (sleeve Sharpe − SPY Sharpe) above −0.10;
-  - a better worst drawdown than SPY;
-  - a better worst month than SPY.
-  These ideas were published with history we've already seen, so a pass means "consistent with the papers", not new proof.
+- **Risk-tool family:** its own count, and it stays at three trials (A, A2, B). **Rule corrected by the testing lead on 2026-12-04, before any sleeve was judged.** The first version asked for the lower end of the 90% range of (sleeve Sharpe minus SPY Sharpe) to be above −0.10. With about 19 years of data that range is plus or minus 0.2 to 0.4 wide, so the rule could only be met by a sleeve beating SPY's Sharpe by 0.1 to 0.3. That is an edge-sized claim, which a risk tool doesn't make. The corrected rule is easier to pass and is recorded as such. A sleeve now passes if all of these hold:
+  - its Sharpe minus SPY's is −0.10 or better over the whole period, and −0.25 or better in each half (2006-2015 and 2016-2024);
+  - its worst drawdown is no more than two thirds of SPY's;
+  - its worst month is better than SPY's.
+  The yearly return given up against SPY is reported, and more than 2 points a year is flagged for Derek. A pass reads "consistent with published evidence, and cut risk in our data". It is not new proof of an edge.
+- **Neighbours, description only.** The factory's slow specs (f003 gold breakout, f005 sector rotation, f006 dual momentum, f007 vol-targeted SPY, f008 vol-scaled trend) are parked, not moved into this family: f007 is sleeve A under another name and the rest are trend rules like sleeve B, so judging them too would be picking the best of several versions. They may be shown in a table beside A or B for context, with no verdict.
 - **A2** is judged on PUT/BXM index history with a cost haircut, then checked against the tradable ETF from its launch date.
 - **The combination rule is not a trial.** Changing it after seeing any sleeve result counts as a new trial.
 - **Holdout:** one look at the whole portfolio vs SPY once all sleeves are final. Over 24 months the SE of a Sharpe difference is about 0.7, so this look is a safety check, not proof. It fails if the portfolio's Sharpe is more than 0.5 below SPY's, or its drawdown is more than 1.5× SPY's.
