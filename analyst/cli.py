@@ -216,6 +216,16 @@ def _cmd_listing_check(s, a):
     listingcheck.run(s)
 
 
+def _cmd_sleeve_a2(s, a):
+    from analyst import sleeve_a2
+    if a.rows:
+        if a.log:
+            raise SystemExit("--rows prints row counts only; run it without --log.")
+        sleeve_a2.rows(s)
+        return
+    sleeve_a2.run(s, log=a.log, note=a.note)
+
+
 def _cmd_cboe_check(s, a):
     from analyst.data import cboe
     cboe.check(s, [t.strip().upper() for t in a.symbols.split(",") if t.strip()] or None)
@@ -443,6 +453,12 @@ def main(argv=None) -> None:
 
     p = sub.add_parser("listing-check", help="universe members that don't look like US listings (free diagnostic)")
     p.set_defaults(fn=_cmd_listing_check)
+
+    p = sub.add_parser("sleeve-a2", help="sleeve A2: covered calls (Cboe BXM less costs) judged as a risk tool against SPY")
+    p.add_argument("--log", action="store_true", help="run the one trial and record it; refuses a second run")
+    p.add_argument("--rows", action="store_true", help="row counts per year in the Cboe files; no returns")
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=_cmd_sleeve_a2)
 
     p = sub.add_parser("cboe-check", help="do Cboe's free history files cover the PUT and BXM indexes? (three requests, no key)")
     p.add_argument("--symbols", default="", help="index symbols, comma-separated (default VIX,PUT,BXM)")
