@@ -59,13 +59,16 @@ The three cutoffs are fixed in advance and not tuned.
 
 **Written down:** −0.8% per 21 days, expected t ≈ 2.7.
 
-**Honest caveat:** the volatility and one-month-winner effects were already seen in this data (screens and power.py), so a pass on the walk-forward years mostly confirms what we know. **The deciding evidence is the locked holdout (2024-11 onwards).** Pre-register now: the vetoed names must trail the liquid-half average over the holdout, by at least 0.25% per 21 days (one round trip).
+**Honest caveat:** the volatility and one-month-winner effects were already seen in this data (screens and power.py), so a walk-forward pass partly confirms what we know. The holdout can't settle it either. It's about 24 monthly periods, so its SE is about 0.9% and an expected −0.8% gives t ≈ 0.9. It would come back "can't tell" and use up the one clean look. So (amended 2026-12-04, before any test was run):
+
+- **Confirmation is a sub-period check.** The spread must be ≤ −0.25% per 21 days in both 2008–2015 and 2016–2024-10.
+- **The holdout is saved for one final combined system**: the R6-2 composite + R6-1 veto + R5-2 exit, judged in a single look.
 
 **G4 economics, two uses, reported but not t-tested:**
 - (a) As a veto on any future buy strategy: no extra trades, so it just raises the average of what's bought.
 - (b) As a strategy of its own: an equal-weight book of the liquid half minus the avoid list, rebalanced monthly, vs the equal-weight liquid half. Report turnover; expect it to be low because volatility ranks change slowly. This is the most likely thing in the whole log to beat costs, because it barely trades.
 
-**Kill if:** the walk-forward spread is above −0.25% per 21 days, or the holdout spread is above −0.25%. **Inconclusive if:** the walk-forward passes but the holdout range includes both zero and −0.8%.
+**Kill if:** the walk-forward spread is above −0.25% per 21 days, or either sub-period (2008–2015, 2016–2024-10) is above −0.25%. **Inconclusive if:** the full-period range includes both −0.25% and −0.8% and the sub-periods disagree.
 
 **Caveat for Derek:** use (b) leans toward calm, lower-beta stocks. In a sharp rally it will lag the market even if it's right on average. Round 1 found its earlier version made combo_v1's Sharpe look better only through low beta. So G4 must report beta and the result in up-markets and down-markets separately.
 
@@ -97,8 +100,9 @@ Several weak signals that each earn 0.05–0.15% can't be detected alone, but an
 ## Order
 
 1. Calibrate R6-0's neutral SE on one already-screened indicator (not a trial).
-2. Test 40: R6-1 avoid list, walk-forward G1, then G4 (a) and (b). Hold the holdout look until G1–G4 are done, per the project rules.
+2. Test 40: R6-1 avoid list, walk-forward G1 with the sub-period check, then G4 (a) and (b). No holdout look.
 3. Test 41: R6-2 composite, if the calibrated SE keeps its expected t at 2.5 or more.
+4. The holdout: one look, at the final combined system (R6-2 + R6-1 veto + R5-2 exit), after it passes G1–G4.
 
 ## Queue for round 7
 
