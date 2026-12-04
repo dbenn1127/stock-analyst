@@ -61,3 +61,18 @@ This is the journal-article version of the book's chapter 3, by the same Man Gro
 - **Catch for us:** their version **borrows to hold more than 100%** when markets are calm. Ours holds cash only, so it can only cut exposure. Expect most of the benefit to come as smaller crashes rather than higher return. Later studies found the return gain unreliable outside the stock market itself (Cederburg et al. 2020).
 
 **R11-1 frozen rule** (used only once a buy signal passes): stock exposure = the smaller of 100% and target ÷ estimated volatility of the universe index (20-day half-life). The target is the index's median volatility over its full history. Exposure changes only when it moves by more than 10 points. Judged on drawdown and Sharpe in G4.
+
+## Fifth item: Global Macro Trading (Gliner, Bloomberg Press 2014)
+
+Reviewed from the table of contents, the publisher's description and the free sample (preface, chapter 1 and the start of chapter 2). Derek doesn't need to upload a copy for this verdict. The author worked at AQR (global asset allocation) and Tudor.
+
+**What it is:** a practitioner's guide to trading whole markets (currencies, bonds, commodities, stock indexes) from economic views. It covers trading process, position sizing, technical analysis, central banks and economic data. **It has no chapter on choosing individual stocks**: its equity chapter covers indexes, derivatives and market-level valuation.
+
+**Claims to treat carefully:** the macro hedge-fund index's "about 10% a year vs 2% for the S&P 500, 2002–2012" uses a window that starts near a peak and spans 2008. Hedge-fund indexes also tend to look better than reality, because funds that fail stop reporting.
+
+**What we take:**
+- **R11-6 (parked until a signal passes):** size positions by risk instead of dollars. A calm stock gets more money and a jumpy one less (weight by 1/63-day volatility, capped at 2× equal weight). Judged on drawdown.
+- **R11-X3 (dropped):** futures positioning data (CFTC "Commitments of Traders") as a contrarian market-timing signal. It times whole markets rather than picking stocks, and round 9 found market timing unreliable after lags and costs.
+- The book's advice to log every trade's reason, conviction and outcome is already how the paper book and the test ledger work.
+
+The book fits Derek's macro context reading (Capital Flows) better than the stock picker.
