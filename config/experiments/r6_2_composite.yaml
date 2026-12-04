@@ -21,5 +21,5 @@ plan:
   extend_if_high: false
   stop: {kind: none}
   swap_margin: 15
-  # rebalance_days: 21            # open question for research: trade monthly instead of checking the band daily
+  rebalance_days: 21               # trade every 21 days, like the G1 periods (daily band checks churned 26x a year)
   veto: [avoid_list]               # R6-1: never buy the liquid half's most volatile, lottery-like or hottest names

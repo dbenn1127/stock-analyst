@@ -127,7 +127,7 @@ def _cmd_sweep(s, a):
 
 def _cmd_portfolio(s, a):
     from analyst import experiments
-    experiments.run_portfolio(s, a.file, a.vary, a.note, holdout=a.holdout, force=a.force)
+    experiments.run_portfolio(s, a.file, a.vary, a.note, holdout=a.holdout, force=a.force, book_for=a.book_for)
 
 
 def _cmd_holdout(s, a):
@@ -235,6 +235,8 @@ def main(argv=None) -> None:
     p.add_argument("--vary", nargs="+", help="e.g. max_positions=10,20,30 brake.enabled=true,false")
     p.add_argument("--holdout", action="store_true", help="run on the locked holdout years (one look)")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--book-for", type=int, metavar="TEST",
+                   help="log as the economics (G4) of test TEST, kind book, not counted as a new test")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_portfolio)
 
@@ -288,7 +290,7 @@ def main(argv=None) -> None:
 
     p = sub.add_parser("log", help="show the experiment log")
     p.add_argument("--last", type=int, default=25)
-    p.add_argument("--kind", choices=["screen", "setup", "model", "portfolio", "holdout"])
+    p.add_argument("--kind", choices=["screen", "setup", "model", "portfolio", "neutral", "book", "holdout"])
     p.set_defaults(fn=_cmd_log)
 
     sub.add_parser("clear-cache", help="delete cached features and labels").set_defaults(fn=_cmd_clear_cache)
