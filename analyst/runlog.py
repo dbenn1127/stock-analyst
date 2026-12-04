@@ -18,7 +18,7 @@ import pandas as pd
 
 COLUMNS = ["run_id", "time", "kind", "name", "test_no", "headline", "p_value", "bar",
            "gates_passed", "gates_total", "features", "data_version", "code_hash", "feature_code", "note", "metrics"]
-TEST_KINDS = ("screen", "setup", "model", "portfolio")
+TEST_KINDS = ("screen", "setup", "model", "portfolio", "neutral", "book")
 
 
 def _runs(settings: dict) -> Path:

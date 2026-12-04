@@ -14,6 +14,7 @@
     holdout FILE          one look at the locked holdout years
     stopcheck FILE        did the stop-loss help? stopped-out trades vs holding to the planned exit
     swapcheck FILE        did swaps help? the stock sold vs the stocks bought and the holdings kept
+    neutral SPEC          style-neutral spread of a signal (top quintile vs stocks of similar volatility and sector)
     costcheck FILE        estimated spreads of the picks (Abdi-Ranaldo, Corwin-Schultz) vs the cost model
     decay FILE            a model's top picks (or a setup's matches): excess return 1 to N days after entry
     brief                 tonight's brief: market check, picks, paper portfolio, scorecard (HTML)
@@ -154,6 +155,11 @@ def _cmd_costcheck(s, a):
     diagnostics.run_costcheck(s, a.file, a.top, a.window)
 
 
+def _cmd_neutral(s, a):
+    from analyst import neutral
+    neutral.run(s, a.spec, a.sign, a.horizon, a.start, a.select, a.log, a.note)
+
+
 def _cmd_brief(s, a):
     from analyst import brief
     brief.build(s, a.experiment, a.top, force_log=a.force_log, open_browser=a.open, as_of=a.as_of)
@@ -259,6 +265,16 @@ def main(argv=None) -> None:
     p.add_argument("--top", type=int, default=20, help="model picks per day (default 20; setups use every match)")
     p.add_argument("--window", type=int, default=21, help="trading days averaged per estimate (default 21)")
     p.set_defaults(fn=_cmd_costcheck)
+
+    p = sub.add_parser("neutral", help="style-neutral spread of a signal (R6-0); not a test unless --log")
+    p.add_argument("spec", help='feature spec, e.g. "ret:window=5" or avoid_list')
+    p.add_argument("--sign", type=float, default=1.0, help="-1 when low values are the buys")
+    p.add_argument("--horizon", type=int, default=21)
+    p.add_argument("--start", default="2008-01-01")
+    p.add_argument("--select", action="store_true", help="measure names with signal > 0.5 vs the liquid half, raw")
+    p.add_argument("--log", action="store_true", help="count it as a test in the run log")
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=_cmd_neutral)
 
     p = sub.add_parser("brief", help="tonight's brief as an HTML page")
     p.add_argument("--experiment", help="model experiment whose picks to use (default: brief.experiment in settings)")
