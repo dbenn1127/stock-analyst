@@ -921,27 +921,40 @@ expectation; nothing runs until then):**
   forecasts on its own training rows. Every ranking-set name at or above it is bought when a slot
   is free. At most 50 holdings, no minimum.
 - Equal positions of 2% of the book, no volatility scaling. Money not in stocks is held in SPY.
-- A holding is kept while it is in the top fifth of the ranking set that day, the group G1
-  measured. It is sold when it leaves, or 252 trading days after the buy decision. Checked every
-  21 trading days; four offsets as before. No cost-swap rule.
-- Avoid list blocks buys only.
+- A holding is kept at a check if it is in the top fifth of its volatility x sector bucket (the
+  group G1 measured) or its forecast still clears that year's buy bar. It is sold when both fail,
+  or at the 13th check after the buy decision (273 trading days). Checked every 21 trading days;
+  four offsets as before. No cost-swap rule. When more names clear the bar than there are free
+  slots, the highest forecasts are bought first.
+- Avoid list blocks buys only. Sector cap 30% and the leveraged-fund cap stay. The stress brake
+  is left out: with idle money in SPY it no longer lowers market exposure. Fractional shares.
 
-**Why 98, the top fifth and 252.** 98 gives about 30 holdings in a typical month, the middle of
-what Derek described. The top fifth is the only group with a measured edge. 252 is a pure
-backstop. They are picked blind and get one try.
+**Why 98, the top fifth and 273.** 98 gives about 30 names over the bar in a typical month, the
+middle of what Derek described. The top fifth is the only group with a measured edge. The time
+limit is a pure backstop, set at the 13th check so that a taxable holding is never forced out a
+few days short of one year (research's point; a reason with no result in it). They are picked
+blind and get one try. Research would not move any of them and wrote the design into the plan
+(8b8eb53) with its expectation: the stock part about +3.5% a year over the universe after costs.
 
 **Count check first (free, no returns).** One command prints only counts on real data: names
 clearing the bar per rebalance, holdings, trades per month, how long names stay in the top fifth.
-Written now: if the median holdings are under 10, or the cap of 50 binds in more than half the
-rebalances, the percentile is reset once from that check alone to give a median near 25, and
-then frozen. Nothing else may be changed after the count check.
+It also prints the same counts for bars at the 95th, 96th, 97th, 99th and 99.5th percentiles.
+Written now, exact: if at the 98th percentile the median holdings are under 10, or the cap of 50
+binds at more than half the checks, the bar becomes whichever of those six percentiles has median
+holdings closest to 25 (ties to the higher); otherwise 98 stays. Applied once, from that one run,
+then frozen. Nothing else may be changed after the count check. Holdings are inflow times how
+long names stay, so with long holds the cap may bind often even when few names clear the bar at
+each check; the check exists to show that before a test is spent.
 
 **How the one run will be read (replaces the reading rules above where they differ).**
 - Headline: the four-offset average, net of costs. "Beats" still means the average and at least
   three of four offsets.
 - Rule 6 is read on the whole book (stocks plus the SPY it parks in) against buy-and-hold SPY.
-- Research's drop rules are read on the stock part alone, per dollar invested, against the
-  equal-weight universe, so SPY parking can't blur them. Research restates them for this design.
+- Research's drop rules (restated for this design, 8b8eb53) are read against a matched blend:
+  each day, the share in stocks times the equal-weight universe plus the rest times SPY. Dropped
+  if the four books together don't beat it after costs, or are at or below zero against it after
+  2015, or costs take more than half the gain before costs. The stock part per dollar invested
+  is shown as description.
 - Economics, not a significance pass. One run. No variants of the bar, the band or the limit.
 
 **What I told Derek, for the record.** The test showed the top fifth beats similar stocks on
