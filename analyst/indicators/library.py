@@ -399,6 +399,74 @@ def news_long_horizon(p, window=21):
     return (_news(p, "months").rolling(window, min_periods=1).sum() / n.where(n > 0)).where(p.close.notna())
 
 
+# --- sector bubble signs (research R11-7, Greenwood, Shleifer & You 2019; for R9-1, used raw) -----
+def _sector_weights(p):
+    """Previous day's market cap (XBRL) as weights; 252-day average dollar volume where there's no
+    XBRL data yet (`fetch-xbrl` not run, or synthetic data)."""
+    try:
+        w = market_cap(p)
+    except SystemExit:
+        w = None
+    if w is None or not w.notna().to_numpy().any():
+        w = p.dollar_volume.rolling(252, min_periods=126).mean()
+    return w.where(p.universe).shift(1)
+
+
+def _sector_series(p, values=None):
+    """Per sector: (weighted daily return series, or the sector median of `values`), broadcast to members."""
+    sectors = p.assets["sector"].reindex(p.tickers) if p.assets is not None else pd.Series(index=p.tickers)
+    out = pd.DataFrame(np.nan, index=p.dates, columns=p.tickers, dtype="float64")
+    w = _sector_weights(p) if values is None else None
+    r = p.ret.where(p.universe)
+    for name in sectors.dropna().unique():
+        cols = (sectors == name).to_numpy()
+        if values is None:
+            ww = w.loc[:, cols].where(r.loc[:, cols].notna())
+            series = (r.loc[:, cols] * ww).sum(axis=1, min_count=1) / ww.sum(axis=1, min_count=1)
+        else:
+            series = values.loc[:, cols].where(p.universe.loc[:, cols]).median(axis=1)
+        out.loc[:, cols] = np.repeat(series.to_numpy()[:, None], cols.sum(), axis=1)
+    return out
+
+
+def _weighted_universe_ret(p):
+    w = _sector_weights(p)
+    r = p.ret.where(p.universe)
+    w = w.where(r.notna())
+    return (r * w).sum(axis=1, min_count=1) / w.sum(axis=1, min_count=1)
+
+
+@indicator(family="sector")
+def sector_runup(p, window=504):
+    """The stock's sector's value-weighted return over `window` days minus the universe's (two years:
+    the bubble screen of Greenwood, Shleifer & You). Same for every stock in a sector: use raw."""
+    sec = (1 + _sector_series(p).fillna(0)).cumprod()
+    mkt = (1 + _weighted_universe_ret(p).fillna(0)).cumprod()
+    rel = sec / sec.shift(window) - 1
+    return rel.sub(mkt / mkt.shift(window) - 1, axis=0).where(p.close.notna())
+
+
+@indicator(family="sector")
+def sector_acceleration(p, window=126):
+    """The sector's last `window`-day value-weighted return minus the `window` days before that."""
+    sec = (1 + _sector_series(p).fillna(0)).cumprod()
+    last = sec / sec.shift(window) - 1
+    return (last - last.shift(window)).where(p.close.notna())
+
+
+@indicator(family="sector")
+def sector_vol_change(p, window=63, lag=252):
+    """The sector's `window`-day volatility (value-weighted daily returns) minus its level `lag` days earlier."""
+    vol = _sector_series(p).rolling(window, min_periods=int(window * 0.66)).std()
+    return (vol - vol.shift(lag)).where(p.close.notna())
+
+
+@indicator(family="sector")
+def sector_issuance(p):
+    """Sector median of net share issuance (XBRL, last 12 months): a bubble sign when firms rush to sell stock."""
+    return _sector_series(p, share_issuance(p)).where(p.close.notna())
+
+
 # --- market-wide context --------------------------------------------------------------
 @indicator(family="market")
 def market_trend(p, window=200):
