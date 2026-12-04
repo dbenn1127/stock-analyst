@@ -162,7 +162,9 @@ def screen(day=None) -> Path:
     zone = zone.sort_values(["hints", "market_cap"], ascending=[False, True])
     out = ROOT / "screens" / f"{zone['date'].iloc[0] if len(zone) else pd.Timestamp(day).date()}.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
-    zone.round(4).to_csv(out)
+    num = zone.select_dtypes("number").columns
+    zone[num] = zone[num].round(4)
+    zone.to_csv(out)
     hinted = (zone["hints"] != "").sum()
     print(f"{len(snap):,} tickers traded; {len(zone):,} in the research zone; {hinted:,} with a situation hint.")
     print(f"Written to {out}. Commit and push it so the research thread can read it.")
