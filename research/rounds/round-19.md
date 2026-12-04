@@ -42,6 +42,7 @@ What matters is the graphics card's memory: about 8 GB runs small reading models
 - **What could sink it:** costs. If spreads there are 0.5 to 1% a round trip and holds last 30 to 40 days, costs could take most of the gain.
 - **First step (free, no result seen):** a noise-only run and a spread measurement on that half. From those two numbers I write the expected gain after costs. It gets a test only if the expected t is 2.5 or more after costs.
 - **Rules:** this is a new idea with its own test and its own place in the count. The passed model is not touched. It runs only after R9-1's delay check and book test are finished.
+- **Before any noise run is read (testing lead, 2026-12-04):** the method for estimating spreads from end-of-day prices is fixed in writing, development reruns the data checks (rules A to F) on the less-traded half, because the vendor's faults concentrate there, and the expected gain after costs is written down. Test only at an expected t of 2.5 or more.
 
 ### 2. R19-2: go smaller still (only if 1 works)
 

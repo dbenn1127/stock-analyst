@@ -12,7 +12,7 @@
 |---|---|---|---|
 | **1. Systematic** | Rule-based strategies that pass their tests: the stock-picking model (R9-1) once its two remaining checks are done, then whatever else passes. The sleeve plan (index core, ETF trend, stock picker) lives inside this bucket | Each strategy by its own pre-written test, then a live paper record | Research, development, testing |
 | **2. Options** | Two different jobs. **Income:** selling options against the index (cash-secured puts or covered calls), which has historically earned about the index's return with roughly two thirds of the swings. **Protection:** buying puts or put spreads on the index, which costs money in most years and pays in crashes | As a risk reducer against SPY, by the rule already frozen for sleeve A2. Protection is judged as insurance: what it costs a year and what it saved in the worst months | Research proposes, testing judges. Needs option price history we do not have yet |
-| **3. Researched companies** | Small companies picked by reading the business, where the upside is large against today's price and big funds can't easily buy | Forward paper record only, each pick paired with a randomly chosen similar stock, read at 12, 24 and 36 months | The company-research thread (ideas R20-x) |
+| **3. Researched companies** | Small companies picked by reading the business, where the upside is large against today's price and big funds can't easily buy | Forward paper record only, by the measure the company-research thread has written down (trial family F4): picks against its logged passes, in calendar time, with one look at 24 months for futility. See `research/companies/README.md` | The company-research thread (ideas R20-x) |
 
 ## The principle: every dollar starts in the index and has to earn its way out
 
@@ -32,7 +32,7 @@ Recommended: **Systematic 60%, Options 25%, Researched companies 15%.**
 
 **Bucket 1, systematic (ceiling 60%)**
 - Now: 0% in active strategies. All in SPY.
-- R9-1 passes the delay check and the 20-stock book test is read without tripping a drop rule: the book gets **10%**.
+- R9-1 passes the delay check and the 20-stock book test is read without tripping a drop rule, **and the book does not trail SPY after costs** (the ledger's rule 6): the book gets **10%**. If the book trails SPY after costs it gets no stand-alone rung; it can enter only as a sleeve under the frozen rules in `r14-multi-strategy.md`.
 - Not flagged at its 12-period look: **20%**. Not flagged at 24 periods: **30%**.
 - Each further strategy that passes its test enters at 10% and climbs the same way.
 - Inside this bucket the existing rule still holds: strategies that pick or time are capped at 40% of the account in total, and the vol-managed index core takes the rest if and when it passes as a risk reducer.
@@ -45,14 +45,23 @@ Recommended: **Systematic 60%, Options 25%, Researched companies 15%.**
 - Protection: a fixed yearly budget, proposed at no more than **1% of the account a year**, spent on index put spreads on a fixed calendar. It is insurance. It is expected to lose money in most years, and it is only bought if Derek wants it.
 
 **Bucket 3, researched companies (ceiling 15%)**
-- Starts when the company-research thread's rules are frozen: **5%**, in about ten positions of about 0.5% each, every pick logged with its matched control on the same day.
-- After 12 months, if the picks are ahead of their controls: **10%**. After 24 months still ahead: **15%**.
-- Behind their controls at the 24-month look: no new buys; existing positions run off.
+- Starts when the company-research thread's rules are frozen and Derek has approved them: **5%**, in about ten positions of about 0.5% each.
+- After 12 months of logged picks with the record kept as written: **10%**.
+- After the 24-month futility look, if it does not stop the trial: **15%**. If it does stop it: no new buys; existing positions run off.
+- The measure is the company thread's own (F4: picks against logged passes, in calendar time). This plan does not define a second one.
 - No single company above 1.5% of the account at cost.
 
 ## Real money
 
 Nothing in this plan authorises real money. A bucket becomes eligible for real money only when all of these are true: its strategy passed its test, or for the forward-only parts it has a 12-month paper record ahead of its benchmark or controls; a written rule says when to cut or stop it after losses (R11-4, not written yet); and Derek says go. Real money then starts at a fraction of the paper weight.
+
+## Conditions from the testing lead (2026-12-04, accepted)
+
+- **This is a deployment schedule, not a change to the combination rule.** It says how fast paper money moves. Every rung is at or below what the frozen sleeve plan allows.
+- **Ceilings are set once, now,** before the 20-stock book test or any sleeve verdict, and are never revisited because a bucket did well.
+- **A rung is time served without a red flag. It is not evidence.** A strategy with no edge at all would still be "not flagged" at its 12-period look about 78% of the time, and company picks would look fine after a year about half the time by luck. Real money never follows from a rung.
+- **The holdout look is unchanged:** one look at the sleeve combination exactly as frozen in `r14-multi-strategy.md`, at full weights, whatever rung the paper account is on. Scoring the holdout on these three-bucket weights would be a change after a sleeve result and would need Derek's approval first.
+- **Company picks are their own trial family (F4),** outside F1 to F3, and not frozen until Derek approves that thread's rules.
 
 ## What this does not change
 
