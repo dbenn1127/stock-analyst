@@ -77,6 +77,7 @@ DEFAULTS: dict = {
         "min_plateau_ratio": 0.5,      # gate 1: plateau average / best single cell
         "is_perms": 1000, "is_alpha": 0.01,           # gate 2 (article)
         "wf_perms": 200, "wf_alpha_1y": 0.05, "wf_alpha_2y": 0.01,  # gate 4 (article)
+        "power_check": True,           # testing lead: shuffle first; spend a trial only if expected_sharpe could pass
         "perms_per_bar": 3,            # testing lead: at least 3 / threshold permutations
         "max_perms": 20000,
         "shuffle": "vol",              # vol | block | plain (see analyst/factory/permute.py)

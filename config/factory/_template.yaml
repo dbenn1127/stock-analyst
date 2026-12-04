@@ -17,6 +17,12 @@ grid:                        # one or two parameters, at least 3 values each, wi
   lookback: [50, 100, 150, 200, 250]
   band: [0.0, 0.01, 0.02]
 fixed: {}                    # parameters not swept
+expected_sharpe: 1.0         # REQUIRED: the Sharpe (per year, after costs) you expect at the middle of the
+                             # plateau on the 4 development years, written BEFORE the run. The factory first
+                             # shuffles the history to see what luck alone produces; if this number could not
+                             # beat that, the idea is "not testable here" and costs no trial. Be honest: an
+                             # inflated number just spends a trial on a test the idea cannot pass.
 # optional:
 # priority: 10               # lower runs first when more specs wait than fit in a night (default 50)
 # shuffle: vol               # vol (default) | block | plain; part of the frozen spec, name it before the run
+# expected_basis: >         # optional free text: where the expected number comes from

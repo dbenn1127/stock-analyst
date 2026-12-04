@@ -250,6 +250,9 @@ def _cmd_factory(s, a):
         print(f"{fam} factory trial(s) so far; the next needs p < {gates.sidak(fam + 1):.4f}")
         for r in gates.all_results(s):
             print(f"  {r['id']:28s} {r['verdict']}: {r['reason'][:110]}")
+            if r["verdict"] == "not testable here":
+                print(f"  {'':28s} rule {r['spec']['rule']} on {', '.join(r['spec']['tickers'])}: expected Sharpe "
+                      f"{r['power']['expected']:.2f}, needed {r['power']['needed']:.2f} ({r['power']['shuffles']} shuffles)")
         print(f"Queued: {', '.join(x['id'] for x in todo) or 'nothing'}")
         for n in notes:
             print("Note:", n)

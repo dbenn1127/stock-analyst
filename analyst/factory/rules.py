@@ -178,10 +178,16 @@ def _nyse_holidays(start, end) -> pd.DatetimeIndex:
     return NYSE().holidays(start, end)
 
 
+_MONTH_CACHE: dict = {}
+
+
 def month_position(dates: pd.DatetimeIndex) -> tuple[np.ndarray, np.ndarray]:
     """For each date: (trading days left in its month after it, its trading-day number in the
     month), counted from the calendar (weekdays minus regular NYSE holidays). Nothing here
     looks at later rows of the price data, so it is known on the day itself."""
+    key = (dates[0], dates[-1], len(dates))
+    if key in _MONTH_CACHE:      # the calendar is rebuilt thousands of times in a shuffle test otherwise
+        return _MONTH_CACHE[key]
     first = dates.min().to_period("M").start_time
     last = dates.max().to_period("M").end_time.normalize()
     sessions = pd.bdate_range(first, last).difference(_nyse_holidays(first, last))
@@ -189,7 +195,10 @@ def month_position(dates: pd.DatetimeIndex) -> tuple[np.ndarray, np.ndarray]:
     number = pd.Series(1, index=sessions).groupby(month).cumsum()
     total = pd.Series(1, index=sessions).groupby(month).transform("sum")
     pos = np.clip(sessions.searchsorted(dates, side="right") - 1, 0, None)   # last session on or before the date
-    return (total.to_numpy() - number.to_numpy())[pos], number.to_numpy()[pos]
+    if len(_MONTH_CACHE) > 16:
+        _MONTH_CACHE.clear()
+    _MONTH_CACHE[key] = (total.to_numpy() - number.to_numpy())[pos], number.to_numpy()[pos]
+    return _MONTH_CACHE[key]
 
 
 def month_end(bars: Bars, last_days: int, first_days: int = 0) -> np.ndarray:

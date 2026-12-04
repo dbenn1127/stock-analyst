@@ -40,7 +40,7 @@ def load_specs(settings: dict) -> list[dict]:
 # every setting that can change a verdict; frozen with each trial (testing lead, 2026-12-04)
 GATE_KEYS = ("warmup_days", "train_years", "step_days", "cost_bps", "min_sharpe", "min_positive_share",
              "min_plateau_ratio", "is_perms", "is_alpha", "wf_perms", "wf_alpha_1y", "wf_alpha_2y", "perms_per_bar",
-             "max_perms", "shuffle", "block_days", "wf_min_sharpe", "wf_min_profit_factor")
+             "max_perms", "shuffle", "block_days", "wf_min_sharpe", "wf_min_profit_factor", "power_check")
 
 
 def gate_config_hash(settings: dict) -> str:
@@ -56,7 +56,10 @@ def previous_gate_config(settings: dict) -> str | None:
 
 
 def spec_hash(spec: dict) -> str:
-    return store.stable_hash({k: spec.get(k) for k in SPEC_FIELDS})[:10]
+    frozen = {k: spec.get(k) for k in SPEC_FIELDS}
+    if spec.get("expected_sharpe") is not None:   # added 2026-12-04; older specs keep their hash
+        frozen["expected_sharpe"] = spec["expected_sharpe"]
+    return store.stable_hash(frozen)[:10]
 
 
 def results_dir(settings: dict) -> Path:
@@ -79,6 +82,10 @@ def validate(spec: dict, settings: dict, reg: pd.DataFrame | None) -> list[str]:
     for k in ("id", "title", "idea", "edge", "who_loses", "rule", "tickers", "grid"):
         if not spec.get(k):
             problems.append(f"missing '{k}'")
+    exp = spec.get("expected_sharpe")
+    if settings["factory"]["power_check"] and not (isinstance(exp, (int, float)) and not isinstance(exp, bool)):
+        problems.append("missing 'expected_sharpe': the development-window Sharpe research expects, written before the run "
+                        "(needed for the power check)")
     if spec.get("rule") == "random_entry":
         problems.append("random_entry is for the size check only")
     if spec.get("rule") not in RULES:
@@ -113,6 +120,24 @@ def n_perms(base: int, threshold: float, cfg: dict) -> int:
     return int(min(cfg["max_perms"], max(base, math.ceil(cfg["perms_per_bar"] / threshold))))
 
 
+def needed_to_pass(null: list[float], threshold: float) -> float:
+    """The smallest real result that would get p below `threshold` against these shuffled results.
+    p = (shuffles at or above the real result + 1) / (shuffles + 1)."""
+    n = len(null)
+    max_beats = math.ceil(threshold * (n + 1) - 1 - 1e-9) - 1
+    if max_beats < 0:
+        return float("inf")
+    return float(sorted(null, reverse=True)[max_beats])
+
+
+def _perm_result(real: float, null: list[float], threshold: float) -> dict:
+    """Gate result against shuffles that were already run (the power check's)."""
+    beats = int(sum(v >= real for v in null))
+    p = (beats + 1) / (len(null) + 1)
+    return {"p": p, "beats": beats, "perms": len(null), "planned": len(null), "stopped_early": False,
+            "threshold": threshold, "pass": p < threshold, "real": real, "values": [round(float(x), 4) for x in null]}
+
+
 def _perm_test(real: float, n: int, threshold: float, one, rng, label: str) -> dict:
     """Run up to n shuffles; stop early once more of them beat the real result than a pass allows."""
     allowed = threshold * (n + 1) - 1  # p = (beats + 1) / (n + 1) must stay below threshold
@@ -141,6 +166,8 @@ def run_spec(settings: dict, panel, spec: dict, reg: pd.DataFrame, seed: int = 0
     res = {"id": spec["id"], "spec_hash": spec_hash(spec), "spec": {k: spec.get(k) for k in SPEC_FIELDS},
            "time": f"{datetime.now():%Y-%m-%d %H:%M}", "data_version": panel.version, "code_hash": runlog.code_hash(),
            "gates": {}, "verdict": "", "reason": ""}
+    if spec.get("expected_sharpe") is not None:
+        res["spec"]["expected_sharpe"] = spec["expected_sharpe"]
     if problems:
         res.update(verdict="not run", reason="; ".join(problems))
         _save(settings, res)
@@ -182,6 +209,37 @@ def run_spec(settings: dict, panel, spec: dict, reg: pd.DataFrame, seed: int = 0
     def dev_scores(b, cost_bps=cost):
         return engine.sharpe(engine.grid_returns(b, spec["rule"], combos, cost_bps)[:, win])
 
+    def shuffled(r):
+        return engine.choose(dev_scores(permute(dev, warm, dev_end, r, mode, block)), shape)[1]
+
+    # power check (testing lead, 2026-12-04): run the gate-2 shuffles BEFORE looking at the real
+    # history. They show how good a result luck alone produces here. If the Sharpe research wrote
+    # down beforehand could not beat that, the idea is "not testable here" and no trial is spent.
+    thr2 = min(cfg["is_alpha"], bar)
+    null = None
+    if cfg["power_check"]:
+        n2 = n_perms(cfg["is_perms"], thr2, cfg)
+        null = []
+        for k in range(n2):
+            null.append(shuffled(rng))
+            if k and k % 200 == 0:
+                print(f"  power check: {k}/{n2} shuffles", flush=True)
+        need = needed_to_pass(null, thr2)
+        expected = float(spec["expected_sharpe"])
+        res["power"] = {"needed": need, "expected": expected, "shuffles": n2, "threshold": thr2,
+                        "luck_median": float(np.median(null))}
+        print(f"Power check: luck alone gives a Sharpe of {np.median(null):.2f} typically and {need:.2f} at the level "
+              f"needed to pass; research expects {expected:.2f}.", flush=True)
+        if expected < need:
+            res.pop("family")       # no trial was spent
+            res.update(verdict="not testable here",
+                       reason=f"to beat luck on this window a development Sharpe of {need:.2f} is needed; research "
+                              f"expected {expected:.2f}. The real history was not looked at and no trial was spent.",
+                       null_values=[round(float(x), 4) for x in null], minutes=round((time.time() - t0) / 60, 1))
+            _save(settings, res)
+            print(f"Verdict: not testable here. {res['reason']}", flush=True)
+            return res
+
     scores = dev_scores(dev)
     pc = engine.plateau_check(scores, shape, cfg["min_positive_share"], cfg["min_plateau_ratio"])
     scores2x = dev_scores(dev, 2 * cost)
@@ -198,10 +256,10 @@ def run_spec(settings: dict, panel, spec: dict, reg: pd.DataFrame, seed: int = 0
     if not g1_pass:
         return _finish(settings, res, "rejected at gate 1", res["gates"]["g1"]["why"], log, t0)
 
-    # gate 2: in-sample permutation test, whole sweep rerun on every shuffle
-    thr2 = min(cfg["is_alpha"], bar)
-    g2 = _perm_test(pc["chosen_value"], n_perms(cfg["is_perms"], thr2, cfg), thr2,
-                    lambda r: engine.choose(dev_scores(permute(dev, warm, dev_end, r, mode, block)), shape)[1], rng, "gate 2")
+    # gate 2: in-sample permutation test, whole sweep rerun on every shuffle (the power check's
+    # shuffles are reused: they were run without sight of the real result)
+    g2 = (_perm_result(pc["chosen_value"], null, thr2) if null is not None else
+          _perm_test(pc["chosen_value"], n_perms(cfg["is_perms"], thr2, cfg), thr2, shuffled, rng, "gate 2"))
     res["gates"]["g2"] = g2
     print(f"Gate 2: {'PASS' if g2['pass'] else 'FAIL'}: p = {g2['p']:.4f} from {g2['perms']} shuffles "
           f"(needs < {thr2:.4f})", flush=True)

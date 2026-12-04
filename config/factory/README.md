@@ -7,6 +7,20 @@ Develop Trading Strategies 24/7", with this repo's own engine in place of the pa
 The division of labour is the article's: **people and Claude decide what to test; deterministic
 code does every calculation.** No number on the dashboard or in the brief is typed by anyone.
 
+## What it is for (learned on the first real run, 2026-12-04)
+
+The luck tests need a lot of independent bets. On four years of daily prices, luck alone
+produces a Sharpe near 1.0 often enough that a strategy has to beat that to pass. Short-hold
+ideas that trade often can; slow ideas (trend following, rotation, volatility targeting) score
+about 0.7 even when they are real, so the factory cannot tell them from luck. Slow ideas are
+therefore parked here (`_parked-*.yaml`). That kind of idea is judged through sleeves A and B
+under the risk-tool rules in `testing/LEDGER.md` (smaller drops without giving up much Sharpe).
+
+**Power check.** Every spec states `expected_sharpe`, written before the run. The factory
+shuffles the history first, without looking at the real result, to see what luck produces on
+that instrument and window. If the expected Sharpe could not beat it, the idea is marked
+"not testable here": no trial is spent and the real history stays unseen.
+
 ## The loop
 
 1. **Idea.** A spec file in this folder (copy `_template.yaml`). It must say what the strategy

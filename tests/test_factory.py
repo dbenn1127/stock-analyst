@@ -127,7 +127,7 @@ def _run(tmp_path, bars, spec, monkeypatch, size_ok=True, **cfg):
 
 
 SPEC = {"id": "t1", "title": "t", "idea": "i", "edge": "e", "who_loses": "w", "rule": "tsmom", "tickers": ["T0"],
-        "grid": {"lookback": [1, 2, 3, 5, 8], "threshold": [-0.002, 0.0, 0.002]}}
+        "grid": {"lookback": [1, 2, 3, 5, 8], "threshold": [-0.002, 0.0, 0.002]}, "expected_sharpe": 3.0}
 
 
 def test_planted_momentum_passes_all_gates_and_is_logged(tmp_path, monkeypatch):
@@ -163,7 +163,7 @@ def test_a_pass_on_a_flagged_instrument_is_held(tmp_path, monkeypatch):
 def test_beating_luck_is_not_beating_holding(tmp_path, monkeypatch):
     # strong uptrend plus weak planted momentum: the timing rule may pass, but holding earns more
     bars = make_bars(n=2600, ar=0.25, drift=0.004, seed=5)
-    _, res = _run(tmp_path, bars, SPEC, monkeypatch, cost_bps=1)
+    _, res = _run(tmp_path, bars, SPEC, monkeypatch, cost_bps=1, power_check=False)
     if "walk_forward" in res:
         wf = res["walk_forward"]
         trails = wf["summary"]["cagr"] < wf["buy_hold"]["cagr"] and wf["summary"]["sharpe"] < wf["buy_hold"]["sharpe"]
@@ -298,7 +298,9 @@ def test_every_spec_in_the_repo_is_valid():
     specs = gates.load_specs(settings)
     assert len({s["id"] for s in specs}) == len(specs) >= 3
     for spec in specs:
-        assert gates.validate(spec, settings, None) == [], spec["id"]
+        # specs written before the power check have no expected_sharpe; they can't run until it is added
+        problems = [p for p in gates.validate(spec, settings, None) if "expected_sharpe" not in p]
+        assert problems == [], spec["id"]
 
 
 def test_month_end_counts_days_from_the_calendar():
@@ -317,3 +319,50 @@ def test_month_end_counts_days_from_the_calendar():
     # a date missing from the price data (a halt) does not shift the count
     left2, _ = month_position(dates.delete(2))
     assert list(left2[:4]) == [4, 3, 1, 0]
+
+
+def test_power_check_spends_no_trial_on_an_idea_that_could_not_pass(tmp_path, monkeypatch):
+    bars = make_bars(n=2600, ar=0.25, drift=0.0, seed=5)        # a real planted edge, but research expects little
+    settings, res = _run(tmp_path, bars, dict(SPEC, id="weak", expected_sharpe=0.3), monkeypatch, cost_bps=1)
+    assert res["verdict"] == "not testable here" and res["gates"] == {} and "sweep" not in res
+    assert res["power"]["needed"] > 0.3 and gates.family_count(settings) == 0
+    assert not (tmp_path / "runs" / "factory" / "trials.csv").exists()
+    # with an honest expectation the same idea runs, and gate 2 reuses the power check's shuffles
+    _, res2 = _run(tmp_path, bars, dict(SPEC, id="strong"), monkeypatch, cost_bps=1)
+    assert res2["verdict"] == "passed all 4 gates" and res2["family"]["trial"] == 1
+    assert res2["gates"]["g2"]["perms"] == res2["power"]["shuffles"] and not res2["gates"]["g2"]["stopped_early"]
+    assert res2["power"]["needed"] == pytest.approx(gates.needed_to_pass(res2["gates"]["g2"]["values"], 0.01), abs=1e-3)
+
+
+def test_power_check_needs_an_expectation_written_down(tmp_path, monkeypatch):
+    bars = make_bars(n=2600, seed=7)
+    spec = {k: v for k, v in SPEC.items() if k != "expected_sharpe"}
+    settings, res = _run(tmp_path, bars, dict(spec, id="t9"), monkeypatch)
+    assert res["verdict"] == "not run" and "expected_sharpe" in res["reason"] and gates.family_count(settings) == 0
+    assert gates.spec_hash(spec) != gates.spec_hash(SPEC)         # the expectation is part of the frozen spec
+
+
+def test_needed_to_pass_matches_the_p_value_rule():
+    null = list(np.linspace(0, 1, 999))
+    need = gates.needed_to_pass(null, 0.01)
+    assert gates._perm_result(need + 1e-6, null, 0.01)["pass"] and not gates._perm_result(need, null, 0.01)["pass"]
+    assert gates.needed_to_pass(null[:50], 0.01) == float("inf")      # too few shuffles to ever reach p < 1%
+
+
+def test_a_not_testable_idea_coming_back_under_a_new_id_is_flagged(tmp_path, monkeypatch):
+    import yaml
+    from analyst.factory import run
+
+    bars = make_bars(n=2600, ar=0.25, drift=0.0, seed=5)
+    settings, res = _run(tmp_path, bars, dict(SPEC, id="weak", expected_sharpe=0.3), monkeypatch, cost_bps=1)
+    assert res["verdict"] == "not testable here"
+    folder = tmp_path / "config" / "factory"
+    folder.mkdir(parents=True)
+    (folder / "weak2.yaml").write_text(yaml.safe_dump(dict(SPEC, id="weak2", expected_sharpe=9.0)))
+    (folder / "other.yaml").write_text(yaml.safe_dump(dict(SPEC, id="other", tickers=["T1"])))
+    todo, notes = run.queue(settings)
+    assert {x["id"] for x in todo} == {"other"}                      # weak2 is held, not run
+    assert len(notes) == 1 and notes[0].startswith("weak2 uses the same rule and tickers as weak")
+    (folder / "weak2.yaml").write_text(yaml.safe_dump(dict(SPEC, id="weak2", expected_sharpe=9.0, testing_cleared=True)))
+    todo, notes = run.queue(settings)
+    assert {x["id"] for x in todo} == {"weak2", "other"} and notes == []

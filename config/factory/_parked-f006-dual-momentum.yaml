@@ -1,3 +1,7 @@
+# PARKED 2026-12-04 (Derek's decision, testing lead's ruling): a slow idea. On daily prices the factory's luck test
+# needs a development Sharpe near 1.0, and a real slow rule sits near 0.7, so it cannot be judged here. Not a
+# separate trial anywhere: sleeves A (vol target) and B (trend) stand for this kind of idea under the ledger's
+# risk-tool rules. Kept for reference; the leading underscore keeps it out of the queue.
 id: f006-dual-momentum
 title: Hold whichever of US stocks, foreign stocks or bonds has done best, or cash
 idea: >
