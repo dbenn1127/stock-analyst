@@ -31,3 +31,7 @@ These are logged for description. They are not added to the three pre-registered
 |---|---|---|
 | Buy companies that start paying a dividend | Michaely, Thaler, Womack 1995; Boehme and Sorescu 2002 | The later study shows the drift vanishes when big companies are weighted properly and isn't stable across periods: likely chance |
 | Buying activist targets after the 13D as a backtest | Brav et al.; Chabakauri, Fos, Jiang 2024 | Most of the move is before or on the filing day. By the speed rule it belongs in the live log, not a backtest |
+
+## Decision recorded (Derek, 2026-12-04)
+
+Sleeve A2 keeps its frozen rule: it is judged on the Cboe index history, not on the PBP fund. The sleeve waits until development can get that history from Derek's machine. Nothing about PBP against SPY is to be run or printed for a verdict.
