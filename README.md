@@ -166,6 +166,15 @@ The more flexible kinds tend to fit noise when the signal is weak, so compare th
 
 Write a one-line `hypothesis:` for each experiment. It's one of the gates.
 
+**Exit rules per strategy.** A model experiment can carry its own exit rules in a `plan:` block. They override `portfolio:` in the settings for that experiment's portfolio runs, stop check and brief; `--vary` still overrides both.
+
+```yaml
+plan:
+  stop: {kind: atr, atr: 4}   # or {kind: none} to hold to the planned exit
+  hold_rank: 60               # buy/hold gap: a holding still ranked in the day's top 60 can't be swapped out
+  hold_days: 10
+```
+
 ## Real data
 
 Prices come from **EODHD** ($19.99/month, EOD Historical Data — All World plan): US stocks and ETFs from 2005 on, including companies that later delisted. Macro data comes from **FRED** and sector labels from **SEC EDGAR**, both free.

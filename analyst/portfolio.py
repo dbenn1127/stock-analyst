@@ -64,6 +64,38 @@ def _cfg(settings: dict, overrides: dict | None = None) -> dict:
     return cfg
 
 
+PLAN_KEYS = {"hold_days", "hold_rank", "swap_margin", "max_swaps_per_day", "min_days_before_swap",
+             "extend_if_high", "exit_conviction", "min_conviction"}
+
+
+def plan_overrides(exp: dict) -> dict:
+    """Portfolio settings from an experiment's `plan:` block, so each strategy carries its own exit rules.
+
+        plan:
+          stop: {kind: atr, atr: 4}   # or {kind: none}: hold to the planned exit
+          hold_rank: 60               # protect a holding from swaps while it ranks in the top 60
+          hold_days: 10
+
+    Order of precedence: settings.yaml, then the plan, then --vary / --set on the command line.
+    """
+    plan = exp.get("plan") or {}
+    unknown = set(plan) - PLAN_KEYS - {"stop"}
+    if unknown:
+        raise SystemExit(f"{exp.get('name')}: unknown plan setting(s) {sorted(unknown)}; "
+                         f"use stop, {', '.join(sorted(PLAN_KEYS))}")
+    out = {k: plan[k] for k in PLAN_KEYS if k in plan}
+    stop = plan.get("stop")
+    if stop is not None:
+        kind = stop.get("kind", "atr") if isinstance(stop, dict) else "atr"
+        if kind == "none":
+            out["stop_atr"] = None
+        elif kind == "atr":
+            out["stop_atr"] = float(stop.get("atr", 2.0) if isinstance(stop, dict) else stop)
+        else:
+            raise SystemExit(f"{exp.get('name')}: stop kind must be atr or none (got {kind})")
+    return out
+
+
 def _stress(panel, brake: dict) -> np.ndarray:
     """True on days the macro data shows stress: VIX curve inverted or credit spreads jumping."""
     out = np.zeros(len(panel.dates), dtype=bool)
@@ -84,6 +116,9 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
     lo_mult, hi_mult = cfg["vol_scale"]
     exit_conv = cfg.get("exit_conviction")
     brake = cfg["brake"]
+    stop_atr = cfg.get("stop_atr")
+    stop_mult = float(stop_atr) if stop_atr is not None else np.inf  # None: no stop, hold to the planned exit
+    hold_rank = cfg.get("hold_rank")
 
     dates = panel.dates
     tickers = panel.tickers.to_numpy()
@@ -212,8 +247,13 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
         chosen = cands[:max(0, free)]
         rest = cands[max(0, free):]
         min_age = int(cfg.get("min_days_before_swap", 0))
+        if hold_rank:  # buy/hold gap: a holding still ranked in the top `hold_rank` can't be swapped out
+            rank_today = {j: r for r, j in enumerate(cj[order], start=1)}
+            protected = {j for j in book if rank_today.get(j, np.inf) <= hold_rank}
+        else:
+            protected = set()
         keep = sorted((today.get(j, 0.0), j) for j, h in book.items()
-                      if j not in exits and d - h.entry_di >= min_age)
+                      if j not in exits and j not in protected and d - h.entry_di >= min_age)
         swaps = 0
         for j_new, c_new in rest:
             if swaps >= cfg["max_swaps_per_day"] or not keep:
@@ -256,7 +296,7 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
             shares = int(target // C[d, j])
             if shares <= 0:
                 continue
-            pending_buys.append((j, shares, cfg["stop_atr"] * atr_abs[d, j], conv))
+            pending_buys.append((j, shares, stop_mult * atr_abs[d, j], conv))
             avail -= shares * C[d, j]
             if sec is not None:
                 sector_val[sec] = sector_val.get(sec, 0.0) + shares * C[d, j]
@@ -289,7 +329,7 @@ def _orders_table(sells, buys, book, tickers, Cf, C, d, sectors, conv_today: dic
         price = float(C[d, j])
         rows.append({"action": "BUY", "ticker": tickers[j], "shares": int(shares), "est. price": round(price, 2),
                      "est. value": round(shares * price), "reason": "new idea", "conviction": conv,
-                     "stop": round(price - stop_dist, 2), "sector": sectors[j] or ""})
+                     "stop": round(price - stop_dist, 2) if np.isfinite(stop_dist) else np.nan, "sector": sectors[j] or ""})
     return pd.DataFrame(rows)
 
 
@@ -319,7 +359,7 @@ def _holdings_table(book, Cf, d, equity, dates) -> pd.DataFrame:
         rows.append({"ticker": h.ticker, "shares": h.shares, "entry date": dates[h.entry_di].date(),
                      "entry": round(h.entry_price, 2), "last": round(Cf[d, j], 2), "value": round(value),
                      "weight": round(value / equity, 4), "gain": round(value / h.cost_basis - 1, 4),
-                     "stop": round(h.stop, 2), "conviction": h.conviction, "sector": h.sector or "",
+                     "stop": round(h.stop, 2) if np.isfinite(h.stop) else np.nan, "conviction": h.conviction, "sector": h.sector or "",
                      "leveraged/inverse": "yes" if h.leveraged else ""})
     return pd.DataFrame(rows).sort_values("value", ascending=False) if rows else pd.DataFrame()
 

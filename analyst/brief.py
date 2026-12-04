@@ -27,7 +27,7 @@ from analyst.experiments import load_experiment
 from analyst.features import clear_memo
 from analyst.indicators import parse_spec
 from analyst.labels import compute_labels
-from analyst.portfolio import _cfg, _stress, simulate
+from analyst.portfolio import _cfg, _stress, plan_overrides, simulate
 
 
 
@@ -70,7 +70,7 @@ def build(settings: dict, experiment: str | None = None, top_n: int | None = Non
 
     print("Paper portfolio and scorecard...")
     log = live.load_log(settings, panel, exp["name"], ver)
-    sim = simulate(panel, labels, log, settings) if len(log) else None
+    sim = simulate(panel, labels, log, settings, plan_overrides(exp)) if len(log) else None
     card = live.scorecard(log, panel, labels)
     clear_memo()
     gc.collect()

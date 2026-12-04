@@ -125,8 +125,9 @@ def verdict(m: dict) -> str:
 def report(exp_name: str, overrides: dict, settings: dict, m: dict, exits: pd.DataFrame, out: pd.DataFrame,
            hold_days: int, sim_metrics: dict) -> str:
     stop_atr = overrides.get("stop_atr", settings["portfolio"]["stop_atr"])
+    stop_text = "No stop" if stop_atr is None else f"Stop {stop_atr} ATR below entry"
     lines = [f"# Stop check: {exp_name}", "",
-             f"Stop {stop_atr} ATR below entry, planned hold {hold_days} days, "
+             f"{stop_text}, planned hold {hold_days} days, "
              f"{sim_metrics.get('start')} to {sim_metrics.get('end')}. Not counted as a test in the run log.", "",
              f"**{verdict(m)}**", ""]
     if m.get("stopouts"):
@@ -174,7 +175,7 @@ def run(settings: dict, path: str, overrides: list[str] | None = None) -> dict:
     variants = _parse_vary(overrides)
     if len(variants) != 1:
         raise SystemExit("stopcheck takes one setting per key, e.g. --set stop_atr=3")
-    ov = variants[0]
+    ov = {**portfolio.plan_overrides(exp), **variants[0]}
     panel, labels, hstart = _context(settings)
     print("Scoring every test day (walk-forward)...")
     pred = walk_forward(panel, labels, hstart, exp)

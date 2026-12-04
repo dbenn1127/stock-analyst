@@ -73,3 +73,28 @@ def test_more_positions_means_smaller_slots(panel, settings, pred):
     many = simulate(panel, labels, pred, settings, {"max_positions": 15})
     avg = lambda s: s.trades.loc[s.trades["side"] == "buy", "value"].mean()  # noqa: E731
     assert avg(few) > avg(many)
+
+
+def test_plan_block_sets_exit_rules():
+    from analyst.portfolio import plan_overrides
+    assert plan_overrides({"plan": {"stop": {"kind": "none"}, "hold_rank": 60}}) == {"stop_atr": None, "hold_rank": 60}
+    assert plan_overrides({"plan": {"stop": {"kind": "atr", "atr": 4}}}) == {"stop_atr": 4.0}
+    assert plan_overrides({}) == {}
+    with pytest.raises(SystemExit):
+        plan_overrides({"name": "x", "plan": {"stopp": 3}})
+
+
+def test_no_stop_means_no_stop_exits(panel, settings, pred):
+    labels = compute_labels(panel)
+    sim = simulate(panel, labels, pred, settings, {"stop_atr": None})
+    assert (sim.trades["reason"] != "stop").all()
+    tight = simulate(panel, labels, pred, settings, {"stop_atr": 0.5})
+    assert (tight.trades["reason"] == "stop").any()
+
+
+def test_hold_rank_cuts_swaps(panel, settings, pred):
+    labels = compute_labels(panel)
+    count = lambda sim: int((sim.trades["reason"] == "swapped out").sum())  # noqa: E731
+    base = simulate(panel, labels, pred, settings, {"max_positions": 5})
+    gap = simulate(panel, labels, pred, settings, {"max_positions": 5, "hold_rank": 15})
+    assert count(gap) < count(base)

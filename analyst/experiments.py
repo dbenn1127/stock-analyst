@@ -400,9 +400,10 @@ def run_portfolio(settings: dict, path: str, vary: list[str] | None = None, note
     print("Scoring every test day (walk-forward)...")
     pred = walk_forward(panel, labels, hstart, exp, holdout)
     variants = _parse_vary(vary)
+    plan = portfolio.plan_overrides(exp)
     results = []
     for ov in variants:
-        sim = portfolio.simulate(panel, labels, pred, settings, ov)
+        sim = portfolio.simulate(panel, labels, pred, settings, {**plan, **ov})
         m = sim.metrics
         test_no = 0 if holdout else runlog.tests_so_far(settings) + 1
         bar = settings["gates"]["alpha"] if holdout else sidak_alpha(settings["gates"]["alpha"], test_no)
@@ -422,7 +423,7 @@ def run_portfolio(settings: dict, path: str, vary: list[str] | None = None, note
             tables["Exits by reason ($)"] = exits.round(0)
         res = Result("holdout" if holdout else "portfolio", name, headline, m["p"], bar, test_no, gates,
                      {k: v for k, v in m.items() if k != "regimes"}, tables, pred.attrs["features"],
-                     {**exp, "portfolio_overrides": ov, "portfolio_settings": sim.params})
+                     {**exp, "portfolio_overrides": {**plan, **ov}, "portfolio_settings": sim.params})
 
         def write_extra(out, sim=sim):
             portfolio.charts(sim, out / "portfolio.png")
