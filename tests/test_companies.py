@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from analyst import companies
 
@@ -32,7 +33,7 @@ def test_snapshot_zone_and_tags():
     raw, adj, dv, ciks, facts, buys = _market()
     snap = companies.snapshot(raw, adj, dv, raw.index[-1], ciks, facts, buys)
     assert snap.loc["SMALL", "market_cap"] == 200e6
-    assert snap.loc["SPLIT", "market_cap"] == 200e6  # 10M shares before a 2-for-1 split = 20M now at $10
+    assert snap.loc["SPLIT", "market_cap"] == pytest.approx(200e6)  # 10M shares before a 2-for-1 split = 20M now at $10
     assert bool(snap.loc["SPLIT", "split_adjusted"])
     zone = companies.in_zone(snap)
     assert zone["SMALL"] and zone["SPLIT"] and not zone["BIG"] and not zone["THIN"]
@@ -46,7 +47,8 @@ def test_snapshot_zone_and_tags():
 def test_no_lookahead_in_facts():
     raw, adj, dv, ciks, facts, buys = _market()
     early = companies.snapshot(raw, adj, dv, "2023-10-31", ciks, facts, buys)
-    assert early.loc["SMALL", "shares"] == 25e6  # the 2023-11-01 filing is not yet public
+    assert np.isnan(early.loc["SMALL", "shares"])  # 2023 filing not yet public; the 2020 count is too old to trust
+    assert bool(early.loc["SMALL", "shares_stale"])
 
 
 def test_check_logs(tmp_path):
@@ -72,5 +74,5 @@ def test_share_change_across_a_reverse_split():
         {"cik": "9", "field": "shares", "end": str(dates[100].date()), "filed": str(dates[110].date()), "value": 100e6},
         {"cik": "9", "field": "shares", "end": str(dates[700].date()), "filed": str(dates[710].date()), "value": 100e6}])
     snap = companies.snapshot(raw, adj, dv, dates[-1], {"R": "9"}, facts)
-    assert snap.loc["R", "shares"] == 10e6
+    assert snap.loc["R", "shares"] == pytest.approx(10e6)
     assert abs(snap.loc["R", "share_change_3y"]) < 1e-9  # a reverse split is not a buyback

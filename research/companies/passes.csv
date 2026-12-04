@@ -5,3 +5,11 @@ P-0003,2026-12-04,RLMD,1553643,Relmada Therapeutics,insider cluster,3.87,triage,
 P-0004,2026-12-04,ANIX,715446,Anixa Biosciences,insider cluster,2.55,triage,"pre-revenue biotech at about 6x book; lottery profile",claude-opus-5-5,1,737892,1.0
 P-0005,2026-12-04,TENX,34956,Tenax Therapeutics,insider cluster,1.40,triage,"loss-making biotech, share count nearly doubled in 3 years",claude-opus-5-5,1,3943014,0.5
 P-0006,2026-12-04,DUOT,1396536,Duos Technologies,insider cluster,2.91,triage,"share count up about 370% in 3 years; heavy dilution history fails the red-flag check",claude-opus-5-5,1,5838108,0.5
+P-0007,2026-12-04,TIPT,1393726,Tiptree,"cash-rich, below book after asset sale",17.19,writeup,"low risk but weighted upside about +13% < 30%; idea if a special dividend or tender comes while discount > 25%",claude-opus-5-5,1,4542398,0.5
+P-0008,2026-12-04,ATNI,879585,ATN International,"below book, asset sale, unused buyback",27.31,writeup,"weighted about +32% but bull/bear 2.4 < 3; minority interests unverified; revisit on buybacks or 2027 guidance",claude-opus-5-5,1,2552756,0.5
+P-0009,2026-12-04,PRAA,1185348,PRA Group,below book,10.79,triage,"debt about 3.5x equity and collections softening after a bad miss; leverage makes the bear case near total loss",claude-opus-5-5,1,9266424,0.5
+P-0010,2026-12-04,MNR,1980088,Mach Natural Resources,insider cluster,7.81,triage,"oil and gas partnership: a commodity bet, distribution just cut to $0.22; no business mispricing to read",claude-opus-5-5,1,9091099,0.5
+P-0011,2026-12-04,LMB,1606163,Limbach,insider cluster,58.14,triage,"good HVAC contractor but about 3.3x book and guidance leans on acquisitions; not cheap",claude-opus-5-5,1,11741709,0.5
+P-0012,2026-12-04,BWFG,1505732,Bankwell Financial,insider cluster,67.69,triage,"well-run bank at about 1.6x book: fairly priced, no asymmetry",claude-opus-5-5,1,4611741,0.5
+P-0013,2026-12-04,MCFT,1638290,MasterCraft Boat,insider cluster,21.68,triage,"cyclical boat maker on depressed earnings; small insider buys; outcome rides the boat cycle, not a mispricing",claude-opus-5-5,1,4253953,0.5
+P-0014,2026-12-04,VFF,1584549,Village Farms,insider cluster,2.43,triage,"cannabis exposure makes it a regulatory binary; story stock profile",claude-opus-5-5,1,2537665,0.5
