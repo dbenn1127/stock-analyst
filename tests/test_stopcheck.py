@@ -32,14 +32,14 @@ def _stopped_trade(panel, settings):
 def test_held_price_is_the_open_after_the_planned_period(panel, settings):
     ticker, di, sim = _stopped_trade(panel, settings)
     hold = int(settings["labels"]["horizon"])
-    out = stop_outcomes(panel, sim.trades, hold)
+    out = stop_outcomes(panel, sim.trades, hold + 1)
     assert len(out) == 1
     row = out.iloc[0]
     entry_di = di + 1
     planned = entry_di + hold + 1
     assert pd.Timestamp(row["entry_date"]) == panel.dates[entry_di]
-    if row["how"] == "held to plan":
-        assert pd.Timestamp(row["planned_exit"]) == panel.dates[planned]
+    if row["how"] == "held":
+        assert pd.Timestamp(row["held_exit"]) == panel.dates[planned]
         assert np.isclose(row["held_price"], panel.open[ticker].iloc[planned], rtol=1e-4)
     sell = sim.trades[sim.trades["side"] == "sell"].iloc[0]
     assert np.isclose(row["stop_price"], sell["price"], rtol=1e-6)
@@ -50,6 +50,44 @@ def test_no_stopouts_means_nothing_to_compare(panel, settings):
     labels = compute_labels(panel)
     ticker = panel.universe.iloc[600].idxmax()
     sim = simulate(panel, labels, _one_signal(panel, ticker, 600, 630), settings, {"stop_atr": 50})
-    out = stop_outcomes(panel, sim.trades, int(settings["labels"]["horizon"]))
+    out = stop_outcomes(panel, sim.trades, int(settings["labels"]["horizon"]) + 1)
     assert out.empty and summarize(out, 10) == {"stopouts": 0}
     assert "hold period over" in exits_table(sim.trades).index
+
+
+def test_verdict_uses_the_market_adjusted_range():
+    from analyst.stopcheck import verdict
+    m = {"stopouts": 100, "lo": 0.001, "hi": 0.006, "lo_vs_market": -0.001, "hi_vs_market": 0.004}
+    assert verdict(m).startswith("Can't tell")
+    m.update(lo_vs_market=0.0005)
+    assert "costing money" in verdict(m)
+
+
+def test_swap_values_add_up(panel, settings):
+    from analyst import runlog
+    from analyst.diagnostics import swap_outcomes
+    from analyst.experiments import load_experiment, walk_forward
+    import tempfile, pathlib
+    labels = compute_labels(panel)
+    path = pathlib.Path(tempfile.mkdtemp()) / "e.yaml"
+    path.write_text("name: p\ntype: model\nfeatures: ['ret:window=5@rank', 'atr_pct@rank']\n")
+    pred = walk_forward(panel, labels, runlog.holdout_start(settings, panel.dates), load_experiment(path))
+    sim = simulate(panel, labels, pred, settings, {"max_positions": 5})
+    out = swap_outcomes(panel, labels, sim.trades, int(settings["labels"]["horizon"]))
+    assert len(out) > 0
+    ok = out.dropna()
+    assert np.allclose(ok["swap_value"], ok["bought"] - ok["sold"] - ok["round_trip"])
+    assert np.allclose(ok["selection_value"], ok["kept"] - ok["sold"])
+    assert not (ok["best"] & ok["worst"]).all()
+
+
+def test_decay_at_the_horizon_matches_the_labels(panel, settings):
+    from analyst.diagnostics import decay_curve
+    labels = compute_labels(panel)
+    h = labels.horizon
+    di = 500
+    tj = np.flatnonzero(panel.universe.iloc[di].to_numpy() & np.isfinite(labels.excess.iloc[di].to_numpy()))[:10]
+    picks = pd.DataFrame({"di": [di] * len(tj), "tj": tj, "cost": [0.002] * len(tj)})
+    curve = decay_curve(panel, labels, picks, days=h)
+    assert np.isclose(curve.loc[h, "gross"], labels.excess.to_numpy()[di, tj].mean(), atol=1e-5)
+    assert np.isclose(curve.loc[h, "net"], curve.loc[h, "gross"] - 0.002, atol=1e-6)

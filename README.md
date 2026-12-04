@@ -11,7 +11,7 @@ Requires Python 3.11 or newer.
 ```bash
 pip install -r requirements.txt       # pyarrow is optional but makes storage faster
 python -m analyst fetch --source synthetic   # fake market: 400 stocks + 15 ETFs, 2014-2026, works offline
-python -m pytest                      # 55 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
+python -m pytest                      # 64 checks: lookahead, labels, purging, holdout, portfolio, brief, downloaders, key safety
 ```
 
 ## The loop
@@ -37,9 +37,11 @@ python -m analyst log
 python -m analyst portfolio config/experiments/baseline.yaml
 python -m analyst portfolio config/experiments/baseline.yaml --vary max_positions=10,20,30
 
-# 6b. Check the stop-loss: stopped-out trades vs holding to the planned exit (not counted as a test)
+# 6b. Diagnostics of the current rules (not counted as tests)
 python -m analyst stopcheck config/experiments/baseline.yaml
 python -m analyst stopcheck config/experiments/baseline.yaml --set stop_atr=3
+python -m analyst swapcheck config/experiments/baseline.yaml   # did swaps help? sold vs bought vs kept
+python -m analyst decay config/experiments/baseline.yaml       # top picks' excess return, day 1 to 30
 
 # 7. Once, when everything is final: test it on the locked holdout years
 python -m analyst holdout config/experiments/baseline.yaml
@@ -170,7 +172,9 @@ Write a one-line `hypothesis:` for each experiment. It's one of the gates.
 
 ```yaml
 plan:
-  stop: {kind: atr, atr: 4}   # or {kind: none} to hold to the planned exit
+  stop: {kind: atr, atr: 4}   # or {kind: none} to hold to the planned exit;
+                              # add only_when: stress for a crash-only stop (market below its 50-day
+                              # average and the stress brake's conditions on)
   hold_rank: 60               # buy/hold gap: a holding still ranked in the day's top 60 can't be swapped out
   hold_days: 10
 ```
@@ -249,6 +253,7 @@ analyst/experiments.py          screen, setup, model, sweep, portfolio, holdout
 analyst/conviction.py           conviction scores and tiers
 analyst/portfolio.py            portfolio simulator and risk monitor
 analyst/stopcheck.py            did the stop help? stop-outs vs holding to the planned exit
+analyst/diagnostics.py          swap check, decay curve, and helpers shared with the stop check
 analyst/live.py                 tonight's scores and the write-once prediction log
 analyst/macro.py                market check and each stock's sensitivity to macro series
 analyst/brief.py                the HTML brief

@@ -98,3 +98,14 @@ def test_hold_rank_cuts_swaps(panel, settings, pred):
     base = simulate(panel, labels, pred, settings, {"max_positions": 5})
     gap = simulate(panel, labels, pred, settings, {"max_positions": 5, "hold_rank": 15})
     assert count(gap) < count(base)
+
+
+def test_crash_only_stop_fires_only_in_stress(panel, settings, pred):
+    from analyst.portfolio import plan_overrides
+    labels = compute_labels(panel)
+    ov = plan_overrides({"plan": {"stop": {"kind": "atr", "atr": 0.5, "only_when": "stress"}}})
+    assert ov == {"stop_atr": 0.5, "stop_only_when": "stress"}
+    always = simulate(panel, labels, pred, settings, {"stop_atr": 0.5})
+    crash = simulate(panel, labels, pred, settings, ov)
+    n = lambda sim: int((sim.trades["reason"] == "stop").sum())  # noqa: E731
+    assert n(crash) < n(always)

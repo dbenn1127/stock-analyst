@@ -73,6 +73,7 @@ def plan_overrides(exp: dict) -> dict:
 
         plan:
           stop: {kind: atr, atr: 4}   # or {kind: none}: hold to the planned exit
+                                      # add only_when: stress to act only in a falling, stressed market
           hold_rank: 60               # protect a holding from swaps while it ranks in the top 60
           hold_days: 10
 
@@ -91,6 +92,11 @@ def plan_overrides(exp: dict) -> dict:
             out["stop_atr"] = None
         elif kind == "atr":
             out["stop_atr"] = float(stop.get("atr", 2.0) if isinstance(stop, dict) else stop)
+            when = stop.get("only_when") if isinstance(stop, dict) else None
+            if when not in (None, "stress"):
+                raise SystemExit(f"{exp.get('name')}: stop only_when must be stress (got {when})")
+            if when:
+                out["stop_only_when"] = when
         else:
             raise SystemExit(f"{exp.get('name')}: stop kind must be atr or none (got {kind})")
     return out
@@ -119,6 +125,11 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
     stop_atr = cfg.get("stop_atr")
     stop_mult = float(stop_atr) if stop_atr is not None else np.inf  # None: no stop, hold to the planned exit
     hold_rank = cfg.get("hold_rank")
+    if cfg.get("stop_only_when") == "stress":  # stops act only when the market is falling and stressed
+        mi = panel.market_index
+        stop_live = ((mi < mi.rolling(50).mean()).to_numpy() & _stress(panel, brake))
+    else:
+        stop_live = np.ones(len(panel.dates), dtype=bool)
 
     dates = panel.dates
     tickers = panel.tickers.to_numpy()
@@ -233,7 +244,7 @@ def simulate(panel, labels, pred: pd.DataFrame, settings: dict, overrides: dict 
         for j, h in book.items():
             conv_now = today.get(j, 0.0)
             held = d - h.entry_di
-            if np.isfinite(C[d, j]) and C[d, j] <= h.stop:
+            if stop_live[d] and np.isfinite(C[d, j]) and C[d, j] <= h.stop:
                 exits[j] = "stop"
             elif held >= hold_days and not (cfg.get("extend_if_high", True) and conv_now >= conv_cfg["high"]):
                 exits[j] = "hold period over"
