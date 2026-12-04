@@ -958,3 +958,13 @@ stock that later reverse-splits has an adjusted price inflated by the later fact
 slots the simulator cannot buy exactly the stocks that later collapse into reverse splits, while
 later winners are never blocked. Asked of development: fractional shares in this book, with a
 synthetic test. Tests 37, 38 and 40 ran with the channel at $19k slots; they failed and stand.
+
+**Added the same hour: "do the very top ranks earn more?" (Derek: "the best companies
+outperform").** No separate look before the test: it would preview the book and invite refitting.
+Instead the one logged book run also prints a description: the G1-style spread of the names at or
+above the buy bar next to the whole top fifth, and their period-by-period difference with its SE
+(offset 0, before costs, test 41's rows and buckets). It cannot be run on its own, it changes
+nothing in the book, and no design choice follows from it. Written now: I read it only as shown
+higher, shown lower, or not shown (two SEs of the difference). With about 30 names in the top
+group its SE is about 0.17% a period, so a true gap under about 0.35% will read "not shown";
+linear ranking would give about +0.09%. Derek was told to expect "not shown".
