@@ -23,6 +23,7 @@ ROOT = Path("research") / "companies"
 LIMITS = {"min_price": 1.0, "min_cap": 50e6, "max_cap": 2e9, "min_dv": 250e3, "max_dv": 15e6}
 DV_DAYS = 63
 INSIDER_DAYS = 90
+MIN_DV_DAYS = 20  # new listings (spin-offs, conversions) count once they have a month of trading
 SPLIT_JUMP = 0.2  # a change of more than this in raw / adjusted close since the share count was filed = a split
 
 
@@ -43,11 +44,11 @@ def latest_facts(facts: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
 
 
 def shares_years_ago(facts: pd.DataFrame, day: pd.Timestamp, years: int = 3) -> pd.Series:
-    """Shares outstanding about `years` years before `day`, per CIK (for the dilution check)."""
+    """Shares outstanding about `years` years before `day`, and when that count was filed, per CIK."""
     f = facts[(facts["field"] == "shares") & (pd.to_datetime(facts["filed"]) < day)]
     f = f.assign(end=pd.to_datetime(f["end"]))
     f = f[f["end"] <= day - pd.DateOffset(years=years)]
-    return f.sort_values("end").drop_duplicates("cik", keep="last").set_index("cik")["value"]
+    return f.sort_values("end").drop_duplicates("cik", keep="last").set_index("cik")[["value", "filed"]]
 
 
 def insider_buying(buys: pd.DataFrame | None, day: pd.Timestamp, days: int = INSIDER_DAYS) -> pd.DataFrame:
@@ -76,7 +77,7 @@ def snapshot(close_raw: pd.DataFrame, close_adj: pd.DataFrame, dollar_volume: pd
     px = close_raw.iloc[i]
     traded = px.notna()
     dv = dollar_volume.iloc[max(0, i - DV_DAYS + 1): i + 1]
-    out = pd.DataFrame({"price": px, "dv63": dv.mean().where(dv.notna().sum() >= min(len(dv), int(DV_DAYS * 0.75))),
+    out = pd.DataFrame({"price": px, "dv63": dv.mean().where(dv.notna().sum() >= min(len(dv), MIN_DV_DAYS)),
                         "days_listed": close_raw.iloc[: i + 1].notna().sum()})[traded]
     out.index.name = "ticker"
     out["cik"] = [str(ciks.get(str(t), "")).lstrip("0") for t in out.index]
@@ -96,17 +97,22 @@ def snapshot(close_raw: pd.DataFrame, close_adj: pd.DataFrame, dollar_volume: pd
                 if field == "shares":
                     out["filed"] = out["cik"].map(s["filed"])
         old = shares_years_ago(f, day)
-        out["shares_3y_ago"] = out["cik"].map(old)
-        # a split after the share count was filed: put the count on today's basis
-        fi = close_raw.index.searchsorted(pd.to_datetime(out["filed"]).fillna(day).to_numpy(), side="right") - 1
+        out["shares_3y_ago"] = out["cik"].map(old["value"])
         cols = close_raw.columns.get_indexer(out.index)
-        raw_then = close_raw.to_numpy()[np.clip(fi, 0, None), cols]
-        adj_then = close_adj.to_numpy()[np.clip(fi, 0, None), cols]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            step = (raw_then / adj_then) / ratio_now.to_numpy()
-        step = np.where(np.isfinite(step) & (np.abs(step - 1) > SPLIT_JUMP), step, 1.0)
+        raw_np, adj_np = close_raw.to_numpy(), close_adj.to_numpy()
+
+        def to_today(filed: pd.Series) -> np.ndarray:
+            """Factor that puts a share count filed on `filed` on today's basis (splits since then)."""
+            fi = close_raw.index.searchsorted(pd.to_datetime(filed).fillna(day).to_numpy(), side="right") - 1
+            fi = np.clip(fi, 0, None)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                step = (raw_np[fi, cols] / adj_np[fi, cols]) / ratio_now.to_numpy()
+            return np.where(np.isfinite(step) & (np.abs(step - 1) > SPLIT_JUMP), step, 1.0)
+
+        step = to_today(out["filed"])
         out["split_adjusted"] = step != 1.0
         out["shares"] = out["shares"] * step
+        out["shares_3y_ago"] = out["shares_3y_ago"] * to_today(out["cik"].map(old["filed"]))
     else:
         out["shares_3y_ago"] = np.nan
         out["split_adjusted"] = False

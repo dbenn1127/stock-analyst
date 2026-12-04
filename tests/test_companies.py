@@ -60,3 +60,17 @@ def test_check_logs(tmp_path):
     (tmp_path / "passes.csv").write_text((tmp_path / "passes.csv").read_text() + "1,2026-12-05,BBB,maybe,r\n")
     p = companies.check_logs(tmp_path, base=None)
     assert any("more than one open pick" in x for x in p) and any("unknown stage" in x for x in p)
+
+
+def test_share_change_across_a_reverse_split():
+    dates = pd.bdate_range("2020-01-01", periods=900)
+    raw = pd.DataFrame({"R": np.where(dates >= dates[800], 10.0, 1.0)})  # 1-for-10 reverse split
+    raw.index = dates
+    adj = pd.DataFrame({"R": 10.0}, index=dates)
+    dv = pd.DataFrame({"R": 1e6}, index=dates)
+    facts = pd.DataFrame([
+        {"cik": "9", "field": "shares", "end": str(dates[100].date()), "filed": str(dates[110].date()), "value": 100e6},
+        {"cik": "9", "field": "shares", "end": str(dates[700].date()), "filed": str(dates[710].date()), "value": 100e6}])
+    snap = companies.snapshot(raw, adj, dv, dates[-1], {"R": "9"}, facts)
+    assert snap.loc["R", "shares"] == 10e6
+    assert abs(snap.loc["R", "share_change_3y"]) < 1e-9  # a reverse split is not a buyback
