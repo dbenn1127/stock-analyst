@@ -1,7 +1,8 @@
 # Company research (R20): reading businesses the way an analyst would
 
-Status: **proposed 2026-12-04, not yet approved by Derek.** Nothing in `picks.csv` counts until
-the scoring rules below are frozen (see "Judging").
+Status: **ideas only (Derek, 2026-12-04).** This is an idea pipeline for Derek to dig into and
+decide allocations himself. It is not a formal test: there is no F4 trial, no pass/fail verdict,
+and nothing here enters `testing/LEDGER.md`. The dated logs are kept for reference only.
 
 ## What this is for
 
@@ -90,7 +91,7 @@ write-up covers:
 
 ### 4. Decide
 
-A name becomes a **pick** only if:
+A name becomes an **idea for Derek** (a row in `picks.csv`) when:
 
 - the probability-weighted value is at least 30% above the price, **and**
 - the bull case gain is at least 3 times the bear case loss (that's the "asymmetry"), **and**
@@ -110,57 +111,23 @@ triggers, the pick is closed at the next open (a row in `closes.csv`). Otherwise
 horizon. There is no price stop: a thesis exit is the signal-based exit Derek prefers, and the
 horizon is the backstop.
 
-## Judging (F4 forward paper trial; rules from the testing lead, 2026-12-04)
+## Tracking (reference only, no formal test)
 
-Nothing picked before Derek approves this workstream and the testing lead writes the F4 entry in
-`testing/LEDGER.md` counts, in either direction.
+Derek decided on 2026-12-04 that single company ideas aren't something to backtest or score
+formally; he wants good ideas to dig into and to decide allocations himself. So:
 
-1. **Family.** Its own forward paper-trial family, F4, one test. It never touches the backtest
-   count in `runs/log.csv`.
-2. **Primary measure: picks minus passes.** Same screen, same dates, so shared small-cap swings
-   cancel, and it asks the real question: does the reading add anything beyond the screen? Picks
-   minus IWM (Russell 2000 ETF) and picks minus buy-and-hold SPY are the economics gates.
-3. **Scored in calendar time, not per pick.** 12-month windows opened every week or two overlap
-   almost completely, so averaging per-pick returns would overstate the evidence. Each month: the
-   equal-weight return of all open picks, minus the equal-weight return of all open passes (and
-   minus IWM, minus SPY). The verdict is the t-statistic of that monthly series with Newey-West
-   errors (which allow for months that look alike). A pick or pass leaves the portfolio at its
-   horizon (12 months), at a thesis exit, or at a takeover.
-4. **Power, plainly.** Plan on single special-situation small stocks moving about ±50% a year
-   against the index. With about 40 picks and 120 passes open, the monthly gap has an SD near 2.6%,
-   so after 36 months the standard error is about 5.5-6% a year. **At the edge written down below
-   (+6% a year) the expected t is about 1.0: roughly an 18% (1 in 5) chance of passing.** At +8% a
-   year it is about 30%, at +10% about 40%. The likeliest outcome, even if the reading
-   is genuinely good, is "not shown". Running it anyway is Derek's call.
-5. **Expected edge, written before the first pick:** picks beat passes by **+6% a year** after
-   costs (a guess, not a measured number; the published spin-off, insider-cluster and thrift
-   effects run 5-15% a year before costs and decay, and the reading has to add to that).
-6. **Looks.** 12 months: description only. 24 months: futility only (it can kill, not pass).
-   Final at 36 months or 100 closed picks, whichever comes first: the only look that can pass, at
-   p < 0.05 two-sided on picks minus passes, **and** only if picks also beat IWM and SPY after
-   costs. Otherwise "not shown": it stays paper.
-7. **Kill.** At 24 months, at or below zero against both passes and IWM. At the final look, at or
-   below zero against passes kills the reading step even if picks beat IWM; then the *screen* is
-   the candidate, and a mechanical screen is a new, backtestable idea for research.
-8. **Frozen degrees of freedom.** Equal weight per pick, no conviction sizes. One open pick per
-   ticker; a "thesis changed" row never starts a second return stream. Every triaged name is logged
-   in the same commit as its batch, with its stage (`triage` = dropped after a quick read,
-   `writeup` = written up and rejected). At most 3 picks per batch. The model version is recorded
-   per pick. Wording and process tweaks go in the changelog below; a change to the screen limits or
-   the decision thresholds starts a new cohort that counts as a second test in F4.
-9. **Costs, by 63-day dollar volume, round trip:** 0.5% at $2M a day and above, 1% from $500k to
-   $2M, 2% below $500k. Passes pay the same tiers.
-10. **Returns.** Entry at the next day's raw open. Total return including dividends and spin-off
-    shares. A takeover closes at the last traded price; a bankruptcy delisting is -100% unless a
-    price exists. Vendor data is at its worst in exactly these names, so each closed return is
-    checked against a second source, and the scorer is written and run by the testing thread,
-    not this one.
-11. **No real money on F4 before the final look**; that stays Derek's decision.
+- Every idea and every pass is still written down with its date, price and thesis, before the
+  outcome is known, in the append-only logs. That's cheap and keeps Claude honest: a write-up can't
+  be quietly rewritten after the fact.
+- Twice a year Claude adds a short look-back to `batches/`: how each idea did against IWM (the
+  Russell 2000 ETF) and whether its "proves it wrong" list fired. That's a reading aid, not a verdict.
+- Allocation, position size and whether to put real money in are Derek's calls, idea by idea.
 
 ## Changelog
 
 - 2026-12-04: process proposed; judging rules from the testing lead added. Batch 0 is practice
-  and never counts.
+  and never counts. Later the same day Derek chose ideas only: the formal F4 trial rules were
+  removed (they are in git history at commit 35c930d if ever wanted).
 
 ## Files
 
