@@ -21,6 +21,10 @@ This file is the human-readable judgement on top of it.
 5. **Only then tune exits and sizing.** Stop width, hold length and swap rules are tested only on
    a strategy that has already shown an edge. Tuning a strategy with no edge spends tests and
    finds noise.
+6. **Does the book beat simply buying the S&P 500?** Every portfolio-level (G4) verdict shows two
+   benchmarks: the equal-weight universe (what the signal is measured against) and buy-and-hold
+   SPY with dividends reinvested and one round trip of cost (Derek, 2026-12-04). A strategy that
+   trails SPY after costs and tax-free compounding isn't worth running, whatever its edge.
 
 ## Test budget
 
