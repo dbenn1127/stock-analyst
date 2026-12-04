@@ -141,4 +141,5 @@ formally; he wants good ideas to dig into and to decide allocations himself. So:
 | `picks.csv` | Append-only pick log |
 | `passes.csv` | Append-only log of triaged names not picked (the control group) |
 | `closes.csv` | Append-only log of thesis exits and horizon closes |
+| `purchases.csv` | Append-only record of what Derek actually buys, paper or real: date, price, size, link to the idea |
 | `batches/YYYY-MM-DD.md` | Each batch: how names were screened, which were triaged, what was picked |
