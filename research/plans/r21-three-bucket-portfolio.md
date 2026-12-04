@@ -1,6 +1,6 @@
-# Proposal: the portfolio in three buckets (R21-0)
+# The portfolio in three buckets (R21-0)
 
-**Status: PROPOSAL, waiting for Derek's choice of split. Nothing here replaces a frozen rule.** Written 2026-12-04 by the research lead. The sleeve rules in `r14-multi-strategy.md` are unchanged and keep applying inside bucket 1. The testing lead rules on whether anything below counts as changing the combination rule.
+**Status: ceilings chosen by Derek on 2026-12-04: systematic 50%, options 25%, researched companies 25% ("let's start with C and we can adjust later if we choose"). Chosen before the 20-stock book test or any sleeve verdict. Nothing here replaces a frozen rule.** Written 2026-12-04 by the research lead. The sleeve rules in `r14-multi-strategy.md` are unchanged and keep applying inside bucket 1. The testing lead rules on whether anything below counts as changing the combination rule.
 
 ## What Derek asked for (2026-12-04)
 
@@ -20,17 +20,17 @@ Buying the S&P 500 is the thing we have to beat, so it is where unearned money s
 
 Money moves only at scheduled looks, one rung at a time. It never moves toward whichever bucket had the best recent run, because that is chasing performance.
 
-## Proposed ceilings (Derek chooses; this is his preference, not a test result)
+## Ceilings (Derek's choice, 2026-12-04; his preference, not a test result)
 
-Recommended: **Systematic 60%, Options 25%, Researched companies 15%.**
+**Systematic 50%, Options 25%, Researched companies 25%.**
 
-- Systematic gets the most because it is the only part that can be tested before money goes in.
-- Options gets a quarter because index option selling carries most of the index's risk, so it is not a small bet even though it looks calm.
-- Researched companies gets the least because it is the hardest to prove and the bumpiest: a few big winners and many duds, and two to three years before anyone can tell skill from luck.
+The research lead had recommended 60/25/15, on the grounds that the systematic part is the only one that can be tested before money goes in and company picks are the slowest to prove. Derek chose a larger ceiling for researched companies. A ceiling is the most a bucket can ever hold, not what it holds now: the ladders below still decide how fast paper money moves, and unearned money stays in SPY.
 
-## Proposed ladders (paper account)
+**On adjusting later.** The ceilings are Derek's to change. The one thing to avoid is raising a bucket's ceiling because it has just done well, which is chasing performance and would also count as a change after results in the testing ledger. A change should be made for a reason that has nothing to do with recent results, and written here with its date and reason.
 
-**Bucket 1, systematic (ceiling 60%)**
+## Ladders (paper account)
+
+**Bucket 1, systematic (ceiling 50%)**
 - Now: 0% in active strategies. All in SPY.
 - R9-1 passes the delay check and the 20-stock book test is read without tripping a drop rule, **and the book does not trail SPY after costs** (the ledger's rule 6): the book gets **10%**. If the book trails SPY after costs it gets no stand-alone rung; it can enter only as a sleeve under the frozen rules in `r14-multi-strategy.md`.
 - Not flagged at its 12-period look: **20%**. Not flagged at 24 periods: **30%**.
@@ -44,10 +44,11 @@ Recommended: **Systematic 60%, Options 25%, Researched companies 15%.**
 - After 12 months tracking the index version within a stated tolerance: **25%**.
 - Protection: a fixed yearly budget, proposed at no more than **1% of the account a year**, spent on index put spreads on a fixed calendar. It is insurance. It is expected to lose money in most years, and it is only bought if Derek wants it.
 
-**Bucket 3, researched companies (ceiling 15%)**
+**Bucket 3, researched companies (ceiling 25%)**
 - Starts when the company-research thread's rules are frozen and Derek has approved them: **5%**, in about ten positions of about 0.5% each.
 - After 12 months of logged picks with the record kept as written: **10%**.
 - After the 24-month futility look, if it does not stop the trial: **15%**. If it does stop it: no new buys; existing positions run off.
+- After 36 months, still not stopped: **25%**.
 - The measure is the company thread's own (F4: picks against logged passes, in calendar time). This plan does not define a second one.
 - No single company above 1.5% of the account at cost.
 

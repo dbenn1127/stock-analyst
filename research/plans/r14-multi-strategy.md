@@ -82,3 +82,8 @@ Long-only and unlevered, we can't use Carver's "diversification multiplier" (sca
 - Velu, Hardy & Nehren, *Algorithmic Trading and Quantitative Strategies*: broad survey, optional reference.
 - Lai & Xing, *Statistical Models and Methods for Financial Markets*: stats textbook, optional.
 - Skip for a daily long-only book: Bouchaud et al. *Trades, Quotes and Prices*; Guo et al. *Quantitative Trading*; Cartea et al. *Algorithmic and High-Frequency Trading*; Webster *Handbook of Price Impact Modeling* (our orders are small); Liu et al. *Kernel Adaptive Filtering*; Durbin & Koopman *Time Series Analysis by State Space Methods*; Björck *Numerical Methods for Least Squares Problems*.
+
+## Pointer: three buckets (added 2026-12-04, nothing above is changed)
+
+Derek set the overall shape of the account as three buckets: systematic 50%, options 25%, researched companies 25% (ceilings). How paper money moves into each is a deployment schedule in `r21-three-bucket-portfolio.md`. The sleeve rules, pass rules, combination rule and the one holdout look in this document are unchanged and apply inside the systematic bucket; the holdout is still scored on the combination exactly as frozen here.
+
