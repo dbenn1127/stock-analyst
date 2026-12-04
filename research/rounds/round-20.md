@@ -89,6 +89,14 @@ In one line: I expect it to beat SPY's return in most long stretches and to matc
 
 ### How it would be judged (proposal; the testing lead rules before development prints anything)
 
-- Sleeve A (ceiling 100%) is judged first, as already frozen, under the risk-tool rule.
+- Sleeve A (ceiling 100%) is judged as already frozen, under the risk-tool rule.
 - This version is a separate new trial with a rule that fits its claim, one run: over 2006-01-03 to 2024-11-29, after financing and trading costs, (1) yearly return above SPY's; (2) Sharpe above cash no more than 0.10 below SPY's overall and no more than 0.25 below in each half; (3) worst fall no deeper than SPY's; (4) worst month no worse than SPY's. The worst single day and the 2012 to 2024 figures are reported as description.
 - If it fails, there is no second ceiling, target or lookback. If it passes, it goes to a paper record. Real money would be Derek's decision, with the drawdown rule (R11-4) written first.
+
+### As ruled by the testing lead (2026-12-04, about 5:07 PM Central, before anything is run)
+
+- **Sleeve A's setting is confirmed** as written above (15% target, 20-trading-day half-life, trade at the next open when the target is more than 10 points from the share held, ceiling 100%). No volatility-target result existed on real data, so it is blind.
+- **R23-2 is admitted as a fourth trial in the risk-tool family**, as a recorded exception to the freeze at three: it makes a different claim, Derek asked for it, and its rule was written first. The family is now A, A2 (used, missed), B and R23-2. There is no fifth. The four-part rule above stands.
+- **How a pass would read:** part (1), return above SPY's, means little alone, because leverage on a rising market raises return with no skill involved. A pass reads "more return for more risk without a deeper fall in this history", never "edge". A one-day crash from a calm market at 150% is not in the window and cannot be tested here.
+- **Fixed details:** the volatility estimate needs at least 252 days of history before the first day; the floor is 0; money not in SPY earns the cash rate (the Fed funds rate divided by 252 each day); borrowing above 100% pays the cash rate plus 1% a year; SPY trades pay the cost model; the window, halves, Sharpe above cash, drawdown and worst month are measured as they were for the covered-call sleeve.
+- **Order (this replaces "A first"):** one command runs both, each logged once, both whatever the other shows, so nobody decides on the second after seeing the first. No other ceiling, target, half-life or band afterwards for either.
