@@ -1,0 +1,5 @@
+# R9-1 wide model: the plan's settings that research may set BEFORE a run (research/plans/r9-1-wide-model.md).
+# Everything else (features, model, walk-forward) is frozen in analyst/wide.py.
+# Each run prints these values, so a report always says which ones it used.
+
+train_start: "2009-01-01"   # first day of training rows. The first test year is the first with 3 years of rows behind it.

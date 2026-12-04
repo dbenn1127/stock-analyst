@@ -96,6 +96,21 @@ MIN_DELISTED_ROWS = 100   # ...in any training year with at least this many late
 COMPOSITE_MIN = 4   # with fewer of the ten, a name gets the neutral rank 0.5 and stays in the cross-section
 
 
+def plan(settings: dict) -> dict:
+    """The plan settings research may set before a run (config/r9_1_wide.yaml): today only
+    `train_start`. Without the file, the defaults in this module."""
+    from pathlib import Path
+
+    import yaml
+
+    path = Path(settings.get("root", ".")) / "config" / "r9_1_wide.yaml"
+    found = (yaml.safe_load(path.read_text()) or {}) if path.exists() else {}
+    unknown = set(found) - {"train_start"}
+    if unknown:
+        raise SystemExit(f"{path}: unknown setting(s) {sorted(unknown)}; only train_start can be set.")
+    return {"train_start": str(found.get("train_start") or START)}
+
+
 # --- the rows -------------------------------------------------------------------------------------
 def row_days(panel, hstart, start: str | None = None, horizon: int = HORIZON, step: int = STEP) -> tuple[np.ndarray, np.ndarray]:
     """(training-grid days, G1 period days) as positions in panel.dates, all before the holdout."""
@@ -265,9 +280,11 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
     if verbose:
         print(f"Labels for {HORIZON}-day holds (the first run builds and caches them)...")
     labels = compute_labels(panel)
-    grid, periods = row_days(panel, hstart)
+    cfg = plan(settings)
+    grid, periods = row_days(panel, hstart, cfg["train_start"])
     days = np.union1d(grid, periods)
     if verbose:
+        print(f"Training rows start {cfg['train_start']} (plan setting train_start).")
         print(f"Rows: the liquid half on {len(grid):,} training days (every {STEP}th) and {len(periods):,} "
               f"test-period days, {panel.dates[days[0]].date()} to {panel.dates[days[-1]].date()}.")
     rows = build_rows(panel, labels, days)
@@ -275,6 +292,7 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
         print(f"{len(rows):,} rows. Features, one at a time (the first run computes them; later runs read the cache):")
     F = add_features(panel, rows, features, verbose)
     surv, dropped = survivorship_check(panel, rows, F, grid, features)
+    surv_stocks, dropped_stocks = survivorship_check(panel, rows, F, grid, features, stocks_only=True)
     fam = {spec: family for spec, family, _ in (features or FEATURES)}
     used = [c for c in F.columns if fam[c] not in dropped]
     if verbose:
@@ -288,6 +306,7 @@ def build(settings: dict, features=None, model: dict | None = None, verbose: boo
     coverage = coverage.to_frame().assign(family=[fam[c] for c in coverage.index]).rename_axis("feature")
     return {"panel": panel, "labels": labels, "pred": pred, "folds": folds, "coverage": coverage,
             "by_year": family_coverage(panel, rows, F, grid, features), "survivorship": surv, "dropped": dropped,
+            "survivorship_stocks": surv_stocks, "dropped_stocks": dropped_stocks, "plan": cfg,
             "model_spread": spreads(panel, labels, pred, "forecast"),
             "composite_spread": spreads(panel, labels, comp, "score"), "settings": s}
 
@@ -308,6 +327,13 @@ def family_coverage(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndarray
                         else np.zeros(int(on.sum()), dtype=bool)})
     return out.groupby("year").agg({"rows": "sum", "at least one XBRL feature": "mean", "insider data": "mean",
                                     "insider buy in the last 63 days": "mean"})
+
+
+def is_stock(panel) -> np.ndarray:
+    """Per ticker: True for a company's stock, False for a fund (ETF)."""
+    if panel.assets is None or "type" not in panel.assets:
+        return np.ones(len(panel.tickers), dtype=bool)
+    return (panel.assets["type"].reindex(panel.tickers).astype(str) == "stock").to_numpy()
 
 
 def later_delisted(panel, slack: int = 5) -> np.ndarray:
@@ -339,11 +365,15 @@ def insider_matchable(panel) -> np.ndarray:
     return out
 
 
-def survivorship_check(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndarray, features=None) -> tuple[pd.DataFrame, list[str]]:
+def survivorship_check(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndarray, features=None,
+                       stocks_only: bool = False) -> tuple[pd.DataFrame, list[str]]:
     """Coverage of each non-price family per training year, for names that survived and names that
     later delisted, and the families the pre-registered rule leaves out (research plan 6d21229):
     later-delisted coverage under 80% of the survivors' in any training year. Trees read "missing"
-    as information, so uneven coverage would let the model learn who disappears later."""
+    as information, so uneven coverage would let the model learn who disappears later.
+
+    `stocks_only` leaves funds out. ETFs have no filings or financials by nature and mostly survive,
+    so with them in, the survivors' coverage looks lower than it is and the true gap is hidden."""
     from analyst.features import clear_memo, feature
 
     fam = {spec: family for spec, family, _ in (features or FEATURES)}
@@ -358,6 +388,10 @@ def survivorship_check(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndar
     gone = later_delisted(panel)[tj]
     year = panel.dates.year.to_numpy()[di]
     d = pd.DataFrame({"year": year, "gone": gone, **cover})
+    if stocks_only:
+        d = d[is_stock(panel)[tj]]
+    if d.empty:
+        return pd.DataFrame(), []
     t = d.groupby(["year", "gone"]).agg(rows=("gone", "size"), **{k: (k, "mean") for k in cover}).unstack("gone")
     out = pd.DataFrame(index=t.index)
     for label, g in (("survivors", False), ("later delisted", True)):
@@ -371,6 +405,95 @@ def survivorship_check(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndar
         if (enough & (sv > 0) & (dl < SURVIVOR_RATIO * sv)).any():
             dropped.append({"XBRL": "fundamental", "8-K": "filings", "insider": "insider"}[k])
     return out.fillna({c: 0 for c in out.columns if c.startswith("rows")}), dropped
+
+
+def sec_matched(panel) -> np.ndarray:
+    """Per ticker: True if it's matched to an SEC company (it has a CIK, from today's SEC list or
+    the insider-filing symbol links). Unmatched stocks have no 8-K, insider or XBRL data."""
+    from analyst.data import insiders
+
+    out = np.zeros(len(panel.tickers), dtype=bool)
+    for cols in insiders.company_columns(panel).values():
+        out[cols] = True
+    return out
+
+
+def match_spreads(panel, labels, periods: np.ndarray, matched: np.ndarray, min_names: int = neutral.MIN_MATCHED) -> pd.DataFrame:
+    """Per period: the average style-neutral return of matched stocks minus unmatched stocks.
+    Liquid-half stocks only (funds left out); each return is taken against the average of the
+    stocks in its volatility x sector bucket. A period needs `min_names` on each side."""
+    uni = panel.universe.to_numpy()
+    adv = panel.avg_dollar_volume.to_numpy()
+    R = panel.ret.to_numpy()
+    X = labels.excess.to_numpy()
+    sectors = neutral.sector_codes(panel)
+    stock = is_stock(panel)
+    gone = later_delisted(panel)
+    out = []
+    for di in periods:
+        liquid = neutral.liquid_half(adv[di], uni[di])
+        bucket = neutral.buckets_row(liquid, neutral.realized_vol(R, di), sectors)
+        ok = stock & (bucket >= 0) & np.isfinite(X[di])
+        if ok.sum() < 2 * min_names:
+            continue
+        x = X[di, ok].astype(float)
+        x = x - pd.Series(x).groupby(bucket[ok]).transform("mean").to_numpy()
+        m = matched[ok]
+        row = {"date": panel.dates[di], "matched": int(m.sum()), "unmatched": int((~m).sum()),
+               "unmatched that later delisted": float(gone[ok][~m].mean()) if (~m).any() else np.nan,
+               "matched that later delisted": float(gone[ok][m].mean()) if m.any() else np.nan}
+        row["spread"] = float(x[m].mean() - x[~m].mean()) if min(m.sum(), (~m).sum()) >= min_names else np.nan
+        out.append(row)
+    return pd.DataFrame(out, columns=["date", "matched", "unmatched", "unmatched that later delisted",
+                                      "matched that later delisted", "spread"])
+
+
+def match_check(settings: dict) -> dict:
+    """A data-quality check, not a model result (the testing lead's ask): do stocks matched to an
+    SEC company return differently from unmatched ones, style-neutral, over 21 days? The trees can
+    see who is unmatched (their filing features are blank), so a real gap would be learnable for
+    the wrong reason. Within about +/-0.05% a period the gap is harmless. Nothing is logged."""
+    from analyst import runlog
+    from analyst.data.panel import data_stamp, load_panel
+    from analyst.diagnostics import md_table, save_report
+    from analyst.labels import compute_labels
+    from analyst.metrics import pct
+
+    s = copy.deepcopy(settings)
+    s["labels"]["horizon"] = HORIZON
+    panel = load_panel(s, verbose=False)
+    hstart = runlog.holdout_start(s, panel.dates)
+    labels = compute_labels(panel)
+    cfg = plan(settings)
+    _, periods = row_days(panel, hstart, cfg["train_start"])
+    rows = match_spreads(panel, labels, periods, sec_matched(panel))
+    st = neutral.stats(rows["spread"])
+    share = "{:.0%}".format
+    years = rows.assign(year=pd.DatetimeIndex(rows["date"]).year).groupby("year").agg(
+        periods=("spread", "count"), spread=("spread", "mean"), matched=("matched", "mean"),
+        unmatched=("unmatched", "mean"), gone_u=("unmatched that later delisted", "mean"),
+        gone_m=("matched that later delisted", "mean")).rename(columns={
+            "matched": "matched stocks", "unmatched": "unmatched stocks",
+            "gone_u": "unmatched that later delisted", "gone_m": "matched that later delisted"})
+    verdict = ("not enough periods to say" if not np.isfinite(st["mean"]) else
+               "inside +/-0.05%: the gap is harmless" if abs(st["mean"]) <= 0.0005 else
+               "outside +/-0.05%: the model's rows need restricting to matched stocks, or the features must "
+               "stop revealing the match")
+    text = "\n".join([
+        "# Matched vs unmatched stocks (data-quality check)", "",
+        f"Style-neutral {HORIZON}-day return of liquid-half stocks matched to an SEC company minus unmatched "
+        f"stocks: {pct(st['mean'])} per period, SE {pct(st['se'])}, t = {st['t']:.2f} over {st['periods']} periods. "
+        f"Verdict: {verdict}.", "",
+        "Funds are left out. Each return is measured against the average of the stocks in its volatility x "
+        f"sector bucket, before costs, on non-overlapping periods from {cfg['train_start']} to the holdout. A "
+        f"period needs {neutral.MIN_MATCHED} stocks on each side. This is not a model result and nothing is logged. "
+        + data_stamp(panel), "",
+        "## By year", "",
+        md_table(years, {"periods": "{:.0f}".format, "spread": pct, "matched stocks": "{:,.0f}".format,
+                         "unmatched stocks": "{:,.0f}".format, "unmatched that later delisted": share,
+                         "matched that later delisted": share}), ""])
+    save_report(settings, "diagnostic", "match_check", text, {"periods.csv": rows})
+    return {"stats": st, "years": years, "rows": rows}
 
 
 def _noise(x: pd.Series) -> dict:
@@ -404,11 +527,18 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
             f"{MIN_DELISTED_ROWS} later-delisted rows. XBRL = at least one financial value; 8-K = the company's "
             f"filings were looked up; insider = an insider filing could be matched to the ticker.\n\n"
             f"**Families left out: {', '.join(b['dropped']) or 'none'}.**")
+    ss = b["survivorship_stocks"]
+    surv += ("\n\n### Stocks only (funds left out)\n\nETFs have no filings or financials by nature and mostly "
+             "survive, so the table above understates the survivors' coverage. The rule is applied to the table "
+             f"above, as pre-registered; on stocks only it would leave out: "
+             f"**{', '.join(b['dropped_stocks']) or 'none'}**.\n\n"
+             + md_table(ss, {c: ("{:,.0f}".format if c.startswith("rows") else share) for c in ss.columns}))
     by_year = md_table(b["by_year"], {"rows": "{:,.0f}".format, "at least one XBRL feature": share,
                                       "insider data": share, "insider buy in the last 63 days": share})
     setup = (f"Out-of-sample forecasts from {first} to {last}: one model per test year, trained on everything "
              f"before it less a {HORIZON}-day purge and a {EMBARGO}-day embargo. Liquid half, non-overlapping "
              f"{HORIZON}-day periods, before costs. Median names scored per period: {ms['scored'].median():.0f}."
+             + f" Training rows start {b['plan']['train_start']} (plan setting train_start in config/r9_1_wide.yaml)."
              + " " + data_stamp(b["panel"]))
     if se_only:
         n1, n2 = _noise(ms["neutral"]), _noise(cs["neutral"])
@@ -426,7 +556,8 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
                 f"## Feature coverage\n\n{cov}\n")
         save_report(settings, "diagnostic", "r9_1_noise", text, None)  # prints it too
         return {"model": n1, "composite": n2, "folds": b["folds"], "coverage": b["coverage"], "by_year": b["by_year"],
-                "survivorship": sv, "dropped": b["dropped"]}
+                "survivorship": sv, "dropped": b["dropped"], "survivorship_stocks": ss,
+                "dropped_stocks": b["dropped_stocks"], "plan": b["plan"]}
 
     from analyst.experiments import Result, finish
 
@@ -465,7 +596,7 @@ def run(settings: dict, se_only: bool = True, log: bool = False, note: str = "",
                  ("Positive after 2015", bool(aft > 0), pct(aft))]
         metrics = {f"neutral_{m}": v for m, v in st.items()} | {"after_2015": aft}
         record = {"type": "neutral", "feature": name, "horizon": HORIZON, "idea_id": idea,
-                  "families_left_out": b["dropped"]}
+                  "families_left_out": b["dropped"], "plan": b["plan"]}
         if k == 0:
             record |= {"model": {**MODEL, **(model or {})},
                        "hypothesis": "Combinations of insider, filing, financial and price information predict 21-day "

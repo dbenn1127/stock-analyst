@@ -2,3 +2,4 @@
 # Format: TICKER: reason. Found with `python -m analyst listing-check` (or the morning run).
 # Changing this file gives the panel a new data version, so cached features recompute once.
 HSBA: HSBC's London ticker filed under NYSE and USD by the data vendor; prices are London pence (listing check 2026-12-04)
+SBER: Sberbank's Moscow ticker filed under NYSE and USD by the data vendor, no ISIN, peak volume $72B a day; prices are roubles (morning run 2026-12-04, approved by the testing lead)

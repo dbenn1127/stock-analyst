@@ -218,6 +218,9 @@ def _cmd_listing_check(s, a):
 
 def _cmd_wide(s, a):
     from analyst import wide
+    if a.match_check:
+        wide.match_check(s)
+        return
     wide.run(s, se_only=a.se_only, log=a.log, note=a.note)
 
 
@@ -420,7 +423,9 @@ def main(argv=None) -> None:
 
     p = sub.add_parser("wide", help="R9-1: one tree model on insider, filing, financial and price information")
     p.add_argument("--se-only", action="store_true", help="print only the noise level (periods, SD, SE); hide the result")
-    p.add_argument("--log", action="store_true", help="run the one test and count it in the run log")
+    p.add_argument("--log", action="store_true", help="run the test and count it in the run log (as two)")
+    p.add_argument("--match-check", action="store_true",
+                   help="data-quality check: matched vs unmatched stocks' style-neutral spread (free, not the model)")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_wide)
 

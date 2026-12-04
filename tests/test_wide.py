@@ -119,3 +119,41 @@ def test_logged_run_counts_two_tests(ctx, small_buckets, monkeypatch, capsys):
     before = runlog.tests_so_far(s)
     out = wide.run(s, se_only=False, log=True, model=SMALL)
     assert runlog.tests_so_far(s) == before + 2 and out["tests"] == [before + 1, before + 2]
+
+
+def test_match_check_sees_a_planted_gap_and_leaves_funds_out(ctx, small_buckets, monkeypatch):
+    _, panel, labels, hstart = ctx
+    _, periods = wide.row_days(panel, hstart, start="2017-01-02")
+    stock = wide.is_stock(panel)
+    assert stock.any() and not stock.all()  # the test market has funds too
+    rng = np.random.default_rng(0)
+    matched = rng.random(len(panel.tickers)) < 0.5
+    rows = wide.match_spreads(panel, labels, periods, matched, min_names=3)
+    assert (rows["matched"] + rows["unmatched"]).max() <= stock.sum()
+    assert abs(neutral.stats(rows["spread"])["t"]) < 3  # a random split shows no gap
+    # plant a gap: unmatched stocks lose 2% over the next 21 days
+    planted = labels.excess.copy()
+    planted.loc[:, ~matched] -= 0.02
+    fake = type(labels)(fwd=labels.fwd, bench=labels.bench, excess=planted, cost=labels.cost, horizon=labels.horizon)
+    gap = wide.match_spreads(panel, labels=fake, periods=periods, matched=matched, min_names=3)["spread"]
+    # buckets of two or three names absorb part of it, so compare with the unplanted spread
+    lift = gap - rows["spread"]
+    assert (lift >= -1e-9).all() and lift.mean() > 0.005
+
+
+def test_plan_setting_and_stocks_only_survivor_table(ctx, small_buckets, tmp_path):
+    s, panel, labels, hstart = ctx
+    assert wide.plan(s) == {"train_start": wide.START}
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "r9_1_wide.yaml").write_text('train_start: "2011-01-03"\n')
+    assert wide.plan({"root": str(tmp_path)}) == {"train_start": "2011-01-03"}
+    (tmp_path / "config" / "r9_1_wide.yaml").write_text("min_leaf: 5\n")
+    with pytest.raises(SystemExit):
+        wide.plan({"root": str(tmp_path)})  # only the start can be set: the rest is frozen
+    grid, _ = wide.row_days(panel, hstart, start="2017-01-02")
+    rows = wide.build_rows(panel, labels, grid)
+    F = pd.DataFrame({"roe": np.float32(0.5)}, index=rows.index)
+    feats = [("roe", "fundamental", "rank")]
+    everyone, _ = wide.survivorship_check(panel, rows, F, grid, feats)
+    stocks, _ = wide.survivorship_check(panel, rows, F, grid, feats, stocks_only=True)
+    assert stocks["rows, survivors"].sum() < everyone["rows, survivors"].sum()  # funds are mostly survivors

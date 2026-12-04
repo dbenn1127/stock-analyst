@@ -17,6 +17,8 @@ Steps (none spends a test: nothing is logged, no run, portfolio or holdout):
    5-10 min. Purchases are matched by SEC company id, so delisted and renamed names are covered
 6. wide --se-only: the R9-1 model's noise level, mean hidden. The first run computes about 38
    features (30-60 min); later runs read the cache
+   Before it, a data-quality check: the style-neutral return gap between stocks matched to an SEC
+   company and unmatched ones (not a model result)
 7. cache cleanup: deletes cache files not used in the last 5 days (old data versions)
 """
 from __future__ import annotations
@@ -95,6 +97,7 @@ def _steps(settings: dict) -> list[tuple[str, callable]]:
             ("SEC XBRL financials (re-read once for the R9-1 fields)", need_xbrl),
             ("R8-1b noise level (SE only)",
              lambda: neutral.run(settings, "insider_cluster:min_insiders=1", horizon=21, se_only=True, matched=True)),
+            ("Matched vs unmatched stocks (data-quality check)", lambda: wide.match_check(settings)),
             ("R9-1 wide model noise level (SE only)", lambda: wide.run(settings, se_only=True)),
             ("Cache cleanup", cache_cleanup)]
 
