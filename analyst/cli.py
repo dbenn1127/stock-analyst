@@ -8,6 +8,7 @@
     fetch-insiders        officer and director open-market purchases (free, SEC insider data sets, 2006+)
     morning               the cleared free diagnostics in one go, one report to paste (see morning.sh)
     fetch-xbrl            company financials as first filed (free, SEC XBRL): profitability, accruals, shares
+    news ACTION           live news read by Claude, shadow only: fetch, score, collect, compare, compare-report
     news-probe            how far back EODHD news goes, for current and delisted stocks (diagnostic)
     build                 rebuild the panel from raw files
     indicators            list every indicator and its parameters
@@ -105,6 +106,20 @@ def _cmd_fetch_xbrl(s, a):
     xbrl.fetch(s)
     _rebuild_if_prices(s)
     xbrl.coverage(s)
+
+
+def _cmd_news(s, a):
+    from analyst import news
+    if a.action == "fetch":
+        news.fetch(s, a.day, a.tickers)
+    elif a.action == "score":
+        news.score(s, a.max_usd if a.submit else None)
+    elif a.action == "collect":
+        news.collect(s)
+    elif a.action == "compare":
+        news.compare(s, a.n, a.max_usd if a.submit else None)
+    else:
+        news.compare_report(s)
 
 
 def _cmd_news_probe(s, a):
@@ -244,6 +259,14 @@ def main(argv=None) -> None:
                    ).set_defaults(fn=_cmd_morning)
     sub.add_parser("fetch-xbrl", help="company financials from SEC XBRL, point in time (about 1-1.5 GB)"
                    ).set_defaults(fn=_cmd_fetch_xbrl)
+    p = sub.add_parser("news", help="live news read by Claude (R7-4, shadow only)")
+    p.add_argument("action", choices=["fetch", "score", "collect", "compare", "compare-report"])
+    p.add_argument("--day", help="fetch: the date to fetch up to (default today)")
+    p.add_argument("--tickers", nargs="*", help="fetch: these tickers instead of the liquid half")
+    p.add_argument("--submit", action="store_true", help="score/compare: actually send the batch (spends money)")
+    p.add_argument("--max-usd", type=float, default=1.0, help="score/compare: refuse to send above this estimate")
+    p.add_argument("--n", type=int, default=500, help="compare: articles to score with both models")
+    p.set_defaults(fn=_cmd_news)
     p = sub.add_parser("news-probe", help="how far back EODHD news goes (R7-1 diagnostic, about 1,800 API calls)")
     p.add_argument("--tickers", nargs="*", help="tickers to probe (default: 10 current and 10 delisted, most traded)")
     p.add_argument("--max-pages", type=int, default=3, help="pages of 1,000 articles per ticker-year")

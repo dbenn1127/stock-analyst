@@ -367,6 +367,38 @@ def turnover(p, window=21):
     return p.volume.rolling(window, min_periods=int(window * 0.66)).mean() / sh
 
 
+# --- live news read by Claude (research R7-4, shadow only) --------------------------------------
+def _news(p, value):
+    from analyst import news
+
+    t = news.daily_table(p, value)
+    return pd.DataFrame(np.nan, index=p.dates, columns=p.tickers, dtype="float32") if t is None else t
+
+
+@indicator(family="news")
+def news_tone(p, window=21):
+    """Average of direction x surprise over articles in the last `window` days (blank with no news).
+    Live only: scores exist from the first night of `news score`."""
+    n = _news(p, "count").rolling(window, min_periods=1).sum()
+    return (_news(p, "tone").rolling(window, min_periods=1).sum() / n.where(n > 0)).where(p.close.notna())
+
+
+@indicator(family="news")
+def news_material(p, window=21, base=63):
+    """Articles with new information in the last `window` days over the stock's own `base`-day pace."""
+    m = _news(p, "material")
+    recent = m.rolling(window, min_periods=1).sum()
+    normal = m.rolling(base, min_periods=window).sum() * window / base
+    return (recent / normal.where(normal > 0)).where(p.close.notna())
+
+
+@indicator(family="news")
+def news_long_horizon(p, window=21):
+    """Share of the last `window` days' articles whose effect plays out over months."""
+    n = _news(p, "count").rolling(window, min_periods=1).sum()
+    return (_news(p, "months").rolling(window, min_periods=1).sum() / n.where(n > 0)).where(p.close.notna())
+
+
 # --- market-wide context --------------------------------------------------------------
 @indicator(family="market")
 def market_trend(p, window=200):
