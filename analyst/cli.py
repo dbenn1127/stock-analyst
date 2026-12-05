@@ -279,6 +279,14 @@ def _cmd_wide(s, a):
     wide.run(s, se_only=a.se_only, log=a.log, note=a.note, delay=a.delay)
 
 
+def _cmd_wide_small(s, a):
+    if not a.se_only:
+        raise SystemExit("Use --se-only: R19-1 has a noise run only (the average hidden, nothing logged). A counted "
+                         "test is built only if the gate in research/plans/r19-1-less-traded-half.md is met.")
+    from analyst import widesmall
+    widesmall.run(s)
+
+
 def _cmd_neutral(s, a):
     from analyst import neutral
     neutral.run(s, a.spec, a.sign, a.horizon, a.start, a.select, a.log, a.note, a.se_only, a.matched)
@@ -528,6 +536,12 @@ def main(argv=None) -> None:
                         "counts only, the average hidden, never logged")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_wide)
+
+    p = sub.add_parser("wide-small", help="R19-1: the R9-1-type model in the less-traded half; noise run only")
+    p.add_argument("--se-only", action="store_true",
+                   help="noise (periods, SD, SE), trading costs, counts and the pool's own level; the average is "
+                        "hidden and nothing is logged")
+    p.set_defaults(fn=_cmd_wide_small)
 
     p = sub.add_parser("brief", help="tonight's brief as an HTML page")
     p.add_argument("--experiment", help="model experiment whose picks to use (default: brief.experiment in settings)")

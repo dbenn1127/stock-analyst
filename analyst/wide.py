@@ -139,11 +139,17 @@ def book_days(panel, grid: np.ndarray, periods: np.ndarray, every: int = HORIZON
     return np.unique(np.concatenate([test + o for o in offsets_for(every, n)]))
 
 
-def build_rows(panel, labels, days: np.ndarray, keep: np.ndarray | None = None) -> pd.DataFrame:
+def members(adv: np.ndarray, uni: np.ndarray, di: int, pool=None) -> np.ndarray:
+    """The day's members. R9-1's are the liquid half; with `pool` (a function from a day to that
+    day's member mask, used by other models built on this code: R19-1) they are whatever it says."""
+    return neutral.liquid_half(adv[di], uni[di]) if pool is None else np.asarray(pool(int(di)), dtype=bool)
+
+
+def build_rows(panel, labels, days: np.ndarray, keep: np.ndarray | None = None, pool=None) -> pd.DataFrame:
     """One row per liquid-half name per day: di, tj, bucket, the label (bucket-neutral return) and
     its rank within the day. Names without a bucket or a label keep NaN (predicted, not trained on).
     `keep` (per ticker) takes names out of the rows and out of the buckets their returns are measured
-    against; `attrs["rows_before"]` is the count with nobody taken out."""
+    against; `attrs["rows_before"]` is the count with nobody taken out. `pool`: see `members`."""
     uni = panel.universe.to_numpy()
     adv = panel.avg_dollar_volume.to_numpy()
     R = panel.ret.to_numpy()
@@ -151,7 +157,7 @@ def build_rows(panel, labels, days: np.ndarray, keep: np.ndarray | None = None) 
     sectors = neutral.sector_codes(panel)
     parts, before = [], 0
     for di in days:
-        liquid = neutral.liquid_half(adv[di], uni[di])
+        liquid = members(adv, uni, di, pool)
         before += int(liquid.sum())
         if keep is not None:
             liquid = liquid & keep
@@ -279,9 +285,11 @@ def walk_forward(panel, rows: pd.DataFrame, F: pd.DataFrame, grid: np.ndarray, p
     return pd.concat(preds, ignore_index=True), pd.DataFrame(info).set_index("test year")
 
 
-def spreads(panel, labels, signal: pd.DataFrame, value: str, keep: np.ndarray | None = None) -> pd.DataFrame:
+def spreads(panel, labels, signal: pd.DataFrame, value: str, keep: np.ndarray | None = None, pool=None,
+            tops: dict | None = None) -> pd.DataFrame:
     """The style-neutral top-quintile spread per period for a sparse signal (columns di, tj, value),
-    measured as `neutral.measure` does. With `keep`, the buckets and the comparison hold only those names."""
+    measured as `neutral.measure` does. With `keep`, the buckets and the comparison hold only those names.
+    `pool`: see `members`. `tops`, when given, receives each period day's top group (panel columns)."""
     uni = panel.universe.to_numpy()
     adv = panel.avg_dollar_volume.to_numpy()
     R = panel.ret.to_numpy()
@@ -290,7 +298,7 @@ def spreads(panel, labels, signal: pd.DataFrame, value: str, keep: np.ndarray | 
     m = len(panel.tickers)
     out = []
     for di, g in signal.groupby("di", sort=True):
-        liquid = neutral.liquid_half(adv[di], uni[di])
+        liquid = members(adv, uni, di, pool)
         if keep is not None:
             liquid = liquid & keep
         if liquid.sum() < 5 * neutral.MIN_BUCKET:
@@ -299,6 +307,8 @@ def spreads(panel, labels, signal: pd.DataFrame, value: str, keep: np.ndarray | 
         vals[g["tj"].to_numpy()] = g[value].to_numpy(dtype=float)
         bucket = neutral.buckets_row(liquid, neutral.realized_vol(R, di), sectors)
         neut, top = neutral.neutral_row(vals, X[di], bucket)
+        if tops is not None:
+            tops[int(di)] = np.flatnonzero(top)
         out.append({"date": panel.dates[di], "neutral": neut, "raw": neutral.raw_row(vals, X[di], liquid),
                     "scored": int(np.isfinite(vals[liquid]).sum()), "names": int(liquid.sum()), "top": int(top.sum())})
     return pd.DataFrame(out, columns=["date", "neutral", "raw", "scored", "names", "top"])
@@ -560,10 +570,12 @@ def sec_matched(panel) -> np.ndarray:
     return out
 
 
-def match_spreads(panel, labels, periods: np.ndarray, matched: np.ndarray, min_names: int | None = None) -> pd.DataFrame:
+def match_spreads(panel, labels, periods: np.ndarray, matched: np.ndarray, min_names: int | None = None,
+                  pool=None) -> pd.DataFrame:
     """Per period: the average style-neutral return of matched stocks minus unmatched stocks.
     Liquid-half stocks only (funds left out); each return is taken against the average of the
-    stocks in its volatility x sector bucket. A period needs `min_names` on each side."""
+    stocks in its volatility x sector bucket. A period needs `min_names` on each side.
+    `pool`: see `members`."""
     uni = panel.universe.to_numpy()
     adv = panel.avg_dollar_volume.to_numpy()
     R = panel.ret.to_numpy()
@@ -574,7 +586,7 @@ def match_spreads(panel, labels, periods: np.ndarray, matched: np.ndarray, min_n
     min_names = neutral.MIN_MATCHED if min_names is None else min_names
     out = []
     for di in periods:
-        liquid = neutral.liquid_half(adv[di], uni[di])
+        liquid = members(adv, uni, di, pool)
         bucket = neutral.buckets_row(liquid, neutral.realized_vol(R, di), sectors)
         ok = stock & (bucket >= 0) & np.isfinite(X[di])
         if ok.sum() < 2 * min_names:
