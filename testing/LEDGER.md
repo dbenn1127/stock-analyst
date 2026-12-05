@@ -1646,3 +1646,23 @@ above stand unchanged: the band is description, the rising check is read within 
 daily swing, a failure makes the estimate an upper limit that is still the cost and never a
 ranking input. Derek's command waits for development's commit with the 252-day window and the
 two-way table.
+
+### 2026-12-04 (evening) · Spread check with the one-year window and the volatility table (4ed1356) · REVIEWED · THE READING IS TIGHTENED ONCE MORE BEFORE ANY RUN
+Development made the changes (window 252, at least 126 bars; daily swing and blank reading
+beside each tenth; fifths of dollar volume by thirds of daily swing; the band as description).
+I read the diff and ran the tests (4 pass). The blank reading is now measured by a test in the
+repository (0.062 times the swing at 1%, 2% and 4% a day). `estimate()` and `round_trip()` are
+unchanged. Development's choice that a name needs 125 daily returns to have a swing, and sits
+outside the thirds without one, is accepted.
+
+One thing I tighten, still before any real run. Inside a third, stocks do not have exactly the
+same swing, and the most volatile third has no upper end, so its least-traded fifth can swing
+more than its most-traded fifth. The report already prints each cell's median swing. So the
+reading in each third is: the least-traded fifth's median estimate must be above the
+most-traded fifth's **by more than 0.06 times the difference in their median swings** (when
+the least-traded fifth swings more; otherwise simply above). All three thirds yes: used as
+written. Any no: an upper limit, still the cost, never a ranking input. This is the last
+change to how the check is read.
+
+Derek's command waits for that one line and a wording fix in the file's opening note (it still
+says the longer window halves the blank reading; it cuts it by about a quarter).
