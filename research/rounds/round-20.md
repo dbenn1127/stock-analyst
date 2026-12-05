@@ -14,7 +14,7 @@ This is a plan. Nothing in it has been run. Figures marked "from memory" are not
 
 1. **SPY had one of its best stretches on record**: 14.5% a year from 2012 to 2024 with a Sharpe of 0.9. The average stock in our universe earned 8.0%. The gap is a handful of very large companies. Anything that picks among ordinary stocks started about 6 points a year behind.
 2. **So the yardstick mostly measures "did you own the giants".** The simple things that beat SPY in this window were more of the same giants (a Nasdaq 100 fund, for example). That is a concentrated bet that happened to pay, not an edge. Nobody knows whether it continues.
-3. **Professionals mostly fail this test too.** S&P's own scorecards show roughly nine in ten US large-company funds trailing the S&P 500 over 15 years (from memory; to be sourced).
+3. **Professionals mostly fail this test too.** S&P's own scorecard shows 79% of US large-company funds trailed the S&P 500 in 2025 and 65% in 2024 (checked 2026-12-04). Over 15 years the share is higher, roughly nine in ten, but that figure is from memory and was not verified.
 4. **What a real edge looks like for a long-only, once-a-day account in liquid stocks:** 2 to 4 points a year over a fair yardstick, before a rougher ride is counted. Backtests that show much more usually rest on leverage, tiny stocks that can't be traded in size, hindsight, or luck.
 
 ## What is realistic for a multi-strategy portfolio
