@@ -1988,3 +1988,9 @@ the first night `factory.sh` runs with the spending limit set; the date of the f
 goes here when it appears on main. An open fix (PR 36) only makes a missing package or a
 rejected setting end in a plain message and a hold; it changes no instruction, model, limit
 or feed, so it is not a change to the record.
+
+**Sleeve B cleared to run (2026-12-05):** development set the verdict to the slice rule at
+5e522a4. I checked the diff: one line in `analyst/sleeve_b.py`, and the test that pins the
+setting; 6 tests pass. Command for Derek, one logged run: `cd ~/Projects/stock-analyst && git
+pull && systemd-inhibit --what=sleep:idle:handle-lid-switch --why="trend sleeve" python -m
+analyst sleeve-b --log`
