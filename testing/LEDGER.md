@@ -1752,3 +1752,46 @@ and the years, groups and tickers come to me first. This is what clearing test 4
 
 I picked the stricter count for C and F knowing it may be missed. If it is, the next step is a
 written exclusion of the named tickers from R19-1's pool, ruled with returns unseen.
+
+### 2026-12-04 (evening) · R19-1 (the model in the less-traded half, after costs): noise-run plan · CONFIRMED WITH FOUR ADDITIONS, BEFORE ANY FIGURE
+Research's plan is `research/plans/r19-1-less-traded-half.md` (497e24b). No R19-1 figure exists.
+Confirmed as written: SEC-matched stocks below the day's median dollar volume, no funds in
+rows, buckets or pool; names with no spread estimate out of everything; a new model with
+R9-1's inputs and settings trained on this half only; G1's measure inside this half; the noise
+run prints periods, SD and SE and no average; a counted test only if (0.55% less the measured
+cost drag) divided by the measured SE is 2.5 or more, at the bar for the next test number.
+
+**The print research asked about: allowed.** The pool's own equal-weight return by year and
+over 2012 to 2024, beside SPY, is the yardstick's level and says nothing about whether the
+model's top names beat their bucket. Derek's target is SPY, so he should know the level before
+a test is spent. Three conditions:
+1. The pool's definition is frozen now. After the print it is not redefined for R19-1 (no
+   other cut of dollar volume, no dropped years). A different pool is a new idea, with this
+   print counted as already seen.
+2. The level is computed on untrimmed returns (trimming the tails changes a level), next open
+   to the open 21 trading days later, with the delisting rule, before costs, on the same
+   periods as the measure. The liquid half's level is printed beside it on the same basis.
+3. The SPY gate stands as research wrote it: if the pool trails SPY by more than about 4 points
+   a year, Derek is told before a test is spent and the choice is his.
+
+**Additions.**
+- Order: the spread check is read first (its alarm stops everything), then the data rules for
+  this half (a miss of A, C, D or F stops everything), and only then is the noise run read.
+- Cost drag, fixed now: for each period, the share of the top group replaced times the average
+  round-trip cost of the names sold and bought. A counted test subtracts each period's own
+  drag from that period's figure. Re-weighting the names that stay is not charged, which
+  understates the cost a little; the spread estimate overstates it, by more.
+- A low-end check beside the gate: at the low end of research's own range (+0.35% before
+  costs) the net figure must still be above zero after the measured drag. If costs eat the low
+  end entirely, the idea is parked even if the central figure clears 2.5.
+- The usual identity and hiding rules: the average appears nowhere, nothing is logged, and a
+  dropped input family stops the run.
+
+**My own expectation, written now, for scoring later.** Lower than research's: about +0.40%
+per 21 days before costs, not +0.55%. The only measured figure is the liquid half's +0.39%,
+which is itself a little flattered by having been the one that passed; this is a new model
+trained on about half the rows; and nothing has been measured in this half. After a cost drag
+near 0.20% that leaves about +0.20%, a t of about 1.5 at the expected noise. The gate uses
+research's figure because it was written before any number and is consistent with what
+research wrote for the large-company pool; if the counted test is run and fails, that is one
+test spent and the bar moves from p < 0.00117 to a slightly tighter one.
