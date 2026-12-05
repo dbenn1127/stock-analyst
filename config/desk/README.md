@@ -85,7 +85,7 @@ The rule was written before the first order and does not change afterwards. In s
 
 - **Three yardsticks, logged from day one.** SPY bought the day the account opens. The
   **candidates book**: the same candidates held with no judgment (below). And SPY held at the
-  account's own daily share of stocks and funds, which shows what came from simply holding more or
+  account's own daily share not in cash (stocks, funds and SPY itself), which shows what came from simply holding more or
   less than 100%.
 - **Two measures.** The account against SPY after costs. And picking judgment: on nights a stock
   is bought, the stocks bought against the eligible candidates passed over that night, each over the
