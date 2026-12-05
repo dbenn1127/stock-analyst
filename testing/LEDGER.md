@@ -1706,3 +1706,19 @@ for cells half a percentage point apart in daily swing it asks for 0.04% of extr
 My error: I asked for a test case that the rule as I wrote it could not pass reliably, and
 development measured that before building on it. Nothing has been run on real data. This
 closes how the check is read.
+
+### 2026-12-04 (evening) · Spread check final code reviewed (7fa39c2) · CLEARED TO RUN (costs only, no test spent)
+The 0.08 allowance is in as ruled (one constant, used only in the two-way reading; the blank
+reading beside each tenth stays 0.06). I read the diff and ran the tests (6 pass). The case I
+asked for is now asserted honestly: a made-up market with no gap at all, where the less-traded
+names swing more, reads "upper limit" in every third, and would have read "yes" in every third
+without the allowance. A planted 0.5% against 1.5% still reads "yes" everywhere.
+
+How the real output is read, all written above and closed: liquid-half median above 0.5% stops
+everything; the tenth-by-tenth rise and the band are description; the two-way reading decides
+between "used as written" and "upper limit, still the cost, never a ranking input". The cost
+rule is unchanged either way.
+
+Command for Derek (the package needs no API key): `cd ~/Projects/stock-analyst && git pull &&
+python -m pip install bidask && systemd-inhibit --what=sleep:idle:handle-lid-switch
+--why="spread check" python -m analyst spread-check`
