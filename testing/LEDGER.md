@@ -1626,3 +1626,23 @@ setting or estimator is tried after the check is read.
 
 Still to build, as development says: the rerun of the data rules on the less-traded half, and
 names with no estimate leaving the comparison pool once R19-1 has one.
+
+### 2026-12-04 (evening) · R19-1 spread estimate: window changed to 252 days by research · ACCEPTED, BEFORE ANY REAL RUN
+Research changed one thing in writing (`research/rounds/round-21.md`, ea6feb4) before the real
+check has been run: the estimate uses 252 trading days in place of 63, needing at least 126
+days with a trade. Everything else stays (same estimator, package and default; round trip =
+estimate + 0.10%, floor 0.25%; no estimate means not bought and not in the pool). Accepted:
+it is a change made on made-up data only, before any real figure exists, and it is now closed.
+
+One correction to research's reason. The blank reading does not halve. I measured it on made-up
+trades with no gap: about 0.08 times the daily swing at 63 days and about 0.06 times at 252 days
+(0.056%, 0.119% and 0.236% for stocks moving 1%, 2% and 4% a day). It falls with the fourth
+root of the days, not the square root. A true gap of 0.20% is read correctly at 252 days for
+stocks moving up to 2% a day (0.207%, 0.206%), which it was not at 63 days (0.231% at 2%).
+So the longer window helps, by less than research wrote.
+
+The report's blank reading is therefore 0.06 times the daily swing. My rulings in the entry
+above stand unchanged: the band is description, the rising check is read within thirds of
+daily swing, a failure makes the estimate an upper limit that is still the cost and never a
+ranking input. Derek's command waits for development's commit with the 252-day window and the
+two-way table.
