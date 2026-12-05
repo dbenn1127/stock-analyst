@@ -1927,3 +1927,23 @@ Ruled, all before any build or figure:
 
 Research writes the refresh into the plan's forward-record section so it is frozen in one
 place. This is a new delivery of the same data, not a new input.
+
+### 2026-12-04 (evening) · R9-1's forward record: development's build proposal · ACCEPTED BEFORE ANY CODE
+Development's proposal (a new file and command `wide-forward`; records in `runs/forward/r9_1/`
+pushed nightly; the walk-forward takes saved yearly models; test 41's grid carried on; rows
+under the counted run's recorded setup; a schedule file written on the first run; one decision
+file per decision day that refuses to be overwritten; nothing return-based computed between
+looks; `--look` only at 12, 24 or 36 usable periods, from the saved files and prices) is
+accepted as written. One point ruled:
+
+- Test 41 took the top fifth among names that turned out to have a 21-day return. The flags
+  were written for that measure, so the flagged figure at a look is computed test 41's way from
+  the saved forecasts. The group exactly as saved on the decision night is measured beside it.
+  If the two differ by more than 0.05% a period on average at a look, that comes to me as a
+  finding. Neither is tuned afterwards.
+
+Tests asked for, on made-up data: nothing return-based for any day before the first decision
+day is printed, saved or returned; a forecast for a day inside the tested window equals the
+walk-forward one; a decision file cannot be overwritten; the late and skipped rules; the stale
+flag, including a refresh that fails part-way; `--look` refuses at any other count and reads
+only the saved files (changing the forecasts in memory changes nothing).
