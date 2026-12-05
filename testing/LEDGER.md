@@ -1498,3 +1498,23 @@ candidates adds anything.
   list of holdings with their values; the daily split of the account between stocks, funds,
   SPY and cash; the candidates book's daily value. Orders and packets should reach the
   repository each night, so their time is stamped by something other than the laptop.
+
+### 2026-12-04 (evening) · Sleeve B's code reviewed (37d3c3a) · READY, WAITING FOR DEREK'S CHOICE OF RULE
+Development built sleeve B in `analyst/sleeve_b.py` on made-up data. I read all of it and ran
+its 6 tests (pass). Nothing has been printed on real data.
+
+It matches the ruling: five funds; on each month's last trading day the close with dividends is
+compared with the average of the last 10 month-end closes including that one; filled at the
+next open; held funds reset to a fifth of the money each month, the rest in cash at the Fed
+funds rate; cost model on every trade; never borrows; A2's window, halves and measures. Both
+rules print with their own checklist. The slice rule is coded as written (mix reset monthly;
+Sharpe above cash at least SPY's overall and within 0.075 in each half; worst fall no deeper
+than 70% SPY + 30% cash built the same way), and a sleeve that is pure cash scores exactly the
+cash mix in its test. One logged run, no switches.
+
+The verdict rule is one constant, `VERDICT`, now "stand-alone". When Derek answers, development
+sets it in a commit that changes that line only, I check the diff, and then Derek gets the
+command. Development's five choices are accepted (equal fifths after fees so it never borrows;
+month-ends from the trading calendar; starts in cash on the December 2005 signals with the
+first day outside the measure; refuses if a fund is missing or thin; the mix's monthly resets
+are not charged, for the cash mix as well).
