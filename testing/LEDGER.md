@@ -1994,3 +1994,23 @@ or feed, so it is not a change to the record.
 setting; 6 tests pass. Command for Derek, one logged run: `cd ~/Projects/stock-analyst && git
 pull && systemd-inhibit --what=sleep:idle:handle-lid-switch --why="trend sleeve" python -m
 analyst sleeve-b --log`
+
+### 2026-12-05 · Paper desk (D1): how M2 and the stop check are computed · READINGS FIXED BEFORE THE FIRST ORDER
+The factory thread built the command that computes the record's measures (`desk judge`,
+b1f6eb3 on PR 36) before any real figure exists, and sent its readings of the D1 wording.
+Accepted: a pick is a buy of a stock not held at that night's close, including one the agent
+looked up itself; adds and fund buys do not count; passed over means eligible that night, not
+held and not bought; returns run from the next open to the open 21 trading days later, with
+the delisting rule; nights with fewer than 5 priced passed-over names are skipped; night
+figures are grouped by the calendar month of the decision and t is the mean over its standard
+error across months; months are counted in full calendar months from the first night; yardstick
+3 as fixed above.
+
+One reading changed: the factory thread would apply the 12-month stop at any read from month
+12. The rule has two reads, at 12 and 24 months, and no others. So the read command works
+only in the month after each of those marks and refuses at any other time; the 12-month stop
+is applied at the 12-month read, and the 24-month read applies the pass rule. Every read is
+appended to a file so the number of looks is on record.
+
+I have not reviewed the code yet. That is owed before month 6 and before any real figure from
+the record is looked at.
