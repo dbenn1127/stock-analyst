@@ -89,6 +89,10 @@ def decide(settings: dict, max_usd: float | None = None, client=None, now: datet
     if account.orders_path(settings, day).exists():
         print(f"Orders for {day} are already written; nothing to do.")
         return None
+    now = now or datetime.now(timezone.utc)
+    if account.too_late(day, now):
+        print(f"The open after {day} has already passed; orders written now could not fill. Nothing was sent.")
+        return None
     system = instructions(settings)
     user = (folder / "packet.md").read_text()
     model = c["model"]

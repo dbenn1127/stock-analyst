@@ -20,7 +20,7 @@ laid out like the desk's own (equity.csv is its daily value).
 from __future__ import annotations
 
 import copy
-from datetime import datetime
+from datetime import datetime, timezone
 
 from analyst.desk import account, agent
 
@@ -44,8 +44,9 @@ def nightly(settings: dict, panel, packet: dict, now: datetime | None = None) ->
     b = book_settings(settings)
     acct = account.settle(b, panel)["account"]
     day = packet["date"]
-    if account.orders_path(b, day).exists():
-        return acct
+    now = now or datetime.now(timezone.utc)
+    if account.orders_path(b, day).exists() or account.too_late(day, now):
+        return acct                                           # a late run places nothing, and a reset waits a night
     names = eligible(packet)
     core = b["desk"]["core"]
     held, equity = acct["positions"], acct["equity"]

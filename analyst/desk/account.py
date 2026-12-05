@@ -157,6 +157,13 @@ def open_time(day) -> datetime:
     return datetime(d.year, d.month, d.day, 9, 30, tzinfo=NEW_YORK)
 
 
+def too_late(decision_date, now: datetime) -> bool:
+    """True once the next weekday's open has passed: orders for that night could no longer fill.
+    (A market holiday makes this a day early, which only costs that one night.)"""
+    nxt = pd.Timestamp(decision_date) + pd.offsets.BDay(1)
+    return now >= open_time(nxt)
+
+
 def file_problem(orders: dict, decision_date, fill_date) -> str:
     """Why a whole orders file is refused ('' when it is fine)."""
     if orders.get("error"):

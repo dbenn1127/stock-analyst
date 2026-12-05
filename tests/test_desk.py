@@ -264,12 +264,14 @@ def test_the_agent_step_writes_orders_once_and_only_when_sent(desk, panel, monke
               "orders": [buy("SPY", 60), buy("XSMKT3X", 5)], "lookups": ["SYN0007"], "watch": "the next packet"}
     sent = _fake_claude(monkeypatch, answer)
     day = str(panel.dates[k].date())
-    assert agent.decide(desk) is None and not sent                      # estimate only
-    assert "Estimate only" in capsys.readouterr().out
-    with pytest.raises(SystemExit):
-        agent.decide(desk, max_usd=0.0001)                              # over the cap: nothing sent
-    assert not sent and not account.orders_path(desk, day).exists()
     night = datetime(panel.dates[k].year, panel.dates[k].month, panel.dates[k].day, 23, 30, tzinfo=timezone.utc)
+    assert agent.decide(desk, now=night) is None and not sent           # estimate only
+    assert "Estimate only" in capsys.readouterr().out
+    assert agent.decide(desk, max_usd=1.0) is None and not sent         # run years late: the open has passed
+    assert "already passed" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        agent.decide(desk, max_usd=0.0001, now=night)                   # over the cap: nothing sent
+    assert not sent and not account.orders_path(desk, day).exists()
     assert agent.decide(desk, max_usd=1.0, now=night) == answer
     req = sent[0]
     assert req["model"] == "claude-opus-5-5" and req["thinking"] == {"type": "adaptive"}
@@ -279,14 +281,14 @@ def test_the_agent_step_writes_orders_once_and_only_when_sent(desk, panel, monke
     doc = json.loads(account.orders_path(desk, day).read_text())
     assert doc["by"] == "claude-opus-5-5" and doc["packet"] and doc["usage"]["usd"] == pytest.approx(0.096)
     assert "XSMKT3X will be refused" in capsys.readouterr().out          # told at once, and again in tomorrow's packet
-    assert agent.decide(desk, max_usd=1.0) is None and len(sent) == 1    # never decided twice
+    assert agent.decide(desk, max_usd=1.0, now=night) is None and len(sent) == 1    # never decided twice
     acct = account.settle(desk, as_of(panel, k + 1))["account"]
     assert list(acct["positions"]) == ["SPY"]
     # an answer that did not finish writes nothing: the account holds
     p1 = as_of(panel, k + 1)
     packet.build(desk, p1)
     _fake_claude(monkeypatch, answer, stop="refusal")
-    assert agent.decide(desk, max_usd=1.0) is None
+    assert agent.decide(desk, max_usd=1.0, now=night) is None
     assert not account.orders_path(desk, panel.dates[k + 1]).exists()
 
 
@@ -416,3 +418,15 @@ def test_daily_holdings_split_and_dated_packets_are_kept(desk, panel):
     again = packet.build(desk, as_of(panel, k + 2))
     kept = sorted(p.name for p in folder.glob(f"{panel.dates[k + 2].date()}*.json"))
     assert kept == sorted([f"{panel.dates[k + 2].date()}.json", f"{panel.dates[k + 2].date()}-{again['sha']}.json"])
+
+
+def test_a_late_run_does_not_use_up_the_books_reset(desk, panel):
+    from analyst.desk import book, run
+
+    k = len(panel.dates) - 30
+    b = book.book_settings(desk)
+    late = datetime(panel.dates[k + 1].year, panel.dates[k + 1].month, panel.dates[k + 1].day, 16, 0, tzinfo=timezone.utc)
+    run.nightly(desk, as_of(panel, k), now=late)            # run the next day, after the open
+    assert not account.orders_path(b, panel.dates[k]).exists() and "next_reset" not in account.load(b)
+    _night(desk, panel, k + 1)                              # on time the next night: the reset happens then
+    assert account.load(b)["next_reset"] == 21 and account.orders_path(b, panel.dates[k + 1]).exists()
