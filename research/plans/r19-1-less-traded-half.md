@@ -1,6 +1,6 @@
 # R19-1: an R9-1-type model in the less-traded half, after real trading costs (plan for the noise run; nothing run)
 
-Written 2026-12-04, 9:04 PM Central, by the research lead, in answer to development's questions. Not frozen until the testing lead confirms it. No R19-1 figure of any kind exists yet.
+Written 2026-12-04, 9:04 PM Central, by the research lead, in answer to development's questions. **Confirmed by the testing lead on 2026-12-04, 9:06 PM Central, and frozen with the conditions at the end of this file.** No R19-1 figure of any kind exists yet.
 
 ## The question
 
@@ -37,3 +37,11 @@ Test 41 and test 43 on the liquid half. Nothing on the less-traded half. One num
 1. **Counted test only if (0.55% less the measured cost drag) divided by the measured SE is 2.5 or more.** The counted test is then the same measure after costs, at the bar for the next test number. Otherwise the idea is parked.
 2. **The SPY gate, because of Derek's target.** A passed model here still has to be held as a long-only book of small companies. If the pool's level over 2012 to 2024 is further below SPY than the expected net edge can make up (about 4 points a year), research tells Derek before a test is spent: a pass would then be an edge that still trailed SPY in this history, and whether to spend a test on it is his call.
 3. Any book is a separate design and test, judged against this pool (the testing lead's rule).
+
+## Confirmed and frozen (testing lead, 2026-12-04, 9:06 PM Central, before any R19-1 figure)
+
+- **The pool-level print is allowed:** it is the yardstick, not the model. Conditions: (1) the pool definition above is frozen now and is not redefined after the print; a different pool would be a new idea, with the print counted as already seen. (2) The level is on untrimmed returns, from the next open to the open 21 trading days later, with the delisting rule, before costs, on the same periods as the measure, with the liquid half's level beside it. (3) The SPY gate stands and the choice is Derek's.
+- **Order:** the spread check, then the data rules for this half (a miss of rule A, C, D or F blocks the run), then the noise run.
+- **Cost drag, exact:** each period, the share of the top group replaced times the average round-trip cost of the names sold and bought. A counted test subtracts each period's own drag.
+- **A low-end check beside gate 1:** 0.35% (the bottom of research's range) less the measured drag must be above zero. If it is not, the idea is parked even if the central figure clears 2.5.
+- **For scoring later:** the testing lead recorded a lower expectation of its own (+0.40% before costs, about +0.20% after, t near 1.5). The gate uses research's figure.
