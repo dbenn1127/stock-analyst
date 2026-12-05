@@ -45,3 +45,10 @@ Next for R19-1: development reruns the data rules on the non-liquid half and pri
 ## Next batch
 
 Read the three risk runs when Derek has run them (A and the leveraged version together, then B). Source the remaining "from memory" claims in rounds 19 and 20. Size R19-1 once the spread measurement exists.
+
+## Rulings received the same evening (8:13 PM Central)
+
+- **Sleeve B:** confirmed; Derek chooses the verdict rule (stand-alone, or a 70% SPY and 30% trend slice) before any number. Research's expectation against the slice rule is in the r14 plan: a little under an even chance, missing on the worst-fall part if it misses.
+- **R23-1:** noise-only run allowed; an unflagged paper record is not a pass and builds no book.
+- **R19-1 estimator:** confirmed, with three additions from the testing lead: a made-up-data test that plants a known spread and recovers it; the first real check prints the median estimate by tenth of dollar volume and must rise as volume falls; names with no estimate leave the comparison pool as well as the buy list.
+- Sleeve A and the leveraged version (R23-2) are cleared to run.

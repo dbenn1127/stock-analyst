@@ -131,3 +131,21 @@ Sleeve B is the last of the original three risk-tool trials. Its row above said 
 
    **Against the rule:** the whole-window Sharpe part, the drawdown part and the worst-month part should all be met comfortably. The part I expect to miss is the second half: from 2016 to 2024 SPY's Sharpe was 0.76, and I expect B's to be 0.2 to 0.5 below it, where the rule allows 0.25. **So I expect it to fail, by about two chances in three, on that one part.** It will give up about 4 to 6 points a year against SPY, which is flagged for Derek either way.
 5. **What a failure would and would not mean.** The rule compares each sleeve alone with SPY. A diversifier's job is different: it is meant to make a portfolio that already holds SPY steadier. Derek's target for this round is "beats SPY after costs, or improves a SPY-based portfolio". To answer the second half of that, research asks that the same run also print, **as description only, with no verdict**, a mix of 70% SPY and 30% sleeve B, reset monthly, against SPY alone. Expectation for the mix: 9% to 9.5% a year (1 to 1.5 points less than SPY), Sharpe above cash 0.55 to 0.62 (about the same or slightly better), worst fall about 38% to 42% against 55%. The 70/30 split is not tuned; it is the size the plan's "diversifier" slot was given. If B fails its rule, it stays out of the frozen plan, and any proposal to judge diversifiers on what they do to a SPY mix is a change to a frozen judging rule, which goes to Derek.
+
+### Sleeve B: the testing lead's rulings, and research's expectation against the slice rule (2026-12-04, 8:13 PM Central, before any B number)
+
+- **Confirmed as written:** rule, funds and details. Gold stays, because it was named for this sleeve before any number and swapping now would itself be a choice made with knowledge. Recorded: it is the favourable choice, and a pass speaks for this five-fund version, not Faber's list.
+- **The mix is not description only.** The testing lead put the choice of verdict rule to Derek, before any B number: **(a)** the frozen stand-alone rule, or **(b)** a slice rule. No answer means (a). The other one is printed as description. The run waits for Derek's choice.
+- **Slice rule (b):** a mix of 70% SPY and 30% sleeve B, reset monthly, passes when (1) its Sharpe above cash is at least SPY's over the whole window; (2) it is no more than 0.075 below SPY's in each half; and (3) its worst fall is no deeper than that of 70% SPY and 30% cash.
+
+**Expectation against (b), written now:**
+
+| Part | What I expect | Chance it is met |
+| --- | --- | --- |
+| (1) Mix Sharpe at least SPY's, whole window | 0.56 to 0.60 against SPY's 0.54. Arithmetic: adding B helps whenever B's own Sharpe is above about half of SPY's (0.27), and I expect 0.50 to 0.70 | about 85% |
+| (2) Each half within 0.075 | First half comfortably ahead. Second half 0.71 to 0.77 against 0.76, so between 0.05 behind and level | about 90% |
+| (3) Worst fall no deeper than 70% SPY and 30% cash | About 40% to 42% for both; the mix within a point or two of the cash version, either side | about even |
+
+**Overall: a little under an even chance of passing (about 40% to 45%), and the part that would miss is the worst-fall part.** The reason is specific. SPY's worst fall ran from October 2007 to March 2009. For the mix to beat a plain cash cushion, sleeve B has to have done better than cash over those 17 months. I expect it to have been about level with cash: Treasury bonds helped, but the rule would still have been holding SPY for the first month or two of the slide and gold during its 2008 drop. A trend rule protects by getting out, and getting out takes a month or two.
+
+For the record, against (a) my expectation is unchanged: about one chance in three of passing, missing on the 2016 to 2024 Sharpe part.
