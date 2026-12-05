@@ -232,6 +232,7 @@ def test_packet_note_and_lookups(desk, panel):
 
 
 class _Errors:
+    BadRequestError = type("BadRequestError", (Exception,), {})
     AuthenticationError = type("AuthenticationError", (Exception,), {})
     RateLimitError = type("RateLimitError", (Exception,), {})
     APIStatusError = type("APIStatusError", (Exception,), {})
@@ -430,3 +431,37 @@ def test_a_late_run_does_not_use_up_the_books_reset(desk, panel):
     assert not account.orders_path(b, panel.dates[k]).exists() and "next_reset" not in account.load(b)
     _night(desk, panel, k + 1)                              # on time the next night: the reset happens then
     assert account.load(b)["next_reset"] == 21 and account.orders_path(b, panel.dates[k + 1]).exists()
+
+
+def test_the_agent_step_survives_an_api_that_rejects_the_fallback_setting(desk, panel, monkeypatch, capsys):
+    k = len(panel.dates) - 30
+    p0 = as_of(panel, k)
+    monkeypatch.setattr("analyst.data.panel.load_panel", lambda *a, **kw: p0)
+    account.settle(desk, p0)
+    packet.build(desk, p0)
+    answer = {"view": "Holding.", "orders": [], "lookups": [], "watch": ""}
+    sent = _fake_claude(monkeypatch, answer)
+    client = sys.modules["anthropic"].Anthropic()
+
+    def beta_create(**kw):
+        raise sys.modules["anthropic"].BadRequestError("fallbacks: unknown field")
+
+    client.beta = types.SimpleNamespace(messages=types.SimpleNamespace(create=beta_create))
+    night = datetime(panel.dates[k].year, panel.dates[k].month, panel.dates[k].day, 23, 30, tzinfo=timezone.utc)
+    assert agent.decide(desk, max_usd=1.0, now=night) == answer
+    assert len(sent) == 1 and "fallbacks" not in sent[0] and "sending it without one" in capsys.readouterr().out
+    assert account.orders_path(desk, panel.dates[k]).exists()
+    # a package too old for the request, or not installed: no crash, no orders
+    p1 = as_of(panel, k + 1)
+    account.settle(desk, p1)
+    packet.build(desk, p1)
+
+    def old(**kw):
+        raise TypeError("create() got an unexpected keyword argument 'output_config'")
+
+    client.messages.create = old
+    night = night + pd.Timedelta(days=1)
+    assert agent.decide(desk, max_usd=1.0, now=night.to_pydatetime() if hasattr(night, "to_pydatetime") else night) is None
+    assert "too old" in capsys.readouterr().out
+    monkeypatch.setitem(sys.modules, "anthropic", None)
+    assert agent.decide(desk, max_usd=1.0, now=night) is None and "not installed" in capsys.readouterr().out

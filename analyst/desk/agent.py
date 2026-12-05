@@ -103,20 +103,31 @@ def decide(settings: dict, max_usd: float | None = None, client=None, now: datet
         return None
     if usd > max_usd:
         raise SystemExit(f"Estimated ${usd:.2f} is above --max-usd {max_usd:.2f}; nothing was sent.")
-    import anthropic
-
+    try:
+        import anthropic
+    except ModuleNotFoundError:
+        print('The anthropic package is not installed. Run: pip install -U "anthropic>=2.0". No orders tonight.')
+        return None
     client = client or anthropic.Anthropic()   # ANTHROPIC_API_KEY from ~/.bashrc, or an `ant auth login` profile
     request = dict(model=model, max_tokens=int(c["max_tokens"]), system=system,
                    thinking={"type": "adaptive"},
                    output_config={"effort": c["effort"], "format": {"type": "json_schema", "schema": SCHEMA}},
                    messages=[{"role": "user", "content": user}])
     try:
+        response = None
         if c.get("fallbacks"):
             # if a safety check declines the request, the API re-runs it on the fallback model in the same call
-            response = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"],
-                                                   fallbacks=c["fallbacks"], **request)
-        else:
+            try:
+                response = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"],
+                                                       fallbacks=c["fallbacks"], **request)
+            except (TypeError, anthropic.BadRequestError) as e:
+                print(f"The request with a fallback model was not accepted ({e}); sending it without one.")
+        if response is None:
             response = client.messages.create(**request)
+    except TypeError as e:
+        print(f'The installed anthropic package is too old for this request ({e}). Run: pip install -U "anthropic>=2.0". '
+              "No orders tonight, the account holds.")
+        return None
     except anthropic.AuthenticationError:
         print("The Anthropic key was not accepted. It lives in ~/.bashrc (ANTHROPIC_API_KEY); no orders tonight.")
         return None
