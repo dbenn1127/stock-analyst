@@ -1425,3 +1425,76 @@ number and before Derek's choice).** Mix Sharpe at least SPY's over the whole wi
 than 70% SPY + 30% cash: about even, both near 40% to 42%; it turns on whether the sleeve beat
 cash from October 2007 to March 2009. Overall about 40% to 45% to pass, against about one in
 three for the stand-alone rule. So the slice rule is somewhat easier, not a walkover.
+
+### 2026-12-04 (evening) · The agent-run paper account ("paper desk", record D1) · HOW IT IS JUDGED, WRITTEN BEFORE THE FIRST ORDER
+The factory thread built a $385,000 paper account that an AI agent trades by written orders
+(`analyst/desk`, 0eb445f, not yet merged or started). Each night the engine fills last night's
+orders at the open with the cost model and enforces the limits; the agent only writes target
+sizes with a reason and an exit plan. I read the guide, the agent's instructions and the
+engine's timing and fill code: orders are refused unless stamped before the open they fill at,
+limits are checked on data through the decision day, and holdings move by one-day price ratios.
+
+**What family.** Its own: discretionary paper records, "D". This is D1. It spends no alpha test
+and no factory trial, and it is not one of the forward event trials F1 to F3 (those are closed).
+It is a forward record only. The agent is never backtested: it knows how past markets went.
+
+**What it can and cannot show, said first.** One account against SPY is one path. With a few
+dozen positions it will wander 5 to 10 points a year from SPY by luck alone, so being a few
+points ahead after one or two years proves nothing. The account's line against SPY can catch a
+clear failure. It cannot prove skill. The only measure here with any power is the pick-level
+one below.
+
+**Yardsticks, all logged from the first day.**
+1. SPY bought on day one. Derek's bottom line.
+2. The candidates book: what the system found, with no judgment. Same engine and costs. Every
+   21st trading day it is set to equal weights in every stock candidate in that night's packet
+   that passes the engine's buy filter (not names the agent asked to look up). A name that
+   drops out of the packet or fails the filter is sold at the next open into SPY; new names
+   wait for the next reset. No candidates means SPY. No position caps.
+3. SPY held at the account's own daily share in stocks and funds, the rest in cash. Shows what
+   came from simply holding more or less than 100%.
+
+**Measures.**
+- M1: the account against SPY since the start, after costs. Also its worst fall against SPY's.
+- M2, picking judgment: on each night with a new stock bought, the average return of the
+  stocks bought minus the average of the eligible stock candidates in that night's packet that
+  were passed over (not held, not bought, not the agent's own look-ups), each from the next
+  open to the open 21 trading days later, before costs. Nights with fewer than 5 passed-over
+  names are skipped. Night figures are averaged within each calendar month; the read is the
+  mean of the monthly figures and its t. Like-for-like and blind to the market's direction.
+- Description only: the candidates book against SPY; yardstick 3; picks against SPY; turnover
+  and costs; the cost of the agent's calls; orders clipped or refused; halts; whether exits
+  followed the written exit plans.
+
+**Reads.** Nothing is read as evidence before 6 months. Reads at 12 and 24 months from the first
+order. Derek sees the nightly note throughout; that is not a read.
+
+**Stop.** The record is stopped (the account goes to SPY and the result is written here) if:
+the account is more than 10 points behind SPY at any month-end from month 6 on; or at the
+12-month read it is behind SPY and M2 is at or below zero; or the engine's own loss halt trips
+twice within 12 months.
+
+**Pass, at 24 months and not before.** All of: ahead of SPY after costs; worst fall no deeper
+than SPY's over the same days; M2 above zero with t of 2.0 or more on at least 12 monthly
+figures. A pass reads "worth a small real-money pilot if Derek wants one". It never reads
+"proven". Anything between stop and pass continues as paper with no conclusion. No real-money
+step rests on this record before the 24-month read, and never on the account's line alone.
+
+**What I expect, written now.** About SPY less its trading costs (level to 1 point a year
+behind), and M2 near zero. Nothing measured so far says an AI choosing among the system's
+candidates adds anything.
+
+**Rules for keeping it honest.**
+- One record. A restart (new start date, account reset) is a new record D2: D1 stays here with
+  its result, and the pass bar rises with each record started (two records need t 2.3, three
+  2.4).
+- The agent's instructions, model, limits and candidate feeds may change, but every change is
+  recorded here with its date and reason before it takes effect, and the reads use the whole
+  record. The yardsticks, measures, reads, stop and pass rules do not change after the first
+  order.
+- Missed nights hold. Orders are never edited or back-filled.
+- From day one, kept append-only and never rewritten: a dated copy of every packet (with every
+  candidate, its source and whether it could be bought that night); every orders file; a daily
+  list of holdings with their values; the daily split of the account between stocks, funds,
+  SPY and cash; the candidates book's daily value. Orders and packets should reach the
+  repository each night, so their time is stamped by something other than the laptop.
