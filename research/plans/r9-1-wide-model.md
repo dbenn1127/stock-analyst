@@ -318,3 +318,12 @@ One logged run by Derek, 2012-01-03 to 2024-11-01, four start days, after costs.
 3. **The Sharpe gap was wider than I wrote** (0.19 against "within 0.15").
 
 **What does not change:** the model's pass (test 41) stands. No variant of this book is run. Any new use of the edge, for example in a pool of large companies, is a new design with its own expectation, drop rules and counted test, and it would be partly a reaction to the numbers above (the size gap and 2022), which research has now seen. The forward paper record can start; it costs no test.
+
+### Forward paper record: the rules it is built to (testing lead, copied here 2026-12-04, 9:27 PM Central)
+
+The purpose and the flags written earlier in this file are unchanged: looks only at 12, 24 and 36 periods; flagged below -0.25%, -0.05% and 0.00%; the record can catch a model that has stopped working and cannot re-prove the edge. Added by the testing lead, and accepted by research:
+
+- **The model** is the yearly walk-forward carried on: trained through the prior year-end and refitted each January. That means the live model has been trained on returns from the holdout period (December 2024 on). Research does not object, on two conditions that keep the holdout clean: nothing from before the record's start is printed (no fit statistics, input rankings or forecasts for holdout dates), and the single holdout look, when it comes, uses for each holdout year only the model trained on data before that year, as the walk-forward always has.
+- **Forecasts are saved the night of the decision** in dated files pushed to the repo, and the measure is computed from those files only. Up to 5 trading days late is allowed; later than that is a skipped period. If an input is stale that night, the period is marked that night.
+- **The R23-1 measure** (top 100 of the 500 most-traded companies against that pool) sits beside it with its own -0.40% flag at 12 periods. Not being flagged is not a pass.
+- **The test-43 book is not run live now.** It can be rebuilt later from the saved forecasts. This replaces the earlier line in this file that said the record runs "the same book rule as G4". Nothing is lost: the saved forecasts are enough to reconstruct the book exactly.
