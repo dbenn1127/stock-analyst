@@ -8,17 +8,21 @@ rules restated for the less-traded half") before this was built:
 - A. No size group's slope above +0.15, the groups formed from the splits of names that were in
   the less-traded half (on the dollar volume used now) within 21 trading days of the split.
 - B. Unchanged, whole universe (the listing check's "over $15B a day" and "more than SPY" catches).
-- C. Less-traded-half rows on specially treated tickers (read as traded, or left missing): at
-  most 0.5% in every year from 2009 to 2024, names printed.
+- C. Rows on specially treated tickers: the share of the half's rows on tickers read as traded,
+  plus every universe row of the tickers left missing over the half's rows: at most 0.5% in every
+  year from 2009 to 2024, names printed.
 - D. Unchanged: no ticker read as traded or left missing while its documented number is possible.
 - E. Does not carry over.
-- F. Rows removed for a frozen (pinned) adjusted close: at most 0.5% of less-traded-half rows in
-  every year from 2009 to 2024, tickers named.
+- F. Universe rows removed for a frozen (pinned) adjusted close: at most 0.5% of less-traded-half
+  rows in every year from 2009 to 2024, tickers named.
+  (C and F count every missing or pinned universe row, whichever half the old dollar volume put
+  it in: that number was usually far too high and put the row in the liquid half, so counting
+  only this half's old rows would be a rule that can't be missed. Ruled before the first run.)
 - Description only, by year: the share of less-traded-half rows whose next 21 trading days
   contain a missing or blanked bar, and the share with no spread estimate.
 
-No return is computed anywhere here and nothing is logged. If C or F is missed in any year,
-nothing is run on returns; the years and tickers go to the testing lead.
+No return is computed anywhere here and nothing is logged. If A, C, D or F is missed, nothing is
+run on returns; the rule, the years and the tickers go to the testing lead.
 
 `python -m analyst volume-check --less-traded` prints it.
 """
@@ -43,10 +47,11 @@ def by_year(dates: pd.DatetimeIndex, old: tuple, new: tuple, code: np.ndarray, p
     """Per year, for the less-traded half (universe members outside the liquid half): its rows on
     the new and the old dollar volume, and the shares rules C and F are read on.
 
-    As traded: share of the half's new rows. Missing: share of its old rows (a missing ticker has no
-    new rows). Pinned: share of its old rows that sat on a pinned day. A missing or pinned ticker's
-    old dollar volume is usually far too high, which puts its old rows in the liquid half, so the
-    last two columns say how large the shares would be if every such universe row belonged here."""
+    Rule C: the share of the half's new rows on as-traded tickers, plus every universe row of the
+    missing tickers (which have no new rows) over the half's old rows. Rule F: every universe row
+    on a pinned day over the half's old rows. The last two columns are description: the part of
+    those missing and pinned rows that the old dollar volume itself put in this half (the old
+    number was usually far too high, which put the rest in the liquid half)."""
     (u0, l0), (u1, l1) = old, new
     h0, h1 = u0 & ~l0, u1 & ~l1
     traded, missing = code == dollarvolume.AS_TRADED, code == dollarvolume.MISSING
@@ -57,12 +62,12 @@ def by_year(dates: pd.DatetimeIndex, old: tuple, new: tuple, code: np.ndarray, p
     rows_new, rows_old = d["new"].where(d["new"] > 0), d["old"].where(d["old"] > 0)
     out = pd.DataFrame({"less-traded-half rows, new": d["new"], "less-traded-half rows, old": d["old"],
                         "on as-traded tickers": d["traded"] / rows_new,
-                        "old rows on tickers now missing": d["missing"] / rows_old})
+                        "every missing ticker's universe rows": d["missing_any"] / rows_old})
     out["rule C: specially treated, together"] = (out["on as-traded tickers"].fillna(0)
-                                                  + out["old rows on tickers now missing"].fillna(0))
-    out["rule F: old rows on pinned days"] = d["pinned"] / rows_old
-    out["at most: every missing ticker's universe rows"] = d["missing_any"] / rows_old
-    out["at most: every pinned universe row"] = d["pinned_any"] / rows_old
+                                                  + out["every missing ticker's universe rows"].fillna(0))
+    out["rule F: every pinned universe row"] = d["pinned_any"] / rows_old
+    out["of the missing rows: put in this half by the old number"] = d["missing"] / rows_old
+    out["of the pinned rows: put in this half by the old number"] = d["pinned"] / rows_old
     return out
 
 
@@ -71,25 +76,34 @@ def judged(years: pd.DataFrame) -> pd.DataFrame:
     return years[(years.index >= FIRST) & (years.index <= LAST) & (years["less-traded-half rows, old"] > 0)]
 
 
+HERE, THERE = "less-traded half", "liquid half"
+
+
 def names_by_year(dates: pd.DatetimeIndex, tickers: pd.Index, old: tuple, new: tuple, code: np.ndarray,
                   pinned: np.ndarray) -> pd.DataFrame:
-    """One line per rule, year and ticker that counts against rule C or F: its rows in the
-    less-traded half that year and their share of the half's rows."""
+    """One line per rule, year, ticker and half for everything that counts against rule C or F: the
+    rows, their share of the less-traded half's rows that year, and which half the dollar volume
+    put them in (the new number for as-traded tickers; the old one for missing and pinned rows,
+    which have no new number)."""
     (u0, l0), (u1, l1) = old, new
     h0, h1 = u0 & ~l0, u1 & ~l1
     traded, missing = code == dollarvolume.AS_TRADED, code == dollarvolume.MISSING
     year = np.asarray(dates.year)
-    parts = (("C", "read as traded", h1 & traded[None, :], h1), ("C", "left missing", h0 & ~pinned & missing[None, :], h0),
-             ("F", "pinned days removed", h0 & pinned, h0))
+    gone, pin = u0 & ~pinned & missing[None, :], u0 & pinned
+    parts = (("C", "read as traded", h1 & traded[None, :], h1, HERE), ("C", "left missing", gone & ~l0, h0, HERE),
+             ("C", "left missing", gone & l0, h0, THERE), ("F", "pinned days removed", pin & ~l0, h0, HERE),
+             ("F", "pinned days removed", pin & l0, h0, THERE))
+    cols = ["rule", "year", "ticker", "why", "half the dollar volume put it in", "rows", "share of the half's rows"]
     out = []
-    for rule, what, rows, half in parts:
+    for rule, what, rows, half, where in parts:
         for y in np.unique(year):
             here = year == y
             count, total = rows[here].sum(axis=0), int(half[here].sum())
             for j in np.flatnonzero(count):
-                out.append({"rule": rule, "year": int(y), "ticker": tickers[j], "why": what, "rows": int(count[j]),
+                out.append({"rule": rule, "year": int(y), "ticker": tickers[j], "why": what,
+                            "half the dollar volume put it in": where, "rows": int(count[j]),
                             "share of the half's rows": count[j] / total if total else np.nan})
-    return pd.DataFrame(out, columns=["rule", "year", "ticker", "why", "rows", "share of the half's rows"])
+    return pd.DataFrame(out, columns=cols)
 
 
 def near_half(events: pd.DataFrame, half: np.ndarray, days: np.ndarray, near: int = NEAR) -> np.ndarray:
@@ -171,16 +185,32 @@ def read_rules(years: pd.DataFrame, slope: pd.DataFrame, undocumented: int) -> d
     j = judged(years)
     sizes = slope.reindex([g for g in SIZE_GROUPS if g in slope.index])
     a_max = float(sizes["slope"].max()) if len(sizes) else np.nan
-    c, f = j["rule C: specially treated, together"], j["rule F: old rows on pinned days"]
+    c, f = j["rule C: specially treated, together"], j["rule F: every pinned universe row"]
     worst = lambda s: (float(s.max()), int(s.idxmax())) if len(s) and s.notna().any() else (np.nan, None)  # noqa: E731
     (c_max, c_year), (f_max, f_year) = worst(c), worst(f)
     over = lambda s: [int(y) for y in s.index[s > LIMIT]]  # noqa: E731
-    return {"A": {"largest": a_max, "group": sizes["slope"].idxmax() if len(sizes) and np.isfinite(a_max) else None,
+    group = sizes["slope"].idxmax() if len(sizes) and np.isfinite(a_max) else None
+    return {"A": {"largest": a_max, "group": group, "splits": int(sizes.loc[group, "splits"]) if group else 0,
                   "holds": bool(a_max <= SLOPE_LIMIT) if np.isfinite(a_max) else None},
             "C": {"largest": c_max, "year": c_year, "missed in": over(c), "holds": bool(c_max <= LIMIT) if np.isfinite(c_max) else None},
             "D": {"count": int(undocumented), "holds": undocumented == 0},
             "F": {"largest": f_max, "year": f_year, "missed in": over(f), "holds": bool(f_max <= LIMIT) if np.isfinite(f_max) else None},
             "years judged": len(j)}
+
+
+def missed(rules: dict) -> list[str]:
+    """The rules that are missed, each in a few words. Any one of them blocks every run on returns."""
+    out = []
+    if rules["A"]["holds"] is False:
+        n = rules["A"]["splits"]
+        out.append(f"A (splits {rules['A']['group']}: slope {rules['A']['largest']:+.2f} over {n:,} split{'' if n == 1 else 's'})")
+    for rule, what in (("C", "specially treated tickers"), ("F", "pinned rows")):
+        if rules[rule]["holds"] is False:
+            out.append(f"{rule} ({what}: {rules[rule]['largest']:.2%} in {rules[rule]['year']}, over the limit in "
+                       f"{len(rules[rule]['missed in'])} of {rules['years judged']} years)")
+    if rules["D"]["holds"] is False:
+        out.append(f"D ({_tickers(rules['D']['count'])} specially treated without tripping a level test)")
+    return out
 
 
 def _says(rule: dict) -> str:
@@ -229,36 +259,43 @@ def run(settings: dict, panel=None, spread_step: int = SPREAD_STEP) -> dict:
     share, n0 = "{:.2%}".format, "{:,.0f}".format
     pct = lambda v: share(v) if v is not None and np.isfinite(v) else "n/a"  # noqa: E731
     j = judged(years)
-    blocked = rules["C"]["holds"] is False or rules["F"]["holds"] is False
+    failed = missed(rules)
+    blocked = bool(failed)
     in_judged = names[(names["year"] >= FIRST) & (names["year"] <= LAST)]
+    where = "half the dollar volume put it in"
 
     def named(rule: str) -> pd.DataFrame:
-        """The rule's tickers over the judged years: rows, the worst year and the share in it."""
+        """The rule's tickers over the judged years: rows, which half the dollar volume put them in,
+        the worst year and the share of the less-traded half's rows in it."""
         t = in_judged[in_judged["rule"] == rule]
         if not len(t):
-            return pd.DataFrame(columns=["why", "rows, all years", "years", "worst year", "share of the half's rows then"])
-        top = t.loc[t.groupby("ticker")["share of the half's rows"].idxmax()].set_index("ticker")
+            return pd.DataFrame(columns=["why", where, "rows, all years", "years", "worst year",
+                                         "share of the half's rows then"])
+        by_year = t.groupby(["ticker", "year"])["share of the half's rows"].sum()
+        worst = by_year.groupby("ticker").idxmax().map(lambda k: k[1])
         g = t.groupby("ticker")
-        out = pd.DataFrame({"why": g["why"].agg(lambda s: ", ".join(sorted(set(s)))), "rows, all years": g["rows"].sum(),
-                            "years": g["year"].nunique(), "worst year": top["year"],
-                            "share of the half's rows then": top["share of the half's rows"]})
+        both = lambda x: ", ".join(sorted(set(x)))  # noqa: E731
+        out = pd.DataFrame({"why": g["why"].agg(both), where: g[where].agg(both), "rows, all years": g["rows"].sum(),
+                            "years": g["year"].nunique(), "worst year": worst,
+                            "share of the half's rows then": by_year.groupby("ticker").max()})
         if panel.assets is not None and "name" in panel.assets:
             out.insert(0, "name", panel.assets["name"].reindex(out.index).to_numpy())
         return out.sort_values("rows, all years", ascending=False)
 
     def missed_years(rule: str) -> list[str]:
-        """For each year the rule is missed in: the tickers behind it, largest first."""
+        """For each year the rule is missed in: the tickers behind it, largest first, and the half
+        the dollar volume put their rows in."""
         lines = []
         for y in rules[rule]["missed in"]:
-            t = in_judged[(in_judged["rule"] == rule) & (in_judged["year"] == y)].sort_values("rows", ascending=False)
+            t = in_judged[(in_judged["rule"] == rule) & (in_judged["year"] == y)]
+            t = t.groupby("ticker").agg(rows=("rows", "sum"), part=("share of the half's rows", "sum"),
+                                        half=(where, lambda x: " and ".join(sorted(set(x))))).sort_values("rows", ascending=False)
             top = t.head(SHOWN)
             lines += [f"Rule {rule}, {y}: {_tickers(len(t))}. " + ", ".join(
-                f"{tk} ({rows:,} rows, {part:.2%})" for tk, rows, part in
-                zip(top["ticker"], top["rows"], top["share of the half's rows"])) + ".", ""]
+                f"{tk} ({rows:,} rows, {part:.2%}, {half})" for tk, rows, part, half in
+                zip(top.index, top["rows"], top["part"], top["half"])) + ".", ""]
         return lines
 
-    most_missing = float(j["at most: every missing ticker's universe rows"].max()) if len(j) else np.nan
-    most_pinned = float(j["at most: every pinned universe row"].max()) if len(j) else np.nan
     fmt_names = {"rows, all years": n0, "years": n0, "worst year": "{:.0f}".format, "share of the half's rows then": share}
     c_names, f_names = named("C"), named("F")
     counts = (f"{len(ev):,} split-like steps in all; {int(near['less-traded half'].sum()):,} by names in the less-traded "
@@ -276,33 +313,36 @@ def run(settings: dict, panel=None, spread_step: int = SPREAD_STEP) -> dict:
         + f". From {counts}.",
         "- **B. Unchanged, whole universe.** Read from `python -m analyst listing-check` as before: no stock with an "
         "SEC company id in the \"over $15B a day\" or \"more than SPY\" catches. Not recomputed here.",
-        f"- **C. Specially treated tickers hold at most {LIMIT:.1%} of less-traded-half rows in every year "
-        f"{FIRST} to {LAST}: {_says(rules['C'])}.** Largest: {pct(rules['C']['largest'])}"
+        f"- **C. Rows on specially treated tickers (this half's rows on as-traded tickers, plus every universe row "
+        f"of the missing tickers) are at most {LIMIT:.1%} of less-traded-half rows in every year {FIRST} to {LAST}: "
+        f"{_says(rules['C'])}.** Largest: {pct(rules['C']['largest'])}"
         + (f" in {rules['C']['year']}" if rules["C"]["year"] else "") + f", over {rules['years judged']} years. "
         f"{_tickers(len(c_names))} named below.",
         f"- **D. No ticker read as traded or left missing while its documented number is possible: {_says(rules['D'])}.** "
         f"Tickers specially treated without tripping a level test: {rules['D']['count']:,}.",
         "- **E. Does not carry over** (it was R9-1's noise figure).",
-        f"- **F. Rows removed for a pinned adjusted close are at most {LIMIT:.1%} of less-traded-half rows in every "
-        f"year {FIRST} to {LAST}: {_says(rules['F'])}.** Largest: {pct(rules['F']['largest'])}"
+        f"- **F. Universe rows removed for a pinned adjusted close are at most {LIMIT:.1%} of less-traded-half rows "
+        f"in every year {FIRST} to {LAST}: {_says(rules['F'])}.** Largest: {pct(rules['F']['largest'])}"
         + (f" in {rules['F']['year']}" if rules["F"]["year"] else "") + f". {_tickers(len(f_names))} named below. "
         f"Universe rows on a pinned day now: {m['pinned_in_universe']:,}.", ""]
     if blocked:
-        lines += ["**C or F is missed: by the written rule nothing is run on returns for R19-1. The years and tickers "
-                  "below go to the testing lead, who rules on a written exclusion first.**", ""]
+        lines += [f"**Missed: {'; '.join(failed)}. By the written rule nothing is run on returns for R19-1: A, C, D "
+                  f"and F must all hold on one run. This goes to the testing lead, who rules first.**", ""]
         lines += missed_years("C") + missed_years("F")
+    else:
+        lines += ["**A, C, D and F hold on this run** (B is read from the listing check).", ""]
     lines += [
         "## Rules C and F, by year", "",
-        "A missing ticker has no new dollar volume and a pinned row's old one was usually far too high, so the old "
-        "number puts most of those rows in the liquid half, not here. The two \"at most\" columns say how large the "
-        "shares would be if every such universe row really belonged in this half. They are description, not the rule.", "",
+        "A missing ticker has no new dollar volume, and a pinned row's old one was usually far too high, so the old "
+        "number put most of those rows in the liquid half. Nobody knows which half they belong in, so the rules "
+        "count every one of them against this half: every universe row of a missing ticker, and every universe row "
+        "on a pinned day, over this half's old rows. The last two columns are description: the part of those rows "
+        "that the old number itself put in this half.", "",
         md_table(years, {"less-traded-half rows, new": n0, "less-traded-half rows, old": n0,
                          **{c: share for c in years.columns if "rows," not in c}}), "",
-        f"Largest in any judged year: every missing ticker's universe rows {pct(most_missing)}, every pinned "
-        f"universe row {pct(most_pinned)} of the half's old rows.", "",
-        f"### Rule C: the specially treated tickers in this half ({min(len(c_names), SHOWN)} of {len(c_names):,} shown)", "",
+        f"### Rule C: the specially treated tickers ({min(len(c_names), SHOWN)} of {len(c_names):,} shown)", "",
         md_table(c_names.head(SHOWN), fmt_names) if len(c_names) else "None.", "",
-        f"### Rule F: tickers with pinned days in this half ({min(len(f_names), SHOWN)} of {len(f_names):,} shown)", "",
+        f"### Rule F: tickers with pinned universe rows ({min(len(f_names), SHOWN)} of {len(f_names):,} shown)", "",
         md_table(f_names.head(SHOWN), fmt_names) if len(f_names) else "None.", "",
         "## Rule A: how the vendor's volume moves across splits, names in this half", "",
         "Slope 0 means the volume is split-adjusted, slope 1 means it is as traded. The rule is read on the four "

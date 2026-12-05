@@ -32,37 +32,52 @@ def test_rules_c_and_f_are_shares_of_the_less_traded_half():
     y = lesstraded.by_year(dates, old, new, code, pinned)
     assert list(y["less-traded-half rows, old"]) == [12, 12] and list(y["less-traded-half rows, new"]) == [8, 6]
     assert np.allclose(y["on as-traded tickers"], [2 / 8, 2 / 6])                      # name 4, of the new rows
-    assert np.allclose(y["old rows on tickers now missing"], [2 / 12, 2 / 12])         # name 5 only: name 2 was liquid
-    assert np.allclose(y["rule C: specially treated, together"], [2 / 8 + 2 / 12, 2 / 6 + 2 / 12])
-    assert np.allclose(y["rule F: old rows on pinned days"], [0, 2 / 12])              # name 9; name 0 was liquid
-    assert np.allclose(y["at most: every missing ticker's universe rows"], [4 / 12, 4 / 12])   # names 2 and 5
-    assert np.allclose(y["at most: every pinned universe row"], [2 / 12, 2 / 12])      # names 0 and 9
+    # rule C counts every universe row of a missing ticker, name 2 in the old liquid half as well as name 5
+    assert np.allclose(y["every missing ticker's universe rows"], [4 / 12, 4 / 12])
+    assert np.allclose(y["rule C: specially treated, together"], [2 / 8 + 4 / 12, 2 / 6 + 4 / 12])
+    # rule F counts every pinned universe row: name 0 (old liquid half) in 2010, name 9 in 2011
+    assert np.allclose(y["rule F: every pinned universe row"], [2 / 12, 2 / 12])
+    # description: the part the old number itself put in this half
+    assert np.allclose(y["of the missing rows: put in this half by the old number"], [2 / 12, 2 / 12])   # name 5 only
+    assert np.allclose(y["of the pinned rows: put in this half by the old number"], [0, 2 / 12])         # name 9 only
     names = lesstraded.names_by_year(dates, pd.Index(list("abcdefghij")), old, new, code, pinned)
-    got = {(r.rule, r.year, r.ticker): r.rows for r in names.itertuples()}
-    assert got == {("C", 2010, "e"): 2, ("C", 2011, "e"): 2, ("C", 2010, "f"): 2, ("C", 2011, "f"): 2, ("F", 2011, "j"): 2}
+    here, there = lesstraded.HERE, lesstraded.THERE
+    got = {(r.rule, r.year, r.ticker, r._5): r.rows for r in names.itertuples()}
+    assert names.columns[4] == "half the dollar volume put it in"
+    assert got == {("C", 2010, "e", here): 2, ("C", 2011, "e", here): 2, ("C", 2010, "f", here): 2, ("C", 2011, "f", here): 2,
+                   ("C", 2010, "c", there): 2, ("C", 2011, "c", there): 2, ("F", 2010, "a", there): 2, ("F", 2011, "j", here): 2}
     c = names[names["rule"] == "C"].groupby("year")["share of the half's rows"].sum()
     assert np.allclose(c, y["rule C: specially treated, together"])                    # the names add up to the rule
     f = names[names["rule"] == "F"].groupby("year")["share of the half's rows"].sum()
-    assert np.isclose(f.loc[2011], y.loc[2011, "rule F: old rows on pinned days"])
+    assert np.allclose(f, y["rule F: every pinned universe row"])
 
 
 def test_the_rules_are_read_as_written():
     years = pd.DataFrame({"less-traded-half rows, old": [100, 1000, 1000, 1000, 0, 1000],
                           "rule C: specially treated, together": [0.9, 0.004, 0.005, 0.002, np.nan, 0.9],
-                          "rule F: old rows on pinned days": [0.9, 0.001, 0.0061, 0.0051, np.nan, 0.9]},
+                          "rule F: every pinned universe row": [0.9, 0.001, 0.0061, 0.0051, np.nan, 0.9]},
                          index=[2008, 2009, 2013, 2024, 2020, 2025])
-    slope = pd.DataFrame({"slope": [0.9, 0.9, 0.10, 0.15, -0.3]}, index=["all", "reverse", "under 2x", "2x to 10x", "over 100x"])
+    slope = pd.DataFrame({"splits": [50, 20, 12, 30, 8], "slope": [0.9, 0.9, 0.10, 0.15, -0.3]},
+                         index=["all", "reverse", "under 2x", "2x to 10x", "over 100x"])
     r = lesstraded.read_rules(years, slope, undocumented=0)
     assert r["years judged"] == 3                                      # 2008 and 2025 are outside; 2020 has no rows
     assert r["C"] == {"largest": 0.005, "year": 2013, "missed in": [], "holds": True}       # exactly at the limit holds
     assert r["F"]["holds"] is False and r["F"]["missed in"] == [2013, 2024] and r["F"]["year"] == 2013
-    assert r["A"] == {"largest": 0.15, "group": "2x to 10x", "holds": True}                # the size groups only
+    assert r["A"] == {"largest": 0.15, "group": "2x to 10x", "splits": 30, "holds": True}  # the size groups only
     assert r["D"] == {"count": 0, "holds": True}
-    slope.loc["10x to 100x", "slope"] = 0.16
+    assert lesstraded.missed(r) == ["F (pinned rows: 0.61% in 2013, over the limit in 2 of 3 years)"]
+    # a miss of A or of D blocks too, and A's line names the group and how many splits it has
+    slope.loc["10x to 100x"] = [7, 0.16]
+    years["rule F: every pinned universe row"] = 0.001
     worse = lesstraded.read_rules(years, slope, undocumented=2)
     assert worse["A"]["holds"] is False and worse["A"]["group"] == "10x to 100x" and worse["D"]["holds"] is False
+    assert lesstraded.missed(worse) == ["A (splits 10x to 100x: slope +0.16 over 7 splits)",
+                                        "D (2 tickers specially treated without tripping a level test)"]
+    fine = lesstraded.read_rules(years, slope.drop(index="10x to 100x"), undocumented=0)
+    assert lesstraded.missed(fine) == []
     empty = lesstraded.read_rules(years.iloc[:1], slope.iloc[:2], 0)
     assert empty["C"]["holds"] is None and empty["F"]["holds"] is None and empty["A"]["holds"] is None
+    assert lesstraded.missed(empty) == []                              # nothing to read is not a miss
 
 
 def test_a_split_counts_when_its_name_was_in_the_half_around_it():
@@ -102,7 +117,8 @@ def test_bars_missing_ahead_tell_a_hole_from_a_name_that_stops():
 
 
 def _made_up_panel(tmp_path, monkeypatch):
-    """Eight names: an as-traded reverse splitter and a pinned one among the less traded, six ordinary ones."""
+    """Ten names: an as-traded reverse splitter and a pinned one among the less traded, six ordinary
+    ones, and two that the old dollar volume put in the liquid half: one left missing, one pinned."""
     from analyst import neutral
     from analyst.data import clean
 
@@ -112,7 +128,9 @@ def _made_up_panel(tmp_path, monkeypatch):
     tickers += [_ticker({}, "adjusted", seed=10 + i, dollars=d) for i, d in enumerate([7e6, 11e6, 60e6, 80e6, 120e6, 200e6])]
     tickers[3] = _ticker({100: 2}, "adjusted", seed=11, dollars=11e6)            # B: a 2-for-1 in the less-traded half
     tickers[6] = _ticker({100: 3}, "raw", seed=14, dollars=120e6)                # E: a 3-for-1 in the liquid half, volume as traded
-    names = ["REV", "PIN", "A", "B", "C", "D", "E", "F"]
+    tickers += [_ticker({250: 1 / 20}, "raw", seed=31, dollars=6e9),             # BOTH: neither reading possible, left missing
+                _pinned_ticker(seed=8, dollars=600e6)]                           # BIG: about $120M a day on the old number
+    names = ["REV", "PIN", "A", "B", "C", "D", "E", "F", "BOTH", "BIG"]
     adj, raw, vol, _ = _block(*tickers)
     for block in (adj, raw, vol):
         block[120:123, 2] = np.nan                                               # A: a three-day hole
@@ -137,24 +155,37 @@ def test_the_less_traded_half_report(tmp_path, monkeypatch, capsys):
     out = lesstraded.run(panel.settings, panel, spread_step=2)
     text = capsys.readouterr().out
     rules, years, names = out["rules"], out["by_year"], out["names"]
-    # REV is read as traded and sits below the median: rule C counts it, names it, and is missed (1 name in 4)
+    here, there, where = lesstraded.HERE, lesstraded.THERE, "half the dollar volume put it in"
+    assert panel.volume_basis.loc["BOTH", "dollar volume"] == "missing"
+    # rule C: REV is read as traded and sits below the median; BOTH is left missing, and its old rows sat in the
+    # liquid half ($120B a day on the old number) but count against this half all the same
     c = names[names["rule"] == "C"]
-    assert set(c["ticker"]) == {"REV"} and set(c["why"]) == {"read as traded"}
-    assert rules["C"]["holds"] is False and rules["C"]["largest"] > 0.1 and rules["C"]["missed in"]
-    assert np.isclose(years["on as-traded tickers"].max(), rules["C"]["largest"])
-    # PIN's 200 pinned days were in the old less-traded half: rule F counts them and names PIN
+    assert set(zip(c["ticker"], c["why"], c[where])) == {("REV", "read as traded", here), ("BOTH", "left missing", there)}
+    assert rules["C"]["holds"] is False and rules["C"]["largest"] > 0.4 and rules["C"]["missed in"] == [2020, 2021]
+    assert np.allclose(years["rule C: specially treated, together"],
+                       years["on as-traded tickers"] + years["every missing ticker's universe rows"])
+    assert (years["every missing ticker's universe rows"] > 0.1).all()
+    assert (years["of the missing rows: put in this half by the old number"] == 0).all()
+    # rule F: PIN's pinned days were in the old less-traded half, BIG's in the old liquid half; both count
     f = names[names["rule"] == "F"]
-    assert set(f["ticker"]) == {"PIN"} and rules["F"]["holds"] is False and rules["F"]["year"] == 2020
-    assert f["rows"].sum() * volumecheck.STEP > 100
-    assert (years["at most: every pinned universe row"] >= years["rule F: old rows on pinned days"] - 1e-12).all()
+    assert set(zip(f["ticker"], f[where])) == {("PIN", here), ("BIG", there)} and rules["F"]["holds"] is False
+    assert years.loc[2020, "rule F: every pinned universe row"] > 1.8 * years.loc[2020, "of the pinned rows: put in this half by the old number"] > 0
+    assert f["rows"].sum() * volumecheck.STEP > 250
+    # any miss blocks, and the sentence names each rule that is missed
     assert out["blocked"] and "nothing is run on returns for R19-1" in text
-    assert "Rule C, 2020: 1 ticker. REV (" in text and "Rule F, 2020: 1 ticker. PIN (" in text
+    assert "**Missed: A (splits over 100x: slope +" in text and "; C (specially treated tickers: " in text
+    assert "; F (pinned rows: " in text and "; D (" not in text
+    assert "Rule C, 2020: 2 tickers. " in text and "BOTH (" in text and f", {there})" in text and f", {here})" in text
+    assert "Rule F, 2020: 2 tickers. " in text
+    table = text.split("### Rule C: the specially treated tickers")[1].split("###")[0]
+    assert "| BOTH | BOTH | left missing | liquid half |" in table and "| REV | REV | read as traded | less-traded half |" in table
     # rule A is read on this half's splits only: B's adjusted 2-for-1 and REV's 1-for-400, whose volume is as traded
-    # (slope 1, so the rule is missed); E's as-traded 3-for-1 is in the liquid half and PIN's cliff has no row near it
-    assert out["near"] == {"less-traded half": 2, "liquid half": 1}
+    # (slope 1, so the rule is missed); E's as-traded 3-for-1 is in the liquid half and the pinned names' cliffs and
+    # BOTH's split have no row of the half near them
+    assert out["near"]["less-traded half"] == 2 and out["near"]["liquid half"] >= 1
     assert rules["A"]["holds"] is False and rules["A"]["group"] == "over 100x" and 0.9 < rules["A"]["largest"] < 1.1
     assert abs(out["slopes"].loc["2x to 10x", "slope"]) < 0.15 and out["slopes"].loc["2x to 10x", "splits"] == 1
-    everything = volumecheck.slopes(volumecheck.measure(panel)["events"], np.zeros(8, dtype=bool))
+    everything = volumecheck.slopes(volumecheck.measure(panel)["events"], np.zeros(10, dtype=bool))
     assert everything.loc["2x to 10x", "splits"] == 2 and everything.loc["2x to 10x", "slope"] > 0.5
     assert rules["D"] == {"count": 0, "holds": True}
     # the description tables: A's hole in 2020 and B's stop in 2021 show up in the days ahead of their rows
@@ -168,7 +199,7 @@ def test_the_less_traded_half_report(tmp_path, monkeypatch, capsys):
     assert est is not None and (est["rows read"] > 0).all() and est["no spread estimate"].between(0, 1).all()
     assert (est["no spread estimate"] >= est["of which: fewer than 126 bars"]).all()
     for part in ("# Data rules A to F for the less-traded half", "nothing is logged", "2024: MISSED.**", "Rule C: the specially",
-                 "Rule F: tickers with pinned days", "Description only: bars missing", "Description only: rows with no spread",
+                 "Rule F: tickers with pinned universe rows", "Description only: bars missing", "Description only: rows with no spread",
                  "B. Unchanged", "E. Does not carry over"):
         assert part in text
     for word in ("Sharpe", "per yr", "drawdown", "excess", "forecast", "profit"):
