@@ -139,6 +139,43 @@ def test_the_two_way_reading_tells_a_gap_from_volatility():
     assert part["by_third"] == {1: False, 2: True, 3: True} and part["reading"] == spread.LIMIT
 
 
+def _rows(cells) -> pd.DataFrame:
+    """Rows written by hand, with no simulation: (daily swing, dollar volume, estimate) for 30 names each."""
+    return pd.DataFrame([{"di": 0, "dollar volume": volume * (1 + 0.001 * i), "swing": vol * (1 + 0.0001 * i),
+                          "spread": estimate} for vol, volume, estimate in cells for i in range(30)])
+
+
+def test_the_reading_allows_for_a_less_traded_fifth_that_swings_more():
+    # inside each third the least-traded names swing twice as much as the most-traded ones
+    pairs = ((0.006, 0.012), (0.018, 0.036), (0.045, 0.090))
+    by_hand = lambda share: spread.two_way(_rows([c for calm, wild in pairs  # noqa: E731
+                                                  for c in ((calm, 9e8, share * calm), (wild, 9e6, share * wild))]))
+    under, over = by_hand(spread.BLANK - 0.01), by_hand(spread.BLANK + 0.01)
+    for k, (calm, wild) in enumerate(pairs, start=1):
+        assert np.isclose(under["allowance"][k], spread.BLANK * (wild - calm), rtol=1e-2)
+        assert under["above"][k] > 0                                 # the old reading (just "above") would have said yes
+    # an estimate that is only a share of the swing: "no" while that share is under BLANK, "yes" once it is over
+    assert not any(under["by_third"].values()) and under["reading"] == spread.LIMIT
+    assert all(over["by_third"].values()) and over["reading"] == spread.BEYOND
+    # a less-traded fifth that swings less gets no allowance (never a negative one), and a missing cell is a no
+    calmer = spread.two_way(_rows([c for calm, wild in pairs for c in ((wild, 9e8, 0.001), (calm, 9e6, 0.002))]))
+    assert all(v == 0 for v in calmer["allowance"].values()) and calmer["beyond"]
+    gone = spread.two_way(_rows([(0.006, 9e8, 0.001), (0.012, 9e8, 0.001), (0.018, 9e8, 0.001), (0.036, 9e6, 0.002),
+                                 (0.045, 9e8, 0.001), (0.090, 9e6, 0.002)]))
+    assert gone["by_third"][1] is False and gone["reading"] == spread.LIMIT
+
+    # made-up trades with no gap at all, the least-traded names the more volatile ones inside each third
+    blank = _made_up_names([(60, calm, 0.0, 9e8) for calm, _ in pairs] + [(60, wild, 0.0, 9e6) for _, wild in pairs], seed=30)
+    two = spread.two_way(blank)
+    share = {k: two["above"][k] / (two["swing"].loc[1, k] - two["swing"].loc[5, k]) for k in (1, 2, 3)}
+    print("no gap, least-traded more volatile: how far above, as a share of the extra swing:",
+          {k: round(float(v), 3) for k, v in share.items()}, "reading by third:", two["by_third"])
+    assert (two["table"].loc[1] > 1.5 * two["table"].loc[5]).all()   # read without the allowance, every third says yes
+    # what is above is about BLANK x the extra swing: the allowance takes it away, give or take the noise
+    assert all(spread.BLANK - 0.03 < v < spread.BLANK + 0.03 for v in share.values())
+    assert all(abs(two["above"][k] - two["allowance"][k]) < 0.5 * two["above"][k] for k in (1, 2, 3))
+
+
 def test_the_check_prints_costs_only_and_logs_nothing(settings, panel, capsys):
     log = runlog.log_path(settings)
     before = log.read_text() if log.exists() else ""

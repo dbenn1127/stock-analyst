@@ -7,8 +7,9 @@ Fixed in research/rounds/round-21.md before any R19-1 run, with the testing lead
   (`pip install bidask`, no API key). Nothing is re-derived here.
 - For a stock on a decision day: EDGE over the 252 trading days ending that day, on split-adjusted
   prices, with at least 126 days that have a bar. (Research changed the window from 63 days before
-  any real run: four times the days halves the estimator's noise floor.) The package's default
-  (absolute value) is used, which leans towards overstating the cost.
+  any real run: four times the days cuts the estimator's noise floor by about a quarter, from
+  about 0.08 to 0.06 x the daily swing.) The package's default (absolute value) is used, which
+  leans towards overstating the cost.
 - A round trip costs the estimated spread plus 0.10%, and never less than the standard 0.25%.
 - A stock with no estimate is not bought, and leaves the comparison pool too.
 - Check before use: on the liquid half the median estimate should be roughly 0.05% to 0.20%; above
@@ -18,9 +19,11 @@ Fixed in research/rounds/round-21.md before any R19-1 run, with the testing lead
   estimate still reads about 0.06 x the stock's daily swing over 252 days): each tenth also shows its median
   daily swing and that blank reading; a two-way table of dollar-volume fifths by daily-swing
   thirds says whether the estimate sees gaps beyond volatility. If, within every third, the
-  least-traded fifth reads above the most-traded fifth, it is used as written; otherwise it is an
-  upper limit set mostly by volatility: usable as a cost because it overstates, not used to rank
-  or choose stocks by cost. The 0.05% to 0.20% band is description only; the 0.5% alarm stays.
+  least-traded fifth reads above the most-traded fifth by more than the allowance for its extra
+  swing (0.06 x how much more its typical name swings a day than the most-traded fifth's; nothing
+  if it swings less), it is used as written; otherwise it is an upper limit set mostly by
+  volatility: usable as a cost because it overstates, not used to rank or choose stocks by cost.
+  The 0.05% to 0.20% band is description only; the 0.5% alarm stays.
 
 `python -m analyst spread-check` prints that check: costs only, no returns, nothing logged.
 """
@@ -93,7 +96,12 @@ def groups(values: np.ndarray, n: int) -> np.ndarray:
 def two_way(rows: pd.DataFrame) -> dict:
     """Fifths of dollar volume by thirds of daily swing, both formed each day among that day's
     names: the median estimate in each cell (each day's median, then across days), the names in
-    it, and the reading. `rows` has di, dollar volume, swing and spread."""
+    it, and the reading. `rows` has di, dollar volume, swing and spread.
+
+    The reading, third by third: the least-traded fifth's median must be above the most-traded
+    fifth's by more than the allowance, BLANK x how much more the least-traded cell's median name
+    swings a day (inside a third the two cells need not swing alike, and the top third has no
+    upper end). All three thirds must say yes."""
     r = rows[["di", "dollar volume", "swing", "spread"]].copy()
     r["fifth"] = r.groupby("di")["dollar volume"].transform(lambda x: groups(x.to_numpy(), 5))
     r["third"] = r.groupby("di")["swing"].transform(lambda x: groups(x.to_numpy(), 3))
@@ -103,14 +111,21 @@ def two_way(rows: pd.DataFrame) -> dict:
     names = cell.size().groupby(["fifth", "third"]).median().unstack("third").sort_index(ascending=False)
     swing = (r.groupby(["di", "fifth", "third"])["swing"].median().groupby(["fifth", "third"]).median()
              .unstack("third").sort_index(ascending=False))
-    by_third = {}
+    by_third, allowance, above = {}, {}, {}
     for third in (1, 2, 3):
-        low = table.loc[1, third] if 1 in table.index and third in table.columns else np.nan
-        high = table.loc[5, third] if 5 in table.index and third in table.columns else np.nan
-        by_third[third] = bool(np.isfinite(low) and np.isfinite(high) and low > high)
+        low, high = _cell(table, 1, third), _cell(table, 5, third)
+        extra = _cell(swing, 1, third) - _cell(swing, 5, third)        # the least-traded fifth's swing above the most-traded's
+        allowance[third] = BLANK * max(0.0, extra) if np.isfinite(extra) else np.nan
+        above[third] = low - high
+        by_third[third] = bool(np.isfinite(above[third]) and np.isfinite(allowance[third])
+                               and above[third] > allowance[third])
     beyond = all(by_third.values())
-    return {"table": table, "names": names, "swing": swing, "by_third": by_third, "beyond": beyond,
-            "reading": BEYOND if beyond else LIMIT}
+    return {"table": table, "names": names, "swing": swing, "by_third": by_third, "above": above,
+            "allowance": allowance, "beyond": beyond, "reading": BEYOND if beyond else LIMIT}
+
+
+def _cell(table: pd.DataFrame, fifth: int, third: int) -> float:
+    return float(table.loc[fifth, third]) if fifth in table.index and third in table.columns else np.nan
 
 
 def round_trip(spread):
@@ -222,8 +237,10 @@ def check(settings: dict) -> dict:
         f"- Does the median rise as volume falls, tenth by tenth: {'yes' if rises else 'NO'}"
         + (f" (out of order at tenth {', '.join(map(str, out_of_order))})" if out_of_order else "") + ".",
         f"- Is it seeing gaps or just price swing? Within stocks of similar daily swing, does the least-traded "
-        f"fifth read above the most-traded fifth: "
-        + ", ".join(f"{thirds[k]} {'yes' if v else 'NO'}" for k, v in two["by_third"].items())
+        f"fifth read above the most-traded fifth by more than its extra swing explains (the allowance, {BLANK:g} x "
+        f"how much more its typical name swings a day): "
+        + "; ".join(f"{thirds[k]} {'yes' if v else 'NO'} (above by {two['above'][k]:.3%}, allowance "
+                    f"{two['allowance'][k]:.3%})" for k, v in two["by_third"].items())
         + f". Reading: **{two['reading']}**.",
         f"- Names with no estimate: {t['spread'].isna().mean():.1%} of {len(t):,} rows; they would not be bought and "
         f"leave the comparison pool.", "",
