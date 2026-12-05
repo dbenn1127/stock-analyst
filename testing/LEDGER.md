@@ -1947,3 +1947,12 @@ day is printed, saved or returned; a forecast for a day inside the tested window
 walk-forward one; a decision file cannot be overwritten; the late and skipped rules; the stale
 flag, including a refresh that fails part-way; `--look` refuses at any other count and reads
 only the saved files (changing the forecasts in memory changes nothing).
+
+**Stale nights (ruled the same evening, before any code):** when a refresh fails or a family is
+more than 5 trading days behind, that night's file is a marker with the reason and each
+family's latest date, and **no forecasts**. The command tries again on the following nights
+inside the 5-day window, and a forecast written then carries the day it was really made. If
+the window closes still stale, the period is skipped and counted as "stale". No forecast is
+ever made from stale or half-refreshed inputs. Development's estimate for a decision night is
+1 to 1.5 hours on Derek's machine once every 21 trading days, with a one-time fill of about 3
+hours; no API key is needed beyond the price key already in `~/.bashrc`.
