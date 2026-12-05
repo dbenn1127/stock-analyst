@@ -1795,3 +1795,16 @@ near 0.20% that leaves about +0.20%, a t of about 1.5 at the expected noise. The
 research's figure because it was written before any number and is consistent with what
 research wrote for the large-company pool; if the counted test is run and fails, that is one
 test spent and the bar moves from p < 0.00117 to a slightly tighter one.
+
+### 2026-12-04 (evening) · Data rules for the less-traded half, final code (72b60cd) · CLEARED TO RUN (no returns, no test spent)
+Both rulings are in: C and F count every missing ticker's and every pinned universe row
+against this half's rows, with the mirrored shares beside them as description; a miss of A, C,
+D or F blocks and the report names the rule, the years and the tickers. I read the diff and
+ran the tests (7 pass). Nothing else changed.
+
+Derek gets one command for the three free checks now waiting (the large-company pool's noise
+run, the spread check and these data rules): `cd ~/Projects/stock-analyst && git pull &&
+python -m pip install bidask && systemd-inhibit --what=sleep:idle:handle-lid-switch
+--why="free checks" sh -c 'python -m analyst wide --pool-se; python -m analyst spread-check;
+python -m analyst volume-check --less-traded'`. None of them computes a strategy result or
+spends a test. I read the spread check before the data rules, as ruled.
