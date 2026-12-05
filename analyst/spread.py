@@ -1,0 +1,173 @@
+"""R19-1's first pre-condition: the gap between buying and selling prices, estimated from daily bars.
+
+Fixed in research/rounds/round-21.md before any R19-1 run, with the testing lead's additions:
+
+- Estimator: EDGE (Ardia, Guidotti and Kroencke, Journal of Financial Economics 2024), from each
+  day's open, high, low and close, as implemented in the authors' own package `bidask`
+  (`pip install bidask`, no API key). Nothing is re-derived here.
+- For a stock on a decision day: EDGE over the 63 trading days ending that day, on split-adjusted
+  prices, with at least 21 days that have a bar. The package's default (absolute value) is used,
+  which leans towards overstating the cost.
+- A round trip costs the estimated spread plus 0.10%, and never less than the standard 0.25%.
+- A stock with no estimate is not bought, and leaves the comparison pool too.
+- Check before use: on the liquid half the median estimate should be roughly 0.05% to 0.20%; above
+  0.5% the estimator is misbehaving on our data and research is told before anything else runs.
+  By tenth of dollar volume the median must rise as volume falls.
+
+`python -m analyst spread-check` prints that check: costs only, no returns, nothing logged.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+WINDOW = 63               # trading days behind each estimate, the decision day included
+MIN_BARS = 21             # days with a bar needed in the window
+ADD = 0.0010              # added to the estimated spread for a round trip
+FLOOR = 0.0025            # a round trip never costs less than the project's standard
+EXPECT_LOW, EXPECT_HIGH = 0.0005, 0.0020   # where the liquid half's median should be
+ALARM = 0.0050            # above this on the liquid half the estimator is misbehaving
+START = "2009-01-01"
+EVERY = 21                # the check looks at every 21st trading day
+
+
+def _edge():
+    try:
+        from bidask import edge
+    except ImportError:
+        raise SystemExit("The spread estimate needs the `bidask` package (the EDGE authors' own code). Install it "
+                         "with `pip install bidask`; it needs no API key.") from None
+    return edge
+
+
+def estimate(open_, high, low, close) -> float:
+    """EDGE on one stock's window of daily bars (oldest first; a day without a bar is NaN and
+    stays in its place). NaN when fewer than MIN_BARS days have a bar or EDGE has no answer."""
+    o, h, l, c = (np.asarray(x, dtype=float) for x in (open_, high, low, close))
+    bars = np.isfinite(o) & np.isfinite(h) & np.isfinite(l) & np.isfinite(c) & (l > 0)
+    if bars.sum() < MIN_BARS:
+        return np.nan
+    blank = lambda x: np.where(bars, x, np.nan)  # noqa: E731
+    with np.errstate(all="ignore"):
+        s = _edge()(blank(o), blank(h), blank(l), blank(c))
+    return float(s) if s is not None and np.isfinite(s) else np.nan
+
+
+def on_day(O: np.ndarray, H: np.ndarray, L: np.ndarray, C: np.ndarray, di: int, names: np.ndarray) -> np.ndarray:
+    """The estimate for each of `names` (panel columns) from the WINDOW days ending on day `di`."""
+    a = max(0, di - WINDOW + 1)
+    return np.array([estimate(O[a:di + 1, j], H[a:di + 1, j], L[a:di + 1, j], C[a:di + 1, j]) for j in names])
+
+
+def round_trip(spread):
+    """What a round trip costs under the rule: the estimated spread plus ADD, at least FLOOR.
+    No estimate, no cost: the stock isn't bought."""
+    s = np.asarray(spread, dtype=float)
+    return np.where(np.isfinite(s), np.maximum(s + ADD, FLOOR), np.nan)
+
+
+def tenths(volume: np.ndarray) -> np.ndarray:
+    """1 (least traded) to 10 (most traded) by rank among the names given."""
+    rank = pd.Series(volume).rank(method="first").to_numpy()
+    return np.ceil(rank / len(volume) * 10).astype(int)
+
+
+def measure(panel, days: np.ndarray, verbose: bool = False) -> pd.DataFrame:
+    """One row per universe member on each of `days`: its dollar-volume tenth that day, whether it
+    is in the liquid half, and its spread estimate."""
+    from analyst import neutral
+
+    uni = panel.universe.to_numpy()
+    adv = panel.avg_dollar_volume.to_numpy()
+    O, H, L, C = (getattr(panel, f).to_numpy() for f in ("open", "high", "low", "close"))
+    out = []
+    for k, di in enumerate(days):
+        names = np.flatnonzero(uni[di] & np.isfinite(adv[di]))
+        if len(names) < 20:
+            continue
+        liquid = neutral.liquid_half(adv[di], uni[di])[names]
+        out.append(pd.DataFrame({"di": int(di), "tj": names, "tenth": tenths(adv[di, names]), "liquid": liquid,
+                                 "dollar volume": adv[di, names].astype(float),
+                                 "spread": on_day(O, H, L, C, int(di), names)}))
+        if verbose and (k + 1) % 20 == 0:
+            print(f"  {k + 1} of {len(days)} days ({panel.dates[di].date()})")
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame(
+        columns=["di", "tj", "tenth", "liquid", "dollar volume", "spread"])
+
+
+def check_days(panel, hstart) -> np.ndarray:
+    first = int(np.searchsorted(panel.dates, pd.Timestamp(START)))
+    first = max(first, WINDOW)
+    last = int(np.searchsorted(panel.dates, hstart))       # never a day in the holdout
+    return np.arange(first, last, EVERY)
+
+
+def check(settings: dict) -> dict:
+    """`spread-check`: the estimator on our data, by tenth of dollar volume. Costs only."""
+    from analyst import runlog
+    from analyst.data.panel import data_stamp, load_panel
+    from analyst.diagnostics import md_table, save_report
+
+    _edge()
+    panel = load_panel(settings, verbose=False)
+    days = check_days(panel, runlog.holdout_start(settings, panel.dates))
+    print(f"Estimating spreads for every universe member on {len(days)} days ({panel.dates[days[0]].date()} to "
+          f"{panel.dates[days[-1]].date()}), {WINDOW} trading days of bars each. This takes a few minutes.")
+    t = measure(panel, days, verbose=True)
+    t["cost"] = round_trip(t["spread"])
+    t["year"] = panel.dates[t["di"].to_numpy()].year
+    per_day = t.groupby(["di", "tenth"])["spread"].median().unstack()          # each day's median, then across days
+    by_tenth = pd.DataFrame({
+        "median dollar volume a day": t.groupby("tenth")["dollar volume"].median(),
+        "median spread estimate": per_day.median(),
+        "a quarter of names below": t.groupby("tenth")["spread"].quantile(0.25),
+        "a quarter of names above": t.groupby("tenth")["spread"].quantile(0.75),
+        "no estimate": t.groupby("tenth")["spread"].apply(lambda x: x.isna().mean()),
+        "median round-trip cost by the rule": t.groupby("tenth")["cost"].median(),
+    }).sort_index(ascending=False).rename_axis("tenth by dollar volume (10 = most traded)")
+    med = by_tenth["median spread estimate"].to_numpy()                        # from most traded to least
+    rises = bool(np.all(np.diff(med) >= 0))
+    out_of_order = [int(by_tenth.index[i + 1]) for i in np.flatnonzero(np.diff(med) < 0)]
+    halves = t.groupby(["di", "liquid"])["spread"].median().unstack().median()
+    liquid, other = float(halves.get(True, np.nan)), float(halves.get(False, np.nan))
+    if not np.isfinite(liquid):
+        reading = "no estimate on the liquid half"
+    elif liquid > ALARM:
+        reading = (f"ABOVE {ALARM:.2%}: the estimator is misbehaving on our data. Tell research before anything "
+                   f"else is run")
+    elif EXPECT_LOW <= liquid <= EXPECT_HIGH:
+        reading = f"inside the expected {EXPECT_LOW:.2%} to {EXPECT_HIGH:.2%}"
+    else:
+        reading = (f"outside the expected {EXPECT_LOW:.2%} to {EXPECT_HIGH:.2%}, but under the {ALARM:.2%} alarm; "
+                   f"research reads it before it is used")
+    by_year = (t.groupby(["year", "di", "liquid"])["spread"].median().unstack().groupby("year").median()
+               .rename(columns={True: "liquid half", False: "less-traded half"}).reindex(
+                   columns=["liquid half", "less-traded half"]))
+    by_year["no estimate, less-traded half"] = t[~t["liquid"].astype(bool)].groupby("year")["spread"].apply(
+        lambda x: x.isna().mean())
+    p3, money = "{:.3%}".format, lambda v: f"${v / 1e6:,.1f}M"  # noqa: E731
+    text = "\n".join([
+        "# Spread check: the estimated gap between buying and selling prices, by how much a stock trades", "",
+        f"Costs only: no return is computed here and nothing is logged. The estimate is EDGE (the `bidask` package) "
+        f"over the {WINDOW} trading days ending on each of {len(days)} days ({panel.dates[days[0]].date()} to "
+        f"{panel.dates[days[-1]].date()}, one day in every {EVERY} trading days), for every universe member; a name needs "
+        f"{MIN_BARS} days with a bar. A spread of 0.10% means buying costs about 0.05% more than the middle price "
+        f"and selling about 0.05% less.", "",
+        f"- Liquid half, median estimate: {liquid:.3%}: {reading}.",
+        f"- Less-traded half, median estimate: {other:.3%}.",
+        f"- Does the median rise as volume falls, tenth by tenth: {'yes' if rises else 'NO'}"
+        + (f" (out of order at tenth {', '.join(map(str, out_of_order))})" if out_of_order else "") + ".",
+        f"- Names with no estimate: {t['spread'].isna().mean():.1%} of {len(t):,} rows; they would not be bought and "
+        f"leave the comparison pool.", "",
+        "## By tenth of dollar volume", "",
+        md_table(by_tenth, {"median dollar volume a day": money, "median spread estimate": p3,
+                            "a quarter of names below": p3, "a quarter of names above": p3,
+                            "no estimate": "{:.1%}".format, "median round-trip cost by the rule": p3}), "",
+        f"The round-trip cost by the rule is the estimate plus {ADD:.2%}, never less than {FLOOR:.2%}.", "",
+        "## By year (median of each day's median)", "",
+        md_table(by_year, {"liquid half": p3, "less-traded half": p3, "no estimate, less-traded half": "{:.1%}".format}),
+        "", data_stamp(panel), ""])
+    save_report(settings, "diagnostic", "spread_check", text,
+                {"by_tenth.csv": by_tenth.reset_index(), "by_year.csv": by_year.reset_index()})
+    return {"by_tenth": by_tenth, "by_year": by_year, "liquid": liquid, "other": other, "rises": rises,
+            "reading": reading, "rows": t, "text": text}

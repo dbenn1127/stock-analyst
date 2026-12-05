@@ -9,6 +9,7 @@ dependencies = ["pandas>=2.2", "numpy>=1.26", "scikit-learn>=1.4", "scipy>=1.11"
 [project.optional-dependencies]
 fast = ["lightgbm>=4"]
 news = ["anthropic>=2.0"]
+costs = ["bidask>=2.1"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]

@@ -221,6 +221,11 @@ def _cmd_sleeve_b(s, a):
     sleeve_b.run(s, log=a.log, note=a.note)
 
 
+def _cmd_spread_check(s, a):
+    from analyst import spread
+    spread.check(s)
+
+
 def _cmd_listing_check(s, a):
     from analyst.data import listingcheck
     listingcheck.run(s)
@@ -486,6 +491,10 @@ def main(argv=None) -> None:
     p.add_argument("--log", action="store_true", help="run the one trial and record it; refuses a second run")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_sleeve_b)
+
+    sub.add_parser("spread-check", help="R19-1: estimated buy-sell gap from daily bars (EDGE, needs `pip install "
+                                        "bidask`), by tenth of dollar volume; costs only, never logged"
+                   ).set_defaults(fn=_cmd_spread_check)
 
     p = sub.add_parser("cboe-check", help="do Cboe's free history files cover the PUT and BXM indexes? (three requests, no key)")
     p.add_argument("--symbols", default="", help="index symbols, comma-separated (default VIX,PUT,BXM)")
