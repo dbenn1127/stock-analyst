@@ -1581,3 +1581,48 @@ not needed before the start. They are needed before month 6, and they are built 
 made-up data before any real figure from the record is looked at.
 
 The record has not started. The start date goes here when Derek picks it.
+
+### 2026-12-04 (evening) · R19-1 spread check's code reviewed (8c66356) · ESTIMATOR ACCEPTED · ONE ADDITION BEFORE THE REAL CHECK IS RUN
+Development built `python -m analyst spread-check` (`analyst/spread.py`). I read the code, read
+the published package's estimator, and ran the tests (3 pass). Nothing has been run on real data.
+
+As ruled: EDGE through the authors' `bidask` package with its default; the 63 trading days
+ending on the day; bars adjusted for splits and dividends with one factor for open, high, low
+and close; at least 21 days with a bar; round trip = estimate + 0.10%, never under 0.25%; no
+estimate means no cost and no purchase. The check uses one day in 21 from 2009 to the start of
+the holdout, computes no return and logs nothing.
+
+The plant-and-recover test I asked for is there: made-up trades with a 1% and a 3% gap read
+0.99% and 2.97% from daily bars alone, and days with no trade barely move it.
+
+**A limit development found, which I confirmed with my own made-up trades.** When the true gap
+is small, the estimate does not go to zero. With no gap at all it reads about 0.08 times the
+stock's daily swing: 0.08% for a stock moving 1% a day, 0.16% at 2%, 0.31% at 4%. A true gap of
+0.5% or more is read correctly at 1% to 2% a day. So for most of our universe (stocks trading
+over $5 million a day, where true gaps are probably 0.05% to 0.30%) a single 63-day estimate is
+largely a reading of how much the stock swings. It errs towards overstating the cost, which is
+the safe direction for a test, but it changes what the real check can show:
+
+- The liquid-half band (0.05% to 0.20%) is kept as description only. A reading inside it cannot
+  confirm the estimator, because the blank reading is in the same band.
+- "The median must rise as volume falls" could be passed by volatility alone, because
+  less-traded stocks swing more.
+
+**The addition, fixed before the check is run.** The report also prints, beside each tenth,
+the median daily swing (same 63 days) and the blank reading (0.08 times it), and a two-way
+table: fifths of dollar volume by thirds of daily swing, formed each day, with the median
+estimate in each cell. It is read this way:
+1. Liquid-half median above 0.5%: the estimator is misbehaving; stop and tell research. Unchanged.
+2. Within each third of daily swing, the least-traded fifth's median must be above the
+   most-traded fifth's. If that holds in all three, the estimator is seeing gaps beyond
+   volatility and is used as written.
+3. If it fails in any third, the estimate is recorded as "an upper limit set mostly by
+   volatility". It may still be used as the cost in R19-1, because it overstates, but research
+   writes its expected net gain knowing that, and the estimate is not used to rank or choose
+   stocks by cost.
+
+The cost rule itself does not change (estimate + 0.10%, floor 0.25%). No other window, sign
+setting or estimator is tried after the check is read.
+
+Still to build, as development says: the rerun of the data rules on the less-traded half, and
+names with no estimate leaving the comparison pool once R19-1 has one.
