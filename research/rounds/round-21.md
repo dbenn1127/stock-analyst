@@ -52,3 +52,13 @@ Read the three risk runs when Derek has run them (A and the leveraged version to
 - **R23-1:** noise-only run allowed; an unflagged paper record is not a pass and builds no book.
 - **R19-1 estimator:** confirmed, with three additions from the testing lead: a made-up-data test that plants a known spread and recovers it; the first real check prints the median estimate by tenth of dollar volume and must rise as volume falls; names with no estimate leave the comparison pool as well as the buy list.
 - Sleeve A and the leveraged version (R23-2) are cleared to run.
+
+## One change to the R19-1 spread estimator, made before the real check is run (8:35 PM Central)
+
+The testing lead found, on made-up trades, that the estimator has a noise floor: when the true gap between buying and selling prices is zero, it still reads about 0.08 times the stock's daily swing over a 63-day window (0.16% for a stock that moves 2% a day). Gaps of 0.5% or more read correctly. Our stocks all trade over $5M a day, so their true gaps are probably 0.05% to 0.30%, which is the range where a 63-day reading is mostly noise.
+
+The testing lead asked whether research wants a different estimator or window, in writing, before the check is read. **One change: the window is 252 trading days in place of 63, needing at least 126 days with a trade.** Reason, which has nothing to do with any result: the noise floor shrinks with the square root of the number of days, so four times the days halves it (to about 0.04 times the daily swing). A stock's trading gap changes slowly, and every stock in the universe already has a year of history, so the longer window loses nothing. Everything else stays: the same estimator and package, the default setting, round trip = estimate + 0.10% with a floor of 0.25%, no estimate means not bought and not in the comparison pool.
+
+The testing lead's other rulings stand: the 0.05% to 0.20% band on the liquid half is description only; the "rises as volume falls" check is read within thirds of daily swing; if it fails in any third the estimate is an upper limit on cost, still used as the cost, never used to rank stocks by cost. After the check is read, no other window, setting or estimator is tried.
+
+What this means for R19-1's sizing: the cost figure will lean high, which is safe for a test and makes it harder to justify spending one. The expected net gain will be written with that in mind.
