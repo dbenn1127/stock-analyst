@@ -120,7 +120,7 @@ def test_the_slice_rule_scores_a_cash_sleeve_as_the_cash_mix():
     for part in ("whole", "first half", "second half"):                                  # 70/30 with cash scores SPY's Sharpe,
         assert abs(k["gap"][part]) < 0.02                                                # but for the drift inside each month
     assert np.isclose(k["give_up"], k["mix"]["per yr"] - k["spy"]["per yr"]) and len(k["checks"]) == 4
-    assert (sleeve_b.SLICE_ALL, sleeve_b.SLICE_HALF, sleeve_b.MIX, sleeve_b.VERDICT) == (0.0, -0.075, 0.30, "stand-alone")
+    assert (sleeve_b.SLICE_ALL, sleeve_b.SLICE_HALF, sleeve_b.MIX, sleeve_b.VERDICT) == (0.0, -0.075, 0.30, "slice")
     # a sleeve that falls with SPY, only harder, makes the mix's worst fall deeper than cash would: not met
     worse = sleeve_b.judge_slice(1.5 * spy, spy, "2019-01-01", cash)
     assert not worse["checks"][3][1] and not worse["passed"]
@@ -158,6 +158,7 @@ def test_one_logged_run(b, panel, monkeypatch, capsys):
     with pytest.raises(SystemExit, match="GLD not in the data"):
         sleeve_b.run(s, log=True)
     monkeypatch.setattr(sleeve_b, "FUNDS", tuple(funds))
+    monkeypatch.setattr(sleeve_b, "VERDICT", "stand-alone")  # this test reads the report under the stand-alone rule
     real = sleeve_a2._dff
     monkeypatch.setattr(sleeve_a2, "_dff", lambda settings: real(settings)[:"2020-06-01"])
     with pytest.raises(SystemExit, match="Sleeve B is not run: the cash rate"):

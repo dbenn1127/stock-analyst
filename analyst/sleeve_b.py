@@ -41,7 +41,7 @@ START, END, SPLIT = "2006-01-03", "2024-11-29", "2016-01-01"
 MIX = 0.30                           # the slice rule: this share in sleeve B, the rest in SPY
 SLICE_ALL, SLICE_HALF = 0.0, -0.075  # the mix's Sharpe above cash minus SPY's: whole window, each half
 GIVE_UP_FLAG = 0.02                  # yearly return given up beyond this is flagged for Derek
-VERDICT = "stand-alone"              # which rule gives the verdict: "stand-alone" or "slice". Set once, before the run.
+VERDICT = "slice"                    # which rule gives the verdict: "stand-alone" or "slice". Set once, before the run.
 EDGE_DAYS = 7
 
 
