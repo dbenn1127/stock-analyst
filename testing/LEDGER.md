@@ -1722,3 +1722,33 @@ rule is unchanged either way.
 Command for Derek (the package needs no API key): `cd ~/Projects/stock-analyst && git pull &&
 python -m pip install bidask && systemd-inhibit --what=sleep:idle:handle-lid-switch
 --why="spread check" python -m analyst spread-check`
+
+### 2026-12-04 (evening) · Data rules for the less-traded half (41b1763) reviewed · TWO RULINGS BEFORE IT IS RUN
+Development built `python -m analyst volume-check --less-traded` (`analyst/data/lesstraded.py`;
+7 tests pass here). No return is computed and nothing is logged. Its four readings, ruled
+before any real number:
+
+1. **Rule A** is read on the volume check's four split-size groups, using splits of names that
+   were in the less-traded half within 21 trading days either side of the split. Accepted.
+2. **Rules C and F use the widest count, not the mirrored one.** Development pointed out that
+   a ticker left missing, or a row with a pinned price, usually had an old dollar volume that
+   was far too high, which puts it in the liquid half. So counting only the ones that fall in
+   this half gives a small share by construction, and a rule that cannot be missed is not a
+   check. Where those rows truly belong is unknown, and the vendor's faults concentrate in
+   less-traded names. So:
+   - C = rows on as-traded tickers (share of the half's rows now) plus **every** missing
+     ticker's universe rows as a share of this half's rows: at most 0.5% in every year 2009 to
+     2024.
+   - F = **every** pinned universe row as a share of this half's rows: at most 0.5% in every
+     year 2009 to 2024.
+   The mirrored shares are printed beside them as description.
+3. Bars missing in the next 21 days, split into "stops trading for good" and "a hole, trading
+   resumes", with the liquid half beside it. Accepted, description only.
+4. Share with no spread estimate, every 20th trading day. Accepted, description only.
+
+**What blocks.** A miss of A, C, D or F, not only C or F: nothing is run on returns for R19-1
+and the years, groups and tickers come to me first. This is what clearing test 41 required
+(A to F on one run). B is read from the listing check as before.
+
+I picked the stricter count for C and F knowing it may be missed. If it is, the next step is a
+written exclusion of the named tickers from R19-1's pool, ruled with returns unseen.
