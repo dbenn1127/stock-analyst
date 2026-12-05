@@ -5,14 +5,22 @@ Fixed in research/rounds/round-21.md before any R19-1 run, with the testing lead
 - Estimator: EDGE (Ardia, Guidotti and Kroencke, Journal of Financial Economics 2024), from each
   day's open, high, low and close, as implemented in the authors' own package `bidask`
   (`pip install bidask`, no API key). Nothing is re-derived here.
-- For a stock on a decision day: EDGE over the 63 trading days ending that day, on split-adjusted
-  prices, with at least 21 days that have a bar. The package's default (absolute value) is used,
-  which leans towards overstating the cost.
+- For a stock on a decision day: EDGE over the 252 trading days ending that day, on split-adjusted
+  prices, with at least 126 days that have a bar. (Research changed the window from 63 days before
+  any real run: four times the days halves the estimator's noise floor.) The package's default
+  (absolute value) is used, which leans towards overstating the cost.
 - A round trip costs the estimated spread plus 0.10%, and never less than the standard 0.25%.
 - A stock with no estimate is not bought, and leaves the comparison pool too.
 - Check before use: on the liquid half the median estimate should be roughly 0.05% to 0.20%; above
   0.5% the estimator is misbehaving on our data and research is told before anything else runs.
   By tenth of dollar volume the median must rise as volume falls.
+- Added by the testing lead after development's made-up-data finding (with no gap at all the
+  estimate still reads about 0.06 x the stock's daily swing over 252 days): each tenth also shows its median
+  daily swing and that blank reading; a two-way table of dollar-volume fifths by daily-swing
+  thirds says whether the estimate sees gaps beyond volatility. If, within every third, the
+  least-traded fifth reads above the most-traded fifth, it is used as written; otherwise it is an
+  upper limit set mostly by volatility: usable as a cost because it overstates, not used to rank
+  or choose stocks by cost. The 0.05% to 0.20% band is description only; the 0.5% alarm stays.
 
 `python -m analyst spread-check` prints that check: costs only, no returns, nothing logged.
 """
@@ -21,14 +29,18 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-WINDOW = 63               # trading days behind each estimate, the decision day included
-MIN_BARS = 21             # days with a bar needed in the window
+WINDOW = 252              # trading days behind each estimate, the decision day included
+MIN_BARS = 126            # days with a bar needed in the window
 ADD = 0.0010              # added to the estimated spread for a round trip
 FLOOR = 0.0025            # a round trip never costs less than the project's standard
 EXPECT_LOW, EXPECT_HIGH = 0.0005, 0.0020   # where the liquid half's median should be
 ALARM = 0.0050            # above this on the liquid half the estimator is misbehaving
 START = "2009-01-01"
 EVERY = 21                # the check looks at every 21st trading day
+BLANK = 0.06              # with no gap at all the estimate reads about this share of the daily swing (tests/test_spread.py measures it)
+BEYOND = "seeing gaps beyond volatility, used as written"
+LIMIT = ("an upper limit set mostly by volatility: usable as a cost because it overstates; not used to rank or "
+         "choose stocks by cost")
 
 
 def _edge():
@@ -57,6 +69,48 @@ def on_day(O: np.ndarray, H: np.ndarray, L: np.ndarray, C: np.ndarray, di: int, 
     """The estimate for each of `names` (panel columns) from the WINDOW days ending on day `di`."""
     a = max(0, di - WINDOW + 1)
     return np.array([estimate(O[a:di + 1, j], H[a:di + 1, j], L[a:di + 1, j], C[a:di + 1, j]) for j in names])
+
+
+def swing_on_day(C: np.ndarray, di: int, names: np.ndarray) -> np.ndarray:
+    """Each name's daily swing: the standard deviation of its close-to-close returns over the same
+    WINDOW days, between days that both have a bar."""
+    a = max(0, di - WINDOW + 1)
+    c = C[a:di + 1][:, names].astype(float)
+    with np.errstate(all="ignore"):
+        r = c[1:] / c[:-1] - 1
+        sd = np.nanstd(r, axis=0, ddof=1)
+    sd[np.isfinite(r).sum(axis=0) < MIN_BARS - 1] = np.nan
+    return sd
+
+
+def groups(values: np.ndarray, n: int) -> np.ndarray:
+    """1 (lowest) to n (highest) by rank among the values given; 0 where there is no value."""
+    v = pd.Series(np.asarray(values, dtype=float))
+    rank = v.rank(method="first")
+    return np.ceil(rank / v.notna().sum() * n).fillna(0).astype(int).to_numpy()
+
+
+def two_way(rows: pd.DataFrame) -> dict:
+    """Fifths of dollar volume by thirds of daily swing, both formed each day among that day's
+    names: the median estimate in each cell (each day's median, then across days), the names in
+    it, and the reading. `rows` has di, dollar volume, swing and spread."""
+    r = rows[["di", "dollar volume", "swing", "spread"]].copy()
+    r["fifth"] = r.groupby("di")["dollar volume"].transform(lambda x: groups(x.to_numpy(), 5))
+    r["third"] = r.groupby("di")["swing"].transform(lambda x: groups(x.to_numpy(), 3))
+    r = r[(r["fifth"] > 0) & (r["third"] > 0)]
+    cell = r.groupby(["di", "fifth", "third"])["spread"]
+    table = cell.median().groupby(["fifth", "third"]).median().unstack("third").sort_index(ascending=False)
+    names = cell.size().groupby(["fifth", "third"]).median().unstack("third").sort_index(ascending=False)
+    swing = (r.groupby(["di", "fifth", "third"])["swing"].median().groupby(["fifth", "third"]).median()
+             .unstack("third").sort_index(ascending=False))
+    by_third = {}
+    for third in (1, 2, 3):
+        low = table.loc[1, third] if 1 in table.index and third in table.columns else np.nan
+        high = table.loc[5, third] if 5 in table.index and third in table.columns else np.nan
+        by_third[third] = bool(np.isfinite(low) and np.isfinite(high) and low > high)
+    beyond = all(by_third.values())
+    return {"table": table, "names": names, "swing": swing, "by_third": by_third, "beyond": beyond,
+            "reading": BEYOND if beyond else LIMIT}
 
 
 def round_trip(spread):
@@ -88,11 +142,12 @@ def measure(panel, days: np.ndarray, verbose: bool = False) -> pd.DataFrame:
         liquid = neutral.liquid_half(adv[di], uni[di])[names]
         out.append(pd.DataFrame({"di": int(di), "tj": names, "tenth": tenths(adv[di, names]), "liquid": liquid,
                                  "dollar volume": adv[di, names].astype(float),
+                                 "swing": swing_on_day(C, int(di), names),
                                  "spread": on_day(O, H, L, C, int(di), names)}))
         if verbose and (k + 1) % 20 == 0:
             print(f"  {k + 1} of {len(days)} days ({panel.dates[di].date()})")
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(
-        columns=["di", "tj", "tenth", "liquid", "dollar volume", "spread"])
+        columns=["di", "tj", "tenth", "liquid", "dollar volume", "swing", "spread"])
 
 
 def check_days(panel, hstart) -> np.ndarray:
@@ -117,9 +172,12 @@ def check(settings: dict) -> dict:
     t["cost"] = round_trip(t["spread"])
     t["year"] = panel.dates[t["di"].to_numpy()].year
     per_day = t.groupby(["di", "tenth"])["spread"].median().unstack()          # each day's median, then across days
+    swing = t.groupby(["di", "tenth"])["swing"].median().unstack().median()
     by_tenth = pd.DataFrame({
         "median dollar volume a day": t.groupby("tenth")["dollar volume"].median(),
         "median spread estimate": per_day.median(),
+        "median daily swing": swing,
+        f"blank reading ({BLANK:g} x swing)": BLANK * swing,
         "a quarter of names below": t.groupby("tenth")["spread"].quantile(0.25),
         "a quarter of names above": t.groupby("tenth")["spread"].quantile(0.75),
         "no estimate": t.groupby("tenth")["spread"].apply(lambda x: x.isna().mean()),
@@ -133,13 +191,19 @@ def check(settings: dict) -> dict:
     if not np.isfinite(liquid):
         reading = "no estimate on the liquid half"
     elif liquid > ALARM:
-        reading = (f"ABOVE {ALARM:.2%}: the estimator is misbehaving on our data. Tell research before anything "
-                   f"else is run")
-    elif EXPECT_LOW <= liquid <= EXPECT_HIGH:
-        reading = f"inside the expected {EXPECT_LOW:.2%} to {EXPECT_HIGH:.2%}"
+        reading = (f"ABOVE the {ALARM:.2%} alarm: the estimator is misbehaving on our data. Tell research before "
+                   f"anything else is run")
     else:
-        reading = (f"outside the expected {EXPECT_LOW:.2%} to {EXPECT_HIGH:.2%}, but under the {ALARM:.2%} alarm; "
-                   f"research reads it before it is used")
+        reading = f"under the {ALARM:.2%} alarm"
+    band = (f"For description only: research expected {EXPECT_LOW:.2%} to {EXPECT_HIGH:.2%} here, and this is "
+            f"{'inside' if EXPECT_LOW <= liquid <= EXPECT_HIGH else 'outside'} it. The blank reading (what the "
+            f"estimate shows for a stock with no gap at all, about {BLANK:g} x its daily swing) sits in that band "
+            f"too, so this line can't confirm small gaps.")
+    two = two_way(t)
+    thirds = {1: "calmest third", 2: "middle third", 3: "most volatile third"}
+    cells = two["table"].rename(columns=thirds).rename_axis("fifth by dollar volume (5 = most traded)")
+    cell_names = two["names"].rename(columns=thirds).rename_axis("fifth by dollar volume (5 = most traded)")
+    cell_swing = two["swing"].rename(columns=thirds).rename_axis("fifth by dollar volume (5 = most traded)")
     by_year = (t.groupby(["year", "di", "liquid"])["spread"].median().unstack().groupby("year").median()
                .rename(columns={True: "liquid half", False: "less-traded half"}).reindex(
                    columns=["liquid half", "less-traded half"]))
@@ -153,21 +217,35 @@ def check(settings: dict) -> dict:
         f"{panel.dates[days[-1]].date()}, one day in every {EVERY} trading days), for every universe member; a name needs "
         f"{MIN_BARS} days with a bar. A spread of 0.10% means buying costs about 0.05% more than the middle price "
         f"and selling about 0.05% less.", "",
-        f"- Liquid half, median estimate: {liquid:.3%}: {reading}.",
+        f"- Liquid half, median estimate: {liquid:.3%}: {reading}. {band}",
         f"- Less-traded half, median estimate: {other:.3%}.",
         f"- Does the median rise as volume falls, tenth by tenth: {'yes' if rises else 'NO'}"
         + (f" (out of order at tenth {', '.join(map(str, out_of_order))})" if out_of_order else "") + ".",
+        f"- Is it seeing gaps or just price swing? Within stocks of similar daily swing, does the least-traded "
+        f"fifth read above the most-traded fifth: "
+        + ", ".join(f"{thirds[k]} {'yes' if v else 'NO'}" for k, v in two["by_third"].items())
+        + f". Reading: **{two['reading']}**.",
         f"- Names with no estimate: {t['spread'].isna().mean():.1%} of {len(t):,} rows; they would not be bought and "
         f"leave the comparison pool.", "",
         "## By tenth of dollar volume", "",
         md_table(by_tenth, {"median dollar volume a day": money, "median spread estimate": p3,
+                            "median daily swing": "{:.2%}".format, f"blank reading ({BLANK:g} x swing)": p3,
                             "a quarter of names below": p3, "a quarter of names above": p3,
                             "no estimate": "{:.1%}".format, "median round-trip cost by the rule": p3}), "",
-        f"The round-trip cost by the rule is the estimate plus {ADD:.2%}, never less than {FLOOR:.2%}.", "",
+        f"The round-trip cost by the rule is the estimate plus {ADD:.2%}, never less than {FLOOR:.2%}. The daily "
+        f"swing is the standard deviation of daily returns over the same {WINDOW} days; the blank reading is what "
+        f"the estimate would show for that swing with no gap at all.", "",
+        "## Dollar volume by daily swing: the median estimate", "",
+        "Both groupings are formed each day among that day's universe members. Reading down a column compares "
+        "stocks with similar swing, so a rise towards the less-traded fifths is the gap itself, not volatility.", "",
+        md_table(cells, {c: p3 for c in cells.columns}), "",
+        "Names in each cell on a typical day:", "", md_table(cell_names, {c: "{:,.0f}".format for c in cell_names.columns}), "",
+        "Median daily swing in each cell:", "", md_table(cell_swing, {c: "{:.2%}".format for c in cell_swing.columns}), "",
         "## By year (median of each day's median)", "",
         md_table(by_year, {"liquid half": p3, "less-traded half": p3, "no estimate, less-traded half": "{:.1%}".format}),
         "", data_stamp(panel), ""])
     save_report(settings, "diagnostic", "spread_check", text,
-                {"by_tenth.csv": by_tenth.reset_index(), "by_year.csv": by_year.reset_index()})
+                {"by_tenth.csv": by_tenth.reset_index(), "by_year.csv": by_year.reset_index(),
+                 "volume_by_swing.csv": cells.reset_index()})
     return {"by_tenth": by_tenth, "by_year": by_year, "liquid": liquid, "other": other, "rises": rises,
-            "reading": reading, "rows": t, "text": text}
+            "reading": reading, "two_way": two, "rows": t, "text": text}
