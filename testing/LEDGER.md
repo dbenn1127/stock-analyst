@@ -1418,3 +1418,10 @@ if a crash leaves only one sleeve logged, the other still runs and says it was n
 Read as written above: sleeve A by the frozen risk-tool rule (five parts); R23-2 by its own six
 parts. Research's expectations are in the entry above this one's predecessor ("Sleeve A gets
 one frozen setting"). No other ceiling, target, half-life or band afterwards.
+
+**Sleeve B, research's expectation against the slice rule (plan 4a62514, written before any B
+number and before Derek's choice).** Mix Sharpe at least SPY's over the whole window: 0.56 to
+0.60 against 0.54, about 85% to be met. Each half within 0.075: about 90%. Worst fall no deeper
+than 70% SPY + 30% cash: about even, both near 40% to 42%; it turns on whether the sleeve beat
+cash from October 2007 to March 2009. Overall about 40% to 45% to pass, against about one in
+three for the stand-alone rule. So the slice rule is somewhat easier, not a walkover.
