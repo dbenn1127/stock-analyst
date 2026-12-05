@@ -1396,3 +1396,25 @@ Research's plans at 03f63a1. Nothing here has been run on real data.
   nothing further runs on it.
 - A stock with no estimate also leaves the comparison pool, so picks are always compared with
   names that could have been bought.
+
+### 2026-12-04 (evening) · Volatility sleeves' code reviewed (48f0057) · SLEEVE A AND R23-2 CLEARED TO RUN, ONE COMMAND
+Development built both in `analyst/sleeve_vol.py` on made-up data. I read all of it and ran its
+tests with A2's (10 pass). Nothing has been printed on real data.
+
+It matches the ruling: volatility from squared daily returns with a 20-day half-life, known at
+each close; target 15% / volatility, floor 0, ceilings 100% and 150%; decided at the close,
+filled at the next open, only when the target is more than 10 points from the share held; idle
+money earns the Fed funds rate; borrowed money pays that plus 1% a year; SPY trades pay the cost
+model; window, halves and measures are A2's own code. Every setting is a constant with no
+switch. The command refuses without `--log`, refuses a second run, and works out and logs both
+sleeves before showing either.
+
+Development's five choices, accepted: the fill is sized so the share equals the target after
+the fee (sleeve A never borrows); a day's interest accrues on the cash held after that
+morning's trade; the sleeve starts in cash and its first day is outside the measured returns,
+as SPY's own purchase is; "252 days of history" means 252 closes before the first window day;
+if a crash leaves only one sleeve logged, the other still runs and says it was not blind.
+
+Read as written above: sleeve A by the frozen risk-tool rule (five parts); R23-2 by its own six
+parts. Research's expectations are in the entry above this one's predecessor ("Sleeve A gets
+one frozen setting"). No other ceiling, target, half-life or band afterwards.
