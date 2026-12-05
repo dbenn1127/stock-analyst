@@ -1276,3 +1276,694 @@ costs, which flatters it slightly.
   2 points a year either way).
 - Rule from now on: a book is compared with the pool its model ranks from, never with a wider
   universe. I reviewed this report's code and did not catch that the two differed.
+
+### 2026-12-04 · Sleeve A gets one frozen setting; leverage in calm markets (R23-2) is admitted as a fourth trial · RULED BEFORE ANYTHING IS RUN
+Research wrote both up in `research/rounds/round-20.md` (892a442) before any run. No
+volatility-target result on real data exists: the factory's version (f007) was parked unrun, and
+sleeve A never had a single setting, only a grid. A2's result has been seen; that is the only
+related number.
+
+**The rule, one setting, for both.** Each day after the close: SPY's recent volatility from its
+daily returns with a 20-trading-day half-life (at least 252 days of history before the first
+day), yearly rate. Target share in SPY = 15% divided by that volatility, floor 0. Trade at the
+next open, to the target, only when the target is more than 10 points from the share actually
+held. Sleeve A caps the share at 100%. R23-2 caps it at 150%. The 15% is SPY's long-run
+volatility from a published factsheet, not fitted. Confirmed as sleeve A's setting.
+
+**Money rules, fixed now.** Money not in SPY earns the cash rate (FRED DFF / 252 a day). Money
+borrowed above 100% pays the cash rate plus 1% a year. SPY trades pay the cost model. Window
+2006-01-03 to 2024-11-29, halves at 2016-01-01, SPY with dividends as the comparison, Sharpe
+above cash, drawdown from daily levels, worst calendar month: all as A2 was measured.
+
+**Sleeve A** is judged by the risk-tool rule as frozen. It uses the second of that family's
+trials. Research expects 8.5% to 10% a year, Sharpe above cash 0.55 to 0.65, worst fall 30% to
+40%, worst month -8% to -11%.
+
+**R23-2 is a fourth trial, and that is an exception recorded as one.** The family was frozen at
+three so that nobody could try versions until one passed. R23-2 is sleeve A's rule with another
+ceiling, so it is exactly the kind of neighbour that freeze was for. It is admitted because it
+makes a different claim (more return than SPY, not less risk), research reports Derek asked for
+it, and its rule is written before either version is run. The family is now four: A, A2 (used,
+missed), B, R23-2. No fifth.
+- Its rule, one run, all four parts: after financing and trading costs, (1) yearly return above
+  SPY's; (2) Sharpe above cash no more than 0.10 below SPY's overall and no more than 0.25 below
+  in each half; (3) worst fall no deeper than SPY's; (4) worst month no worse than SPY's. The
+  worst single day, the average share held and 2012-2024 figures are description.
+- Part (1) alone means little: holding more than 100% of a rising market raises the return by
+  itself. Parts (2) to (4) are the test. A pass reads "more return for more risk, without a
+  deeper fall than SPY in this history". It never reads "edge".
+- Research expects 10.7% to 12.2% a year, Sharpe 0.52 to 0.62, worst fall 35% to 50%, worst
+  month -10% to -16%.
+- A pass leads to a paper record only. Real money is Derek's decision, with a written drawdown
+  rule first. The history has no one-day crash from a calm market at 150% (1987 is outside it),
+  which is the main risk and cannot be tested here.
+
+**How they are run.** One command runs both, each logged once as a sleeve, each refusing a
+second run, no settings on the command line. Both run whatever the other shows, so nobody
+decides on the second after seeing the first. No other ceiling, target, half-life or band is
+tried afterwards, for either.
+
+### 2026-12-04 (evening) · Sleeve B details, the large-company pool (R23-1) and the spread estimate for R19-1 · RULED BEFORE ANYTHING IS BUILT OR RUN
+Research's plans at 03f63a1. Nothing here has been run on real data.
+
+**Sleeve B (trend-following across five funds): details confirmed, one question put to Derek.**
+- Rule as research wrote it: on the last trading day of each month after the close, each of SPY,
+  EFA, IEF, GLD, VNQ is held for the next month if its price with dividends is above the average
+  of its last 10 month-end prices, otherwise that fifth sits in cash. Trades at the next open,
+  held fifths reset to equal size monthly, cash earns the Fed funds rate, trades pay the cost
+  model, window and measures as A2. One run, logged once. No other average length, fund list or
+  schedule afterwards.
+- Gold stays. It is the favourable choice by public knowledge (gold beat broad commodities since
+  2006), and Faber's paper used a commodity index. But gold was named for this sleeve in the plan
+  and in the factory spec f004 before any number existed, and swapping it now would itself be a
+  choice made with knowledge. A pass therefore speaks for this five-fund version, not for
+  Faber's exact list.
+- Not blind, recorded: research has seen f004's first-gate Sharpe on 2006-2010 (0.69 against
+  0.22), published figures for Faber's rule (6.05% a year, Sharpe 0.68, worst fall 11.7%,
+  2006-2025) and SPY's figures for the window. The setting is the published one, not a grid
+  pick.
+- Research expects: 5% to 6.5% a year; Sharpe above cash 0.50 to 0.70 (0.55 to 0.90 in
+  2006-2015, 0.25 to 0.55 in 2016-2024); worst fall 10% to 18%; worst month -5% to -8%. It
+  expects the frozen rule to be missed about two times in three, on the 2016-2024 part only.
+- **Two rules are written now; Derek chooses which one is the verdict before the run.**
+  (a) The frozen risk-tool rule, sleeve alone against SPY, as A2 was judged. (b) A slice rule
+  for a sleeve that would only ever be held beside SPY. Mix = 70% SPY + 30% sleeve B, reset at
+  each month-end. It passes when: the mix's Sharpe above cash is at least SPY's over the whole
+  window and no more than 0.075 below SPY's in each half (the frozen 0.25 times the 30% share);
+  and the mix's worst fall is no deeper than that of 70% SPY + 30% cash. Return given up
+  against SPY is reported and flagged past 2 points. A pass reads "as a 30% slice next to SPY
+  it did better than holding that 30% in cash, in this history". Since a mix with cash has
+  SPY's Sharpe by construction, the first part asks whether the sleeve added anything beyond
+  simply holding less stock.
+- The slice rule is easier for this sleeve to pass than the frozen one; that is said plainly.
+  It is allowed only because it is chosen by Derek before any B number exists. Whichever rule
+  is not chosen is printed as description with no verdict, and neither is revisited after the
+  run. 70/30 is the size the plan gave the diversifier slot; no other split is printed.
+  Research expects the mix at 9% to 9.5% a year, Sharpe 0.55 to 0.62, worst fall 38% to 42%.
+- If Derek does not choose, the frozen rule (a) is the verdict. The run waits for his answer.
+
+**R23-1 (the R9-1 model among the 500 most-traded matched stocks): noise-only run allowed; expect a paper record, not a test.**
+- Design as research wrote it: test 41's forecasts unchanged; pool = the 500 matched stocks with
+  the highest 63-day median dollar volume (on the corrected dollar-volume basis) on each of test
+  41's 154 dates; measure = the 100 highest forecasts, equal weight, minus the pool's equal-weight
+  average over the next 21 days, before costs. The yardstick is the pool. Expected +0.20% a
+  period, expected t about 1.2 to 1.5.
+- The noise-only run (SD, SE and counts; average hidden; nothing logged) is free and may be
+  built. It must reuse the identity check against test 41's saved periods.
+- A counted test (test 44, p < 0.00117) only if 0.20% / SE is 2.5 or more. The measure may not
+  change between the noise run and a test. Even then: the pool is a subset of rows whose overall
+  result is already known to be positive, so a pass would not be independent evidence and
+  would lead to a paper book, never to money.
+- Otherwise a paper record beside the main R9-1 record, flagged if the live average is below
+  -0.40% a period at 12 periods. **"Not flagged" is not a pass.** With live swings near 1.8% a
+  period, 12 periods cannot tell +0.20% from zero (a strategy with no edge stays unflagged about
+  four times in five), and showing +0.20% at two standard errors would take about 27 years. So
+  this record can warn, but it cannot prove the large-company version by itself. No book is
+  designed from it without a new written plan.
+
+**R19-1 spread estimate: confirmed, with two additions.**
+- Estimator: EDGE (Ardia, Guidotti and Kroencke 2024) through the authors' `bidask` package,
+  over the previous 63 trading days of adjusted open, high, low and close, at least 21 traded
+  days, absolute value. Round trip = estimated spread + 0.10%, never under 0.25%. A stock with
+  no estimate is not bought. The fallback estimator is used only if the package cannot be
+  installed, and which one is in use is recorded before the first cost figure prints.
+- Addition 1: before real data, a made-up-data test must plant a known spread and recover it,
+  and show what removed frozen-price bars do to the estimate.
+- Addition 2: the first real-data check prints the median estimate by dollar-volume tenth
+  across the whole universe, costs only, no returns. Research's band stands for the liquid half
+  (about 0.05% to 0.20%; above 0.5% means it is misbehaving). In addition the estimate must
+  rise as dollar volume falls; if it does not, it is not measuring trading cost here and
+  nothing further runs on it.
+- A stock with no estimate also leaves the comparison pool, so picks are always compared with
+  names that could have been bought.
+
+### 2026-12-04 (evening) · Volatility sleeves' code reviewed (48f0057) · SLEEVE A AND R23-2 CLEARED TO RUN, ONE COMMAND
+Development built both in `analyst/sleeve_vol.py` on made-up data. I read all of it and ran its
+tests with A2's (10 pass). Nothing has been printed on real data.
+
+It matches the ruling: volatility from squared daily returns with a 20-day half-life, known at
+each close; target 15% / volatility, floor 0, ceilings 100% and 150%; decided at the close,
+filled at the next open, only when the target is more than 10 points from the share held; idle
+money earns the Fed funds rate; borrowed money pays that plus 1% a year; SPY trades pay the cost
+model; window, halves and measures are A2's own code. Every setting is a constant with no
+switch. The command refuses without `--log`, refuses a second run, and works out and logs both
+sleeves before showing either.
+
+Development's five choices, accepted: the fill is sized so the share equals the target after
+the fee (sleeve A never borrows); a day's interest accrues on the cash held after that
+morning's trade; the sleeve starts in cash and its first day is outside the measured returns,
+as SPY's own purchase is; "252 days of history" means 252 closes before the first window day;
+if a crash leaves only one sleeve logged, the other still runs and says it was not blind.
+
+Read as written above: sleeve A by the frozen risk-tool rule (five parts); R23-2 by its own six
+parts. Research's expectations are in the entry above this one's predecessor ("Sleeve A gets
+one frozen setting"). No other ceiling, target, half-life or band afterwards.
+
+**Sleeve B, research's expectation against the slice rule (plan 4a62514, written before any B
+number and before Derek's choice).** Mix Sharpe at least SPY's over the whole window: 0.56 to
+0.60 against 0.54, about 85% to be met. Each half within 0.075: about 90%. Worst fall no deeper
+than 70% SPY + 30% cash: about even, both near 40% to 42%; it turns on whether the sleeve beat
+cash from October 2007 to March 2009. Overall about 40% to 45% to pass, against about one in
+three for the stand-alone rule. So the slice rule is somewhat easier, not a walkover.
+
+### 2026-12-04 (evening) · The agent-run paper account ("paper desk", record D1) · HOW IT IS JUDGED, WRITTEN BEFORE THE FIRST ORDER
+The factory thread built a $385,000 paper account that an AI agent trades by written orders
+(`analyst/desk`, 0eb445f, not yet merged or started). Each night the engine fills last night's
+orders at the open with the cost model and enforces the limits; the agent only writes target
+sizes with a reason and an exit plan. I read the guide, the agent's instructions and the
+engine's timing and fill code: orders are refused unless stamped before the open they fill at,
+limits are checked on data through the decision day, and holdings move by one-day price ratios.
+
+**What family.** Its own: discretionary paper records, "D". This is D1. It spends no alpha test
+and no factory trial, and it is not one of the forward event trials F1 to F3 (those are closed).
+It is a forward record only. The agent is never backtested: it knows how past markets went.
+
+**What it can and cannot show, said first.** One account against SPY is one path. With a few
+dozen positions it will wander 5 to 10 points a year from SPY by luck alone, so being a few
+points ahead after one or two years proves nothing. The account's line against SPY can catch a
+clear failure. It cannot prove skill. The only measure here with any power is the pick-level
+one below.
+
+**Yardsticks, all logged from the first day.**
+1. SPY bought on day one. Derek's bottom line.
+2. The candidates book: what the system found, with no judgment. Same engine and costs. Every
+   21st trading day it is set to equal weights in every stock candidate in that night's packet
+   that passes the engine's buy filter (not names the agent asked to look up). A name that
+   drops out of the packet or fails the filter is sold at the next open into SPY; new names
+   wait for the next reset. No candidates means SPY. No position caps.
+3. SPY held at the account's own daily share in stocks and funds, the rest in cash. Shows what
+   came from simply holding more or less than 100%.
+
+**Measures.**
+- M1: the account against SPY since the start, after costs. Also its worst fall against SPY's.
+- M2, picking judgment: on each night with a new stock bought, the average return of the
+  stocks bought minus the average of the eligible stock candidates in that night's packet that
+  were passed over (not held, not bought, not the agent's own look-ups), each from the next
+  open to the open 21 trading days later, before costs. Nights with fewer than 5 passed-over
+  names are skipped. Night figures are averaged within each calendar month; the read is the
+  mean of the monthly figures and its t. Like-for-like and blind to the market's direction.
+- Description only: the candidates book against SPY; yardstick 3; picks against SPY; turnover
+  and costs; the cost of the agent's calls; orders clipped or refused; halts; whether exits
+  followed the written exit plans.
+
+**Reads.** Nothing is read as evidence before 6 months. Reads at 12 and 24 months from the first
+order. Derek sees the nightly note throughout; that is not a read.
+
+**Stop.** The record is stopped (the account goes to SPY and the result is written here) if:
+the account is more than 10 points behind SPY at any month-end from month 6 on; or at the
+12-month read it is behind SPY and M2 is at or below zero; or the engine's own loss halt trips
+twice within 12 months.
+
+**Pass, at 24 months and not before.** All of: ahead of SPY after costs; worst fall no deeper
+than SPY's over the same days; M2 above zero with t of 2.0 or more on at least 12 monthly
+figures. A pass reads "worth a small real-money pilot if Derek wants one". It never reads
+"proven". Anything between stop and pass continues as paper with no conclusion. No real-money
+step rests on this record before the 24-month read, and never on the account's line alone.
+
+**What I expect, written now.** About SPY less its trading costs (level to 1 point a year
+behind), and M2 near zero. Nothing measured so far says an AI choosing among the system's
+candidates adds anything.
+
+**Rules for keeping it honest.**
+- One record. A restart (new start date, account reset) is a new record D2: D1 stays here with
+  its result, and the pass bar rises with each record started (two records need t 2.3, three
+  2.4).
+- The agent's instructions, model, limits and candidate feeds may change, but every change is
+  recorded here with its date and reason before it takes effect, and the reads use the whole
+  record. The yardsticks, measures, reads, stop and pass rules do not change after the first
+  order.
+- Missed nights hold. Orders are never edited or back-filled.
+- From day one, kept append-only and never rewritten: a dated copy of every packet (with every
+  candidate, its source and whether it could be bought that night); every orders file; a daily
+  list of holdings with their values; the daily split of the account between stocks, funds,
+  SPY and cash; the candidates book's daily value. Orders and packets should reach the
+  repository each night, so their time is stamped by something other than the laptop.
+
+### 2026-12-04 (evening) · Sleeve B's code reviewed (37d3c3a) · READY, WAITING FOR DEREK'S CHOICE OF RULE
+Development built sleeve B in `analyst/sleeve_b.py` on made-up data. I read all of it and ran
+its 6 tests (pass). Nothing has been printed on real data.
+
+It matches the ruling: five funds; on each month's last trading day the close with dividends is
+compared with the average of the last 10 month-end closes including that one; filled at the
+next open; held funds reset to a fifth of the money each month, the rest in cash at the Fed
+funds rate; cost model on every trade; never borrows; A2's window, halves and measures. Both
+rules print with their own checklist. The slice rule is coded as written (mix reset monthly;
+Sharpe above cash at least SPY's overall and within 0.075 in each half; worst fall no deeper
+than 70% SPY + 30% cash built the same way), and a sleeve that is pure cash scores exactly the
+cash mix in its test. One logged run, no switches.
+
+The verdict rule is one constant, `VERDICT`, now "stand-alone". When Derek answers, development
+sets it in a commit that changes that line only, I check the diff, and then Derek gets the
+command. Development's five choices are accepted (equal fifths after fees so it never borrows;
+month-ends from the trading calendar; starts in cash on the December 2005 signals with the
+first day outside the measure; refuses if a fund is missing or thin; the mix's monthly resets
+are not charged, for the cash mix as well).
+
+### 2026-12-04 (evening) · R23-1 noise-only run's code reviewed (f00dfe0) · CLEARED TO RUN ONCE, NO TEST SPENT
+Development built `python -m analyst wide --pool-se` (`analyst/widepool.py`). I read the code
+and ran its tests (10 pass in `tests/test_widebook.py`, two of them new). It is as ruled:
+
+- Test 41's forecasts, refitted with the noise run's setup, and the run stops unless its G1
+  spread matches test 41's saved periods (same dates, average within 0.02%, correlation 0.99).
+- Pool: the 500 names with the highest median dollar volume (dollars as traded) over the 63
+  trading days ending on the period day, among that day's forecast rows that are SEC-matched
+  stocks. Nothing after the day is used; the test reverses later data and the pool is unchanged.
+- Measure: the 100 highest forecasts in the pool, equal weight, less the pool's equal-weight
+  average over the next 21 trading days, before costs. The returns are test 41's labels (tails
+  trimmed the same way), so this is the measure research's +0.20% was written on.
+- Only periods, SD, SE and counts are printed, saved or returned. The average is computed
+  nowhere outside the noise figures, and the test checks it appears in no output. Nothing is
+  logged.
+
+Development's four choices, ruled before the run:
+1. A name needs 47 traded days of the 63 to be ranked. Accepted (the panel's own rule).
+2. A name with no 21-day return is left out of both averages and counted. Accepted. A stock
+   that stops trading still has a return here (last price carried, with the distress cut), so
+   these should be rare. If more than 2 in 100 of the top group lack a return in any year,
+   development tells me before the figure is read.
+3. A period day without a full 500 is not measured. Accepted; if more than 8 of the 154 are
+   unmeasured the SE is not read and research is told.
+4. Ties keep row order. Accepted.
+
+How the one figure is read, unchanged: 0.20% divided by the SE of 2.5 or more allows a counted
+test (test 44, p < 0.00117, same measure, not independent of test 41, paper book only); an SE
+above 0.25% drops the idea; anything else is a paper record that can warn and cannot prove.
+
+Command for Derek: `cd ~/Projects/stock-analyst && git pull && systemd-inhibit
+--what=sleep:idle:handle-lid-switch --why="pool noise run" python -m analyst wide --pool-se`
+
+### 2026-12-04 (evening) · Paper desk (D1): day-one logging checked (f7da437, PR 35) · MATCHES THE RULE; NOT STARTED
+The factory thread built what the D1 rule needs kept from the first day. I read the diff
+against 0eb445f and ran `tests/test_desk.py` (16 pass).
+
+- A dated copy of every packet, never overwritten (a rerun that saw something different is kept
+  beside it), and each orders file names the packet it was given. Each candidate carries its
+  sources, whether it could be bought, whether it is there only by the agent's look-up, and
+  `eligible_stock` (a stock, buyable that night, not a look-up). The candidates book and M2
+  both use that one field.
+- `holdings.csv`: every holding's value at every close. `equity.csv` now splits the account
+  into stocks, funds, the core fund and cash.
+- The candidates book runs on the same engine and costs, as written in the rule above.
+- Orders and packets are pushed with the nightly results.
+- A run made after the next open has passed places nothing, for the agent and the book alike.
+
+Two choices by the factory thread, accepted before the start: a reset missed because the
+machine was off happens the next night it runs, and later resets stay on the original 21-day
+grid; idle cash above 0.1% of the book goes into SPY.
+
+Fixed now so it cannot be chosen later: yardstick 3 is, for each day, SPY's return times the
+share of the account that was not in cash at the previous close (stocks, funds and the core
+fund together), with the rest earning what the account's cash earned that day.
+
+Not built yet: the commands that compute M2 and the month-end stop check. Both need only the
+dated packets, orders, fills and prices, and their definitions are fixed above, so they are
+not needed before the start. They are needed before month 6, and they are built and tested on
+made-up data before any real figure from the record is looked at.
+
+The record has not started. The start date goes here when Derek picks it.
+
+### 2026-12-04 (evening) · R19-1 spread check's code reviewed (8c66356) · ESTIMATOR ACCEPTED · ONE ADDITION BEFORE THE REAL CHECK IS RUN
+Development built `python -m analyst spread-check` (`analyst/spread.py`). I read the code, read
+the published package's estimator, and ran the tests (3 pass). Nothing has been run on real data.
+
+As ruled: EDGE through the authors' `bidask` package with its default; the 63 trading days
+ending on the day; bars adjusted for splits and dividends with one factor for open, high, low
+and close; at least 21 days with a bar; round trip = estimate + 0.10%, never under 0.25%; no
+estimate means no cost and no purchase. The check uses one day in 21 from 2009 to the start of
+the holdout, computes no return and logs nothing.
+
+The plant-and-recover test I asked for is there: made-up trades with a 1% and a 3% gap read
+0.99% and 2.97% from daily bars alone, and days with no trade barely move it.
+
+**A limit development found, which I confirmed with my own made-up trades.** When the true gap
+is small, the estimate does not go to zero. With no gap at all it reads about 0.08 times the
+stock's daily swing: 0.08% for a stock moving 1% a day, 0.16% at 2%, 0.31% at 4%. A true gap of
+0.5% or more is read correctly at 1% to 2% a day. So for most of our universe (stocks trading
+over $5 million a day, where true gaps are probably 0.05% to 0.30%) a single 63-day estimate is
+largely a reading of how much the stock swings. It errs towards overstating the cost, which is
+the safe direction for a test, but it changes what the real check can show:
+
+- The liquid-half band (0.05% to 0.20%) is kept as description only. A reading inside it cannot
+  confirm the estimator, because the blank reading is in the same band.
+- "The median must rise as volume falls" could be passed by volatility alone, because
+  less-traded stocks swing more.
+
+**The addition, fixed before the check is run.** The report also prints, beside each tenth,
+the median daily swing (same 63 days) and the blank reading (0.08 times it), and a two-way
+table: fifths of dollar volume by thirds of daily swing, formed each day, with the median
+estimate in each cell. It is read this way:
+1. Liquid-half median above 0.5%: the estimator is misbehaving; stop and tell research. Unchanged.
+2. Within each third of daily swing, the least-traded fifth's median must be above the
+   most-traded fifth's. If that holds in all three, the estimator is seeing gaps beyond
+   volatility and is used as written.
+3. If it fails in any third, the estimate is recorded as "an upper limit set mostly by
+   volatility". It may still be used as the cost in R19-1, because it overstates, but research
+   writes its expected net gain knowing that, and the estimate is not used to rank or choose
+   stocks by cost.
+
+The cost rule itself does not change (estimate + 0.10%, floor 0.25%). No other window, sign
+setting or estimator is tried after the check is read.
+
+Still to build, as development says: the rerun of the data rules on the less-traded half, and
+names with no estimate leaving the comparison pool once R19-1 has one.
+
+### 2026-12-04 (evening) · R19-1 spread estimate: window changed to 252 days by research · ACCEPTED, BEFORE ANY REAL RUN
+Research changed one thing in writing (`research/rounds/round-21.md`, ea6feb4) before the real
+check has been run: the estimate uses 252 trading days in place of 63, needing at least 126
+days with a trade. Everything else stays (same estimator, package and default; round trip =
+estimate + 0.10%, floor 0.25%; no estimate means not bought and not in the pool). Accepted:
+it is a change made on made-up data only, before any real figure exists, and it is now closed.
+
+One correction to research's reason. The blank reading does not halve. I measured it on made-up
+trades with no gap: about 0.08 times the daily swing at 63 days and about 0.06 times at 252 days
+(0.056%, 0.119% and 0.236% for stocks moving 1%, 2% and 4% a day). It falls with the fourth
+root of the days, not the square root. A true gap of 0.20% is read correctly at 252 days for
+stocks moving up to 2% a day (0.207%, 0.206%), which it was not at 63 days (0.231% at 2%).
+So the longer window helps, by less than research wrote.
+
+The report's blank reading is therefore 0.06 times the daily swing. My rulings in the entry
+above stand unchanged: the band is description, the rising check is read within thirds of
+daily swing, a failure makes the estimate an upper limit that is still the cost and never a
+ranking input. Derek's command waits for development's commit with the 252-day window and the
+two-way table.
+
+### 2026-12-04 (evening) · Spread check with the one-year window and the volatility table (4ed1356) · REVIEWED · THE READING IS TIGHTENED ONCE MORE BEFORE ANY RUN
+Development made the changes (window 252, at least 126 bars; daily swing and blank reading
+beside each tenth; fifths of dollar volume by thirds of daily swing; the band as description).
+I read the diff and ran the tests (4 pass). The blank reading is now measured by a test in the
+repository (0.062 times the swing at 1%, 2% and 4% a day). `estimate()` and `round_trip()` are
+unchanged. Development's choice that a name needs 125 daily returns to have a swing, and sits
+outside the thirds without one, is accepted.
+
+One thing I tighten, still before any real run. Inside a third, stocks do not have exactly the
+same swing, and the most volatile third has no upper end, so its least-traded fifth can swing
+more than its most-traded fifth. The report already prints each cell's median swing. So the
+reading in each third is: the least-traded fifth's median estimate must be above the
+most-traded fifth's **by more than 0.06 times the difference in their median swings** (when
+the least-traded fifth swings more; otherwise simply above). All three thirds yes: used as
+written. Any no: an upper limit, still the cost, never a ranking input. This is the last
+change to how the check is read.
+
+Derek's command waits for that one line and a wording fix in the file's opening note (it still
+says the longer window halves the blank reading; it cuts it by about a quarter).
+
+### 2026-12-04 (evening) · R19-1: the data rules restated for the less-traded half · WRITTEN BEFORE THE RERUN
+Rules A to F were written for test 41, which used the liquid half (A to E under "How the next
+run will be read", F under "Rule F" above). R19-1 works in the less-traded half of the
+universe, where the vendor's faults concentrate, so the rules are restated here before
+development reruns them. No return is involved in any of them.
+
+- A. No size group's slope above +0.15, with the size groups formed among less-traded-half rows.
+- B. Unchanged, whole universe: no SEC-matched stock in the listing check's "over $15B a day"
+  or "more than SPY" catches.
+- C. Less-traded-half rows on specially treated tickers (as traded or missing): at most 0.5% in
+  every year from 2009 to 2024, names printed.
+- D. Unchanged: no ticker read as traded or left missing while its documented-basis number is
+  possible.
+- E. Does not carry over (it was R9-1's noise figure). R19-1 gets its own noise run later.
+- F. Rows removed for a frozen adjusted close: at most 0.5% of less-traded-half rows in every
+  year from 2009 to 2024, tickers named.
+- Printed as description, no threshold: per year, the share of less-traded-half rows whose
+  next 21 trading days contain a missing or blanked bar, and the share with no spread estimate.
+
+The thresholds are the liquid half's, kept on purpose: I have no figure for this half and will
+not pick one after seeing it. If C or F is missed in any year, nothing is run on returns; the
+years and tickers come to me and I rule on a written exclusion before any noise run is read.
+
+### 2026-12-04 (evening) · Spread check: the allowance for extra swing is 0.08, not 0.06 · RULED BEFORE ANY REAL RUN
+Development showed on made-up trades that my tightened reading sat exactly on the line: with no
+gap at all, the least-traded fifth reads above the most-traded fifth by about 0.06 times its
+extra swing, so an allowance of exactly 0.06 says "yes" or "no" by chance (about half the time
+in each third). With an allowance of 0.08 times the extra swing, a no-gap market says "yes" in
+a third 0% to 4% of the time at 200 names a cell and never at 1,000, and never in all three.
+
+So the reading in each third is: the least-traded fifth's median estimate is above the
+most-traded fifth's by more than **0.08 times the difference in their median swings** (no
+allowance when the least-traded fifth is the calmer one). The blank reading printed beside each
+tenth stays at 0.06 times the swing; that is a description. The price of the margin is small:
+for cells half a percentage point apart in daily swing it asks for 0.04% of extra gap.
+
+My error: I asked for a test case that the rule as I wrote it could not pass reliably, and
+development measured that before building on it. Nothing has been run on real data. This
+closes how the check is read.
+
+### 2026-12-04 (evening) · Spread check final code reviewed (7fa39c2) · CLEARED TO RUN (costs only, no test spent)
+The 0.08 allowance is in as ruled (one constant, used only in the two-way reading; the blank
+reading beside each tenth stays 0.06). I read the diff and ran the tests (6 pass). The case I
+asked for is now asserted honestly: a made-up market with no gap at all, where the less-traded
+names swing more, reads "upper limit" in every third, and would have read "yes" in every third
+without the allowance. A planted 0.5% against 1.5% still reads "yes" everywhere.
+
+How the real output is read, all written above and closed: liquid-half median above 0.5% stops
+everything; the tenth-by-tenth rise and the band are description; the two-way reading decides
+between "used as written" and "upper limit, still the cost, never a ranking input". The cost
+rule is unchanged either way.
+
+Command for Derek (the package needs no API key): `cd ~/Projects/stock-analyst && git pull &&
+python -m pip install bidask && systemd-inhibit --what=sleep:idle:handle-lid-switch
+--why="spread check" python -m analyst spread-check`
+
+### 2026-12-04 (evening) · Data rules for the less-traded half (41b1763) reviewed · TWO RULINGS BEFORE IT IS RUN
+Development built `python -m analyst volume-check --less-traded` (`analyst/data/lesstraded.py`;
+7 tests pass here). No return is computed and nothing is logged. Its four readings, ruled
+before any real number:
+
+1. **Rule A** is read on the volume check's four split-size groups, using splits of names that
+   were in the less-traded half within 21 trading days either side of the split. Accepted.
+2. **Rules C and F use the widest count, not the mirrored one.** Development pointed out that
+   a ticker left missing, or a row with a pinned price, usually had an old dollar volume that
+   was far too high, which puts it in the liquid half. So counting only the ones that fall in
+   this half gives a small share by construction, and a rule that cannot be missed is not a
+   check. Where those rows truly belong is unknown, and the vendor's faults concentrate in
+   less-traded names. So:
+   - C = rows on as-traded tickers (share of the half's rows now) plus **every** missing
+     ticker's universe rows as a share of this half's rows: at most 0.5% in every year 2009 to
+     2024.
+   - F = **every** pinned universe row as a share of this half's rows: at most 0.5% in every
+     year 2009 to 2024.
+   The mirrored shares are printed beside them as description.
+3. Bars missing in the next 21 days, split into "stops trading for good" and "a hole, trading
+   resumes", with the liquid half beside it. Accepted, description only.
+4. Share with no spread estimate, every 20th trading day. Accepted, description only.
+
+**What blocks.** A miss of A, C, D or F, not only C or F: nothing is run on returns for R19-1
+and the years, groups and tickers come to me first. This is what clearing test 41 required
+(A to F on one run). B is read from the listing check as before.
+
+I picked the stricter count for C and F knowing it may be missed. If it is, the next step is a
+written exclusion of the named tickers from R19-1's pool, ruled with returns unseen.
+
+### 2026-12-04 (evening) · R19-1 (the model in the less-traded half, after costs): noise-run plan · CONFIRMED WITH FOUR ADDITIONS, BEFORE ANY FIGURE
+Research's plan is `research/plans/r19-1-less-traded-half.md` (497e24b). No R19-1 figure exists.
+Confirmed as written: SEC-matched stocks below the day's median dollar volume, no funds in
+rows, buckets or pool; names with no spread estimate out of everything; a new model with
+R9-1's inputs and settings trained on this half only; G1's measure inside this half; the noise
+run prints periods, SD and SE and no average; a counted test only if (0.55% less the measured
+cost drag) divided by the measured SE is 2.5 or more, at the bar for the next test number.
+
+**The print research asked about: allowed.** The pool's own equal-weight return by year and
+over 2012 to 2024, beside SPY, is the yardstick's level and says nothing about whether the
+model's top names beat their bucket. Derek's target is SPY, so he should know the level before
+a test is spent. Three conditions:
+1. The pool's definition is frozen now. After the print it is not redefined for R19-1 (no
+   other cut of dollar volume, no dropped years). A different pool is a new idea, with this
+   print counted as already seen.
+2. The level is computed on untrimmed returns (trimming the tails changes a level), next open
+   to the open 21 trading days later, with the delisting rule, before costs, on the same
+   periods as the measure. The liquid half's level is printed beside it on the same basis.
+3. The SPY gate stands as research wrote it: if the pool trails SPY by more than about 4 points
+   a year, Derek is told before a test is spent and the choice is his.
+
+**Additions.**
+- Order: the spread check is read first (its alarm stops everything), then the data rules for
+  this half (a miss of A, C, D or F stops everything), and only then is the noise run read.
+- Cost drag, fixed now: for each period, the share of the top group replaced times the average
+  round-trip cost of the names sold and bought. A counted test subtracts each period's own
+  drag from that period's figure. Re-weighting the names that stay is not charged, which
+  understates the cost a little; the spread estimate overstates it, by more.
+- A low-end check beside the gate: at the low end of research's own range (+0.35% before
+  costs) the net figure must still be above zero after the measured drag. If costs eat the low
+  end entirely, the idea is parked even if the central figure clears 2.5.
+- The usual identity and hiding rules: the average appears nowhere, nothing is logged, and a
+  dropped input family stops the run.
+
+**My own expectation, written now, for scoring later.** Lower than research's: about +0.40%
+per 21 days before costs, not +0.55%. The only measured figure is the liquid half's +0.39%,
+which is itself a little flattered by having been the one that passed; this is a new model
+trained on about half the rows; and nothing has been measured in this half. After a cost drag
+near 0.20% that leaves about +0.20%, a t of about 1.5 at the expected noise. The gate uses
+research's figure because it was written before any number and is consistent with what
+research wrote for the large-company pool; if the counted test is run and fails, that is one
+test spent and the bar moves from p < 0.00117 to a slightly tighter one.
+
+### 2026-12-04 (evening) · Data rules for the less-traded half, final code (72b60cd) · CLEARED TO RUN (no returns, no test spent)
+Both rulings are in: C and F count every missing ticker's and every pinned universe row
+against this half's rows, with the mirrored shares beside them as description; a miss of A, C,
+D or F blocks and the report names the rule, the years and the tickers. I read the diff and
+ran the tests (7 pass). Nothing else changed.
+
+Derek gets one command for the three free checks now waiting (the large-company pool's noise
+run, the spread check and these data rules): `cd ~/Projects/stock-analyst && git pull &&
+python -m pip install bidask && systemd-inhibit --what=sleep:idle:handle-lid-switch
+--why="free checks" sh -c 'python -m analyst wide --pool-se; python -m analyst spread-check;
+python -m analyst volume-check --less-traded'`. None of them computes a strategy result or
+spends a test. I read the spread check before the data rules, as ruled.
+
+### 2026-12-04 (evening) · R19-1: how R9-1's code is reused for the other half · PROPOSAL ACCEPTED BEFORE ANY CHANGE
+Development proposed, before touching anything: one optional `pool` argument on the three
+functions in `wide.py` that pick a day's members, defaulting to today's liquid half; a new
+file and command for R19-1 (`wide-small --se-only`, name `r19_1_small`, no logged path yet);
+R9-1's inputs, settings and walk-forward reused as they are. Accepted, with these conditions:
+
+- With `pool` left out the code path is the present one. A repository test shows each of the
+  three functions gives the same output with `pool` left out as with the liquid half passed
+  in, and that forecasts on made-up data are identical before and after the change.
+- No extra run is asked of Derek for this. Every use of test 41's forecasts (the book, the
+  large-company pool, any later record) already stops unless they match test 41's saved
+  periods, so a change that altered them could not go unnoticed.
+- Tests on made-up data for the new file: the pool uses nothing after the day; funds, unmatched
+  names and names with no spread estimate are out of training rows, buckets and periods; the
+  average appears in nothing printed, saved or returned; a dropped input family stops the run.
+- The pool's level and the liquid half's level beside it use the same filters (matched stocks
+  with a spread estimate) and untrimmed returns, so the two are like for like.
+- The matched check is R9-1's own, run inside this half.
+- Derek is not sent the noise-run command until the spread check and the data rules for this
+  half have been read and hold.
+
+### 2026-12-04 (evening) · R19-1 noise run's code reviewed (7c91906) · ACCEPTED · HELD UNTIL THE TWO CHECKS BEFORE IT ARE READ
+Development built `python -m analyst wide-small --se-only` (`analyst/widesmall.py`; there is no
+logged path). I read the change to `wide.py` and the new file, and ran the tests (9 pass).
+
+- `wide.py`: the three functions that pick a day's members take an optional pool; left out,
+  the line is the liquid half as before. A repository test shows the outputs are identical
+  either way, and development compared forecasts, spreads and folds on a made-up market before
+  and after the change: identical. Test 41's own path is unchanged.
+- The pool, model, measure, cost drag, gate and low-end check are as frozen in the plan. The
+  pool on a day uses that day's universe, dollar volume and spread estimate only; the tests
+  truncate and scramble later data and the pool does not move.
+- Only periods, SD, SE, costs, counts and the pool's level leave the function. The measure's
+  average, its t and every single period's value appear in nothing printed, saved or returned.
+- Accepted choices: the level chains open to open so periods compound with nothing left out
+  (a name with no closing open gets its last price with the delisting rule); the first period
+  has no cost drag; a name sold with no estimate that day is costed at its estimate from the
+  period before; spread estimates are kept on disk for a second run.
+
+Not sent to Derek yet. The order ruled above holds: the spread check is read first, then the
+data rules for this half, and only if both hold does he get this command.
+
+### 2026-12-04 (evening) · R9-1's forward paper record: the rules it starts under · WRITTEN BEFORE IT IS BUILT
+Research wrote the record's purpose and flags before test 43 (`research/plans/r9-1-wide-model.md`,
+"Forward paper record"): each 21 trading days the live G1 measure is recorded; it is flagged if
+its average is below -0.25% after 12 periods, -0.05% after 24, or 0.00% after 36; looks happen
+only at those points; it cannot re-prove the edge, only catch a model that has stopped working.
+Those stand. Nothing records it yet, so these are the rules development builds to. It spends no
+test and belongs to no test family. "Not flagged" is not a pass, and no real money rests on it.
+
+1. **Which model.** The model exactly as tested: the yearly walk-forward carried on. Forecasts
+   in a calendar year come from the model fitted on rows up to the end of the year before, with
+   the same purge and embargo, the same inputs and settings, refitted each January. The fitted
+   model is saved and its fingerprint is written with every period's forecasts.
+2. **The holdout.** Carrying the walk-forward on means the 2026 model is trained on returns
+   from December 2024 to 2025, which are inside the locked holdout. That is training, not
+   looking: the one holdout look will need those same yearly models. It is allowed on one
+   condition, enforced by a test: the forward command prints, saves and returns no return-based
+   figure for any day before the record's first decision day. No fold scores, no period
+   figures, no averages from the holdout window. The holdout look itself stays unspent.
+3. **Forecasts are stamped before the outcome.** On a decision day the command writes that
+   day's forecasts, the liquid half, the buckets and the top group to a dated file that is never
+   overwritten, with the time it was written, and the file is pushed to the repository with the
+   nightly results. A file written after the next open is not used. The measure is later
+   computed from the saved file, never from a refit.
+4. **Schedule.** Every 21st trading day from the first decision day. If the machine was off,
+   the decision moves to the next night it runs, up to 5 trading days late, and later decisions
+   stay on the original grid; later than that, the period is skipped and counted as skipped.
+5. **Stale inputs.** With each period's forecasts the command writes the latest date in each
+   input family's data. If any family is more than 5 trading days behind, the period is marked
+   "inputs stale" that night, before any outcome, and is left out of the scheduled looks.
+6. **What is measured, 21 trading days later.** The G1 measure exactly as test 41 defined it
+   (top fifth of each volatility-by-sector bucket less the bucket average, before costs). Beside
+   it: the R23-1 measure (top 100 of the 500 most-traded matched stocks less those 500), flagged
+   below -0.40% at 12 periods; the liquid half, the 500 and SPY over the same days. The test-43
+   book is not run live now; it can be rebuilt later from the saved forecasts and prices.
+7. **Same code path.** A repository test shows that, for a day inside the tested window, the
+   forward command's forecast equals the walk-forward forecast test 41 used.
+8. **One record.** Any change to the model, inputs or rules ends this record with its figures
+   written here, and starts a new one from zero.
+
+Development told me nothing on main can make today's forecasts yet (the code only forecasts
+period days before the holdout). The first decision day is the first trading day after the
+command is on Derek's machine and has run once.
+
+**Added the same evening, from research (afa3a89), accepted:** nothing from before the record's
+start is printed, including fit statistics, input rankings and forecasts for holdout dates; and
+the single holdout look uses, for each holdout year, only the model trained on data before that
+year. When the record goes live it is described to Derek as the model's record, with the
+test-43 book rebuildable from it, not as the book's own paper record.
+
+### 2026-12-04 (evening) · R9-1's forward record cannot start on stale inputs · INPUT REFRESH RULED BEFORE ANYTHING IS BUILT
+Development found, before writing any code, that on a live day the model's inputs would be out
+of date: insider purchases come only from the SEC's quarterly tables (weeks to months late),
+8-K filings are fetched only by hand, and the company financials file was downloaded once.
+Prices are current. In the backtest the model knew every filing up to the day before. A live
+record fed stale inputs would not be a record of the model that passed test 41.
+
+Ruled, all before any build or figure:
+1. **Insiders:** the quarterly tables as now, plus the nightly Form 4 files for the days after
+   the last quarterly table, under the same R8-1 rules, with a one-time fill of the gap.
+2. **8-K filings and company financials:** refreshed on each decision night before forecasts
+   are made.
+3. **Each decision file records every family's latest date after the refresh.** Rule 5 of the
+   forward record (a family more than 5 trading days behind marks the period "inputs stale")
+   is read on those dates.
+4. **An agreement check before the record starts**, with no returns in it: over a stretch that
+   both insider sources cover (at least one full quarter), at least 95 in 100 of the purchases
+   in the quarterly tables are also in the nightly files with the same company, insider, date
+   and size, and the nightly files hold no more than 5 in 100 that the tables lack. The model's
+   insider inputs built from each source are compared on the same stretch and the share of
+   stock-days where they differ is printed. A miss comes to me with the differences; the record
+   does not start until it is settled.
+5. **The first decision day** is the first trading day after the fill, the agreement check and
+   one refresh have all run on Derek's machine. Nothing is recorded before that.
+
+Research writes the refresh into the plan's forward-record section so it is frozen in one
+place. This is a new delivery of the same data, not a new input.
+
+### 2026-12-04 (evening) · R9-1's forward record: development's build proposal · ACCEPTED BEFORE ANY CODE
+Development's proposal (a new file and command `wide-forward`; records in `runs/forward/r9_1/`
+pushed nightly; the walk-forward takes saved yearly models; test 41's grid carried on; rows
+under the counted run's recorded setup; a schedule file written on the first run; one decision
+file per decision day that refuses to be overwritten; nothing return-based computed between
+looks; `--look` only at 12, 24 or 36 usable periods, from the saved files and prices) is
+accepted as written. One point ruled:
+
+- Test 41 took the top fifth among names that turned out to have a 21-day return. The flags
+  were written for that measure, so the flagged figure at a look is computed test 41's way from
+  the saved forecasts. The group exactly as saved on the decision night is measured beside it.
+  If the two differ by more than 0.05% a period on average at a look, that comes to me as a
+  finding. Neither is tuned afterwards.
+
+Tests asked for, on made-up data: nothing return-based for any day before the first decision
+day is printed, saved or returned; a forecast for a day inside the tested window equals the
+walk-forward one; a decision file cannot be overwritten; the late and skipped rules; the stale
+flag, including a refresh that fails part-way; `--look` refuses at any other count and reads
+only the saved files (changing the forecasts in memory changes nothing).
+
+**Stale nights (ruled the same evening, before any code):** when a refresh fails or a family is
+more than 5 trading days behind, that night's file is a marker with the reason and each
+family's latest date, and **no forecasts**. The command tries again on the following nights
+inside the 5-day window, and a forecast written then carries the day it was really made. If
+the window closes still stale, the period is skipped and counted as "stale". No forecast is
+ever made from stale or half-refreshed inputs. Development's estimate for a decision night is
+1 to 1.5 hours on Derek's machine once every 21 trading days, with a one-time fill of about 3
+hours; no API key is needed beyond the price key already in `~/.bashrc`.
+
+**Input refresh, development's readings (accepted the same evening, before any code is run on
+real data):** the nightly Form 4 files Derek already has cannot feed the model (no transaction
+date, price or officer flag), so development adds a transaction-level reader with the
+quarterly tables' exact rules and a one-time fill of about 5 hours, restartable. "In both"
+means the same filing number, company, insider, transaction date, filing date, shares and
+price, and a miss prints which field differed. A family's latest date is the last day of
+unbroken coverage. A refresh step that stops with an error, or cannot read more than 1 in 100
+of its requests, marks the night stale. When a new quarterly table is fetched, that quarter's
+nightly rows give way to the table's, and each decision file says where the tables end. On
+decision day D the model uses filings dated through D-1, as in the test.
