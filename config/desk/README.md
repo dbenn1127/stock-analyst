@@ -54,6 +54,7 @@ python -m analyst desk nightly    # settle and write the packet, no decision
 python -m analyst desk decide     # cost estimate for tonight's decision; add --submit --max-usd 0.75 to send
 python -m analyst desk check      # tonight's orders against the limits, before they fill
 python -m analyst desk resume     # clear a halt (your decision)
+python -m analyst desk judge      # how long the record has run, halts, the stop check (no figures before month 6)
 ```
 
 ## The limits (settings `desk:`)
