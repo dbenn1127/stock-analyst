@@ -1,15 +1,17 @@
 """Scoring the desk's record by the testing lead's written rule (testing/LEDGER.md, record D1).
 
     python -m analyst desk judge           # how far the record is, the halt count, the stop check
-    python -m analyst desk judge --read    # a read of the measures (allowed from month 12; logged)
+    python -m analyst desk judge --read    # one of the record's two reads (months 12 and 24; logged)
 
 The rule fixes when figures may be looked at, so this command is strict about it:
 
     before month 6    it prints only how long the record has run and how many halts there were;
     from month 6      it also checks the stop rule at each month-end (more than 10 points behind
                       SPY) and says only whether that line was crossed;
-    from month 12     `--read` prints the measures. Every read is appended to runs/desk/reads.csv,
-                      so the number of looks is on record. The rule's reads are at 12 and 24 months.
+    the two reads     `--read` works only in the month after the 12-month mark and in the month after
+                      the 24-month mark, once each, and is refused at any other time. Each read is
+                      appended to runs/desk/reads.csv. The 12-month read applies the 12-month stop;
+                      the 24-month read applies the pass rule.
 
 The measures:
     M1   the account against SPY since the start, after costs, and each one's worst fall.
@@ -41,6 +43,7 @@ from analyst.factory import registry
 HORIZON = 21          # trading days a pick is followed
 MIN_PASSED_OVER = 5   # a night needs this many passed-over candidates to count
 STOP_GAP = -0.10      # points behind SPY at a month-end, from month 6
+READ_MARKS = (12, 24)  # the record's only two reads: in the month after each of these marks
 READ_COLUMNS = ["read_on", "record_days", "months", "account", "spy", "m2_mean", "m2_t", "m2_months", "verdict"]
 
 
@@ -175,8 +178,13 @@ def judge(settings: dict, panel, read: bool = False) -> dict:
         say(f"Month-end stop check ({len(gaps)} month-ends from month 6): "
             + ("CROSSED" if len(crossed) else "not crossed") + ".")
     if read:
-        if months < 12:
-            say("A read is not allowed before month 12 (the rule's reads are at 12 and 24 months). Nothing was computed.")
+        reads_path = account.folder(settings) / "reads.csv"
+        done = set(pd.read_csv(reads_path)["months"]) if reads_path.exists() else set()
+        if months not in READ_MARKS:
+            say(f"The record has two reads, in the month after the 12-month mark and in the month after the "
+                f"24-month mark, and no others. It is at {months} full months. Nothing was computed.")
+        elif months in done:
+            say(f"The {months}-month read was already taken (runs/desk/reads.csv). Nothing was computed.")
         else:
             e, b = equity["equity"].to_numpy(float), equity["benchmark"].to_numpy(float)
             m1 = {"account": float(e[-1] / e[0] - 1), "spy": float(b[-1] / b[0] - 1),
@@ -188,8 +196,8 @@ def judge(settings: dict, panel, read: bool = False) -> dict:
                        candidates_book=float(bk["equity"].iloc[-1] / bk["equity"].iloc[0] - 1) if len(bk) else None,
                        exposure_yardstick=exposure_yardstick(settings, panel, equity))
             behind = m1["account"] < m1["spy"]
-            if behind and not pick["mean"] > 0:
-                out["stop"].append("behind SPY with M2 at or below zero at a read from month 12")
+            if months == 12 and behind and not pick["mean"] > 0:
+                out["stop"].append("behind SPY with M2 at or below zero at the 12-month read")
             passed = (months >= 24 and not behind and m1["account_worst_fall"] >= m1["spy_worst_fall"]
                       and pick["mean"] > 0 and pick["t"] >= 2.0 and pick["months"] >= 12)
             out["verdict"] = "stop" if out["stop"] else ("worth a small real-money pilot if Derek wants one"
@@ -203,7 +211,7 @@ def judge(settings: dict, panel, read: bool = False) -> dict:
                 say(f"Description only: candidates book {out['candidates_book']:+.2%}; SPY at the account's own "
                     f"exposure {out['exposure_yardstick']:+.2%}.")
             say(f"Read: {out['verdict']}." + ("" if months >= 24 else " (A pass is only possible at 24 months.)"))
-            account._append(account.folder(settings) / "reads.csv",
+            account._append(reads_path,
                             [{"read_on": today, "record_days": out["days"], "months": months, "account": m1["account"],
                               "spy": m1["spy"], "m2_mean": pick["mean"], "m2_t": pick["t"], "m2_months": pick["months"],
                               "verdict": out["verdict"]}], READ_COLUMNS)

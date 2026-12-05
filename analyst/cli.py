@@ -630,7 +630,7 @@ def main(argv=None) -> None:
 
     p = sub.add_parser("desk", help="paper desk: a paper account an agent trades by written orders (see analyst/desk)")
     p.add_argument("action", choices=["nightly", "decide", "status", "check", "resume", "judge"])
-    p.add_argument("--read", action="store_true", help="judge: a read of the measures (from month 12; every read is logged)")
+    p.add_argument("--read", action="store_true", help="judge: one of the record's two reads (months 12 and 24, once each; logged)")
     p.add_argument("--submit", action="store_true", help="nightly/decide: send the decision request to Claude")
     p.add_argument("--max-usd", type=float, default=0.75, help="most the decision request may cost (default 0.75)")
     p.set_defaults(fn=_cmd_desk)

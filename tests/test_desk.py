@@ -522,15 +522,17 @@ def test_the_judge_shows_nothing_early_and_logs_every_read(desk, panel):
     account.settle(desk, as_of(panel, k + 150))              # past 6 months: the month-end stop check, still no figures
     out = judge.judge(desk, as_of(panel, k + 150), read=True)
     text = " ".join(out["lines"])
-    assert 6 <= out["months"] < 12 and "Month-end stop check" in text and "not allowed before month 12" in text
+    assert 6 <= out["months"] < 12 and "Month-end stop check" in text and "two reads" in text
     assert "m1" not in out and "%" not in text
-    account.settle(desk, panel)                              # past 12 months
-    out = judge.judge(desk, panel)
-    assert out["months"] >= 12 and "m1" not in out           # no read unless asked for
-    out = judge.judge(desk, panel, read=True)
+    mark = panel.dates.get_indexer([panel.dates[k] + pd.DateOffset(months=12)], method="bfill")[0]
+    p12 = as_of(panel, mark + 3)                             # a few days into the month after the 12-month mark
+    account.settle(desk, p12)
+    out = judge.judge(desk, p12)
+    assert out["months"] == 12 and "m1" not in out           # no read unless asked for
+    out = judge.judge(desk, p12, read=True)
     eq = account.read_table(desk, "equity")
     assert out["m1"]["account"] == pytest.approx(eq["equity"].iloc[-1] / eq["equity"].iloc[0] - 1)
-    assert out["m1"]["spy"] == pytest.approx(panel.close["XSMKT"].iloc[-1] / panel.close["XSMKT"].iloc[k] - 1, rel=1e-4)
+    assert out["m1"]["spy"] == pytest.approx(panel.close["XSMKT"].iloc[mark + 3] / panel.close["XSMKT"].iloc[k] - 1, rel=1e-4)
     assert out["verdict"] in ("stop", "continues as paper, no conclusion")       # a pass needs 24 months
     assert out["m2"]["nights"] == 1 and np.isnan(out["m2"]["t"])
     # SPY at the account's own exposure: 65% invested from the second day, cash earning nothing here
@@ -538,8 +540,12 @@ def test_the_judge_shows_nothing_early_and_logs_every_read(desk, panel):
     assert out["exposure_yardstick"] == pytest.approx(float(np.prod(1 + share * eq["benchmark_return"]) - 1))
     reads = pd.read_csv(account.folder(desk) / "reads.csv")
     assert len(reads) == 1 and reads["verdict"].iloc[0] == out["verdict"]
-    judge.judge(desk, panel, read=True)
-    assert len(pd.read_csv(account.folder(desk) / "reads.csv")) == 2             # every look is on record
+    again = judge.judge(desk, p12, read=True)                # the 12-month read is taken once
+    assert "already taken" in " ".join(again["lines"]) and "m1" not in again
+    account.settle(desk, panel)                              # 13 full months: between the two reads
+    late = judge.judge(desk, panel, read=True)
+    assert late["months"] == 13 and "m1" not in late and "two reads" in " ".join(late["lines"])
+    assert len(pd.read_csv(account.folder(desk) / "reads.csv")) == 1
 
 
 def test_the_stop_rules(desk, panel):
