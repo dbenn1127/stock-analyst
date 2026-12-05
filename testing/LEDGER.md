@@ -1322,3 +1322,77 @@ missed), B, R23-2. No fifth.
 second run, no settings on the command line. Both run whatever the other shows, so nobody
 decides on the second after seeing the first. No other ceiling, target, half-life or band is
 tried afterwards, for either.
+
+### 2026-12-04 (evening) · Sleeve B details, the large-company pool (R23-1) and the spread estimate for R19-1 · RULED BEFORE ANYTHING IS BUILT OR RUN
+Research's plans at 03f63a1. Nothing here has been run on real data.
+
+**Sleeve B (trend-following across five funds): details confirmed, one question put to Derek.**
+- Rule as research wrote it: on the last trading day of each month after the close, each of SPY,
+  EFA, IEF, GLD, VNQ is held for the next month if its price with dividends is above the average
+  of its last 10 month-end prices, otherwise that fifth sits in cash. Trades at the next open,
+  held fifths reset to equal size monthly, cash earns the Fed funds rate, trades pay the cost
+  model, window and measures as A2. One run, logged once. No other average length, fund list or
+  schedule afterwards.
+- Gold stays. It is the favourable choice by public knowledge (gold beat broad commodities since
+  2006), and Faber's paper used a commodity index. But gold was named for this sleeve in the plan
+  and in the factory spec f004 before any number existed, and swapping it now would itself be a
+  choice made with knowledge. A pass therefore speaks for this five-fund version, not for
+  Faber's exact list.
+- Not blind, recorded: research has seen f004's first-gate Sharpe on 2006-2010 (0.69 against
+  0.22), published figures for Faber's rule (6.05% a year, Sharpe 0.68, worst fall 11.7%,
+  2006-2025) and SPY's figures for the window. The setting is the published one, not a grid
+  pick.
+- Research expects: 5% to 6.5% a year; Sharpe above cash 0.50 to 0.70 (0.55 to 0.90 in
+  2006-2015, 0.25 to 0.55 in 2016-2024); worst fall 10% to 18%; worst month -5% to -8%. It
+  expects the frozen rule to be missed about two times in three, on the 2016-2024 part only.
+- **Two rules are written now; Derek chooses which one is the verdict before the run.**
+  (a) The frozen risk-tool rule, sleeve alone against SPY, as A2 was judged. (b) A slice rule
+  for a sleeve that would only ever be held beside SPY. Mix = 70% SPY + 30% sleeve B, reset at
+  each month-end. It passes when: the mix's Sharpe above cash is at least SPY's over the whole
+  window and no more than 0.075 below SPY's in each half (the frozen 0.25 times the 30% share);
+  and the mix's worst fall is no deeper than that of 70% SPY + 30% cash. Return given up
+  against SPY is reported and flagged past 2 points. A pass reads "as a 30% slice next to SPY
+  it did better than holding that 30% in cash, in this history". Since a mix with cash has
+  SPY's Sharpe by construction, the first part asks whether the sleeve added anything beyond
+  simply holding less stock.
+- The slice rule is easier for this sleeve to pass than the frozen one; that is said plainly.
+  It is allowed only because it is chosen by Derek before any B number exists. Whichever rule
+  is not chosen is printed as description with no verdict, and neither is revisited after the
+  run. 70/30 is the size the plan gave the diversifier slot; no other split is printed.
+  Research expects the mix at 9% to 9.5% a year, Sharpe 0.55 to 0.62, worst fall 38% to 42%.
+- If Derek does not choose, the frozen rule (a) is the verdict. The run waits for his answer.
+
+**R23-1 (the R9-1 model among the 500 most-traded matched stocks): noise-only run allowed; expect a paper record, not a test.**
+- Design as research wrote it: test 41's forecasts unchanged; pool = the 500 matched stocks with
+  the highest 63-day median dollar volume (on the corrected dollar-volume basis) on each of test
+  41's 154 dates; measure = the 100 highest forecasts, equal weight, minus the pool's equal-weight
+  average over the next 21 days, before costs. The yardstick is the pool. Expected +0.20% a
+  period, expected t about 1.2 to 1.5.
+- The noise-only run (SD, SE and counts; average hidden; nothing logged) is free and may be
+  built. It must reuse the identity check against test 41's saved periods.
+- A counted test (test 44, p < 0.00117) only if 0.20% / SE is 2.5 or more. The measure may not
+  change between the noise run and a test. Even then: the pool is a subset of rows whose overall
+  result is already known to be positive, so a pass would not be independent evidence and
+  would lead to a paper book, never to money.
+- Otherwise a paper record beside the main R9-1 record, flagged if the live average is below
+  -0.40% a period at 12 periods. **"Not flagged" is not a pass.** With live swings near 1.8% a
+  period, 12 periods cannot tell +0.20% from zero (a strategy with no edge stays unflagged about
+  four times in five), and showing +0.20% at two standard errors would take about 27 years. So
+  this record can warn, but it cannot prove the large-company version by itself. No book is
+  designed from it without a new written plan.
+
+**R19-1 spread estimate: confirmed, with two additions.**
+- Estimator: EDGE (Ardia, Guidotti and Kroencke 2024) through the authors' `bidask` package,
+  over the previous 63 trading days of adjusted open, high, low and close, at least 21 traded
+  days, absolute value. Round trip = estimated spread + 0.10%, never under 0.25%. A stock with
+  no estimate is not bought. The fallback estimator is used only if the package cannot be
+  installed, and which one is in use is recorded before the first cost figure prints.
+- Addition 1: before real data, a made-up-data test must plant a known spread and recover it,
+  and show what removed frozen-price bars do to the estimate.
+- Addition 2: the first real-data check prints the median estimate by dollar-volume tenth
+  across the whole universe, costs only, no returns. Research's band stands for the liquid half
+  (about 0.05% to 0.20%; above 0.5% means it is misbehaving). In addition the estimate must
+  rise as dollar volume falls; if it does not, it is not measuring trading cost here and
+  nothing further runs on it.
+- A stock with no estimate also leaves the comparison pool, so picks are always compared with
+  names that could have been bought.
