@@ -17,7 +17,8 @@ Nightly order (after the close, on the machine that has the data):
     1. settle   fill last night's orders at today's open, value everything at today's close,
                 check the loss limits                                    (account.settle)
     2. packet   write runs/desk/packet.md and packet.json for tonight    (packet.build)
-    3. decide   the agent writes runs/desk/orders/<today>.json           (agent.decide)
+    3. book     the no-judgment candidates book takes its own orders       (book.nightly)
+    4. decide   the agent writes runs/desk/orders/<today>.json           (agent.decide)
 
 Orders are written before the outcome is known and are never edited afterwards: a file whose
 `decided_at` is not before the open it would fill at is refused. This is a forward paper record.

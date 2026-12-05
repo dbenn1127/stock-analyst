@@ -79,12 +79,41 @@ and the agent sees it in the next packet.
 - **Funds**: the broad and sector funds on the factory's list.
 - **Lookups**: tickers the agent asked about the night before.
 
+## How it is judged (testing lead's rule, record D1 in `testing/LEDGER.md`)
+
+The rule was written before the first order and does not change afterwards. In short:
+
+- **Three yardsticks, logged from day one.** SPY bought the day the account opens. The
+  **candidates book**: the same candidates held with no judgment (below). And SPY held at the
+  account's own daily share of stocks and funds, which shows what came from simply holding more or
+  less than 100%.
+- **Two measures.** The account against SPY after costs. And picking judgment: on nights a stock
+  is bought, the stocks bought against the eligible candidates passed over that night, each over the
+  next 21 trading days.
+- **Nothing is read as evidence before 6 months.** Reads at 12 and 24 months. The nightly note is
+  for watching, not for judging.
+- **Stop** if the account is more than 10 points behind SPY at a month-end from month 6, or behind
+  SPY with no picking edge at 12 months, or the loss halt trips twice in 12 months.
+- **Pass only at 24 months**, and a pass means "worth a small real-money pilot if Derek wants one",
+  never "proven". One account against SPY is one path; a few points either way is luck.
+- **One record.** A restart is a new record and raises the bar. Changes to the agent's
+  instructions, model, limits or feeds are written in the ledger before they take effect.
+
+### The candidates book
+
+A second paper account run by the same engine (`analyst/desk/book.py`, files in
+`runs/desk/candidates_book/`). Every 21st trading day it is set to equal weights in every stock
+candidate in that night's packet that could be bought, not counting names the agent asked to look
+up. Between resets, a name that leaves the list is sold into SPY and new names wait. With no
+candidates it holds SPY. It answers the question the SPY line can't: did the agent's choosing add
+anything to the list it was handed?
+
 ## What this record is, and is not
 
 It is a live paper record, started on a known date and never rewritten. It is not a backtest: Claude
 knows how past markets turned out, so its judgment can only be graded going forward. It spends no
-test. How it is judged against SPY, and after how long, is written by the testing lead in
-`testing/LEDGER.md` before the first order.
+test. Orders, packets and the account's files are pushed to the repository every night, so their
+time is stamped by something other than the laptop.
 
 ## Files in `runs/desk/`
 
@@ -94,7 +123,10 @@ test. How it is judged against SPY, and after how long, is written by the testin
 | `packet.md`, `packet.json` | What the agent was given tonight |
 | `orders/<date>.json` | The agent's orders, view and notes, with the model and the cost of the call |
 | `fills.csv` | Every order's outcome: filled, clipped or refused, with the reason |
-| `equity.csv` | One row a day: account value, cash, SPY bought on day one |
+| `equity.csv` | One row a day: account value, cash, the split between stocks, funds and SPY, and SPY bought on day one |
+| `holdings.csv` | Every holding's value at every close |
+| `packets/<date>.json` | A dated copy of every packet, never overwritten |
+| `candidates_book/` | The no-judgment yardstick account, same layout |
 | `account.json` | Cash and holdings as of the last day settled |
 | `candidates/*.csv` | Feeds from other parts of the system |
 | `HALT` | Exists while the loss limits are tripped |

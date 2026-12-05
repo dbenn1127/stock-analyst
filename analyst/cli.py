@@ -305,12 +305,11 @@ def _cmd_factory(s, a):
 
 def _cmd_desk(s, a):
     from analyst.data.panel import load_panel
-    from analyst.desk import account, agent, note, packet
+    from analyst.desk import account, agent, note, run
 
     if a.action == "nightly":
         panel = load_panel(s, verbose=False)
-        out = account.settle(s, panel)
-        pk = packet.build(s, panel)
+        out, pk = run.nightly(s, panel)
         print(note.write(s, pk, out))
         if a.submit:
             agent.decide(s, max_usd=a.max_usd)

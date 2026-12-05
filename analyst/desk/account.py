@@ -2,7 +2,9 @@
 
 Files in runs/desk/:
     account.json   cash, holdings, the last day settled, the halt state
-    equity.csv     one row per trading day: account value, cash, and SPY bought on day one
+    equity.csv     one row per trading day: account value, cash, the split between stocks, funds and
+                   the core fund, and SPY bought on day one
+    holdings.csv   every holding's value at every close (append-only)
     fills.csv      every order's outcome: filled, clipped (with why), or refused (with why)
     orders/<date>.json   the agent's orders, decided after that date's close
     HALT           exists while the loss limits are tripped; only Derek removes it (`desk resume`)
@@ -43,12 +45,14 @@ from analyst.factory import registry
 
 FILL_COLUMNS = ["date", "decision_date", "ticker", "side", "dollars", "pct_of_account", "cost", "status", "note",
                 "reason", "source", "by"]
-EQUITY_COLUMNS = ["date", "equity", "cash", "invested", "positions", "benchmark", "day_return", "benchmark_return"]
+EQUITY_COLUMNS = ["date", "equity", "cash", "invested", "stocks", "funds", "core", "positions", "benchmark",
+                  "day_return", "benchmark_return"]
+HOLDING_COLUMNS = ["date", "ticker", "kind", "value"]
 NEW_YORK = ZoneInfo("America/New_York")
 
 
 def folder(settings: dict) -> Path:
-    p = Path(settings["runs_dir"]) / "desk"
+    p = Path(settings["runs_dir"]) / "desk" / settings["desk"].get("book", "")   # a second book keeps its own folder
     (p / "orders").mkdir(parents=True, exist_ok=True)
     return p
 
@@ -73,7 +77,7 @@ def _append(path: Path, rows: list[dict], columns: list[str]) -> None:
 
 def read_table(settings: dict, name: str) -> pd.DataFrame:
     p = folder(settings) / f"{name}.csv"
-    cols = FILL_COLUMNS if name == "fills" else EQUITY_COLUMNS
+    cols = {"fills": FILL_COLUMNS, "holdings": HOLDING_COLUMNS}.get(name, EQUITY_COLUMNS)
     return pd.read_csv(p) if p.exists() else pd.DataFrame(columns=cols)
 
 
@@ -133,13 +137,17 @@ def tradable(settings: dict, panel, ticker: str, i: int) -> str:
     return ""
 
 
+def kind(settings: dict, panel, ticker: str) -> str:
+    """core (the uncapped fund), fund, or stock."""
+    if ticker == settings["desk"]["core"]:
+        return "core"
+    src = registry.resolve(settings, panel, ticker)
+    return "fund" if src in panel.assets.index and panel.assets.loc[src, "type"] == "etf" else "stock"
+
+
 def cap_for(settings: dict, panel, ticker: str) -> float:
     c = settings["desk"]
-    if ticker == c["core"]:
-        return 1.0
-    src = registry.resolve(settings, panel, ticker)
-    is_fund = src in panel.assets.index and panel.assets.loc[src, "type"] == "etf"
-    return c["max_fund_pct"] if is_fund else c["max_position_pct"]
+    return {"core": 1.0, "fund": c["max_fund_pct"], "stock": c["max_position_pct"]}[kind(settings, panel, ticker)]
 
 
 # --- checking an orders file ------------------------------------------------------------------
@@ -227,8 +235,9 @@ def start(settings: dict, panel) -> dict:
             "equity": float(c["account"]), "peak": float(c["account"]), "benchmark": float(c["account"]),
             "positions": {}, "events": [f"{day}: account opened with ${c['account']:,.0f} in cash"]}
     _append(folder(settings) / "equity.csv",
-            [{"date": day, "equity": acct["equity"], "cash": acct["cash"], "invested": 0.0, "positions": 0,
-              "benchmark": acct["benchmark"], "day_return": 0.0, "benchmark_return": 0.0}], EQUITY_COLUMNS)
+            [{"date": day, "equity": acct["equity"], "cash": acct["cash"], "invested": 0.0, "stocks": 0.0, "funds": 0.0,
+              "core": 0.0, "positions": 0, "benchmark": acct["benchmark"], "day_return": 0.0, "benchmark_return": 0.0}],
+            EQUITY_COLUMNS)
     _save(settings, acct)
     return acct
 
@@ -357,6 +366,9 @@ def _one_day(settings: dict, panel, acct: dict, i: int) -> list[dict]:
     b0, _, b1 = px(c["benchmark"])
     bench_ret = _ratio(b1, b0) - 1
     acct["benchmark"] *= 1 + bench_ret
+    held = [{"date": str(day.date()), "ticker": t, "kind": kind(settings, panel, t), "value": round(p["value"], 2)}
+            for t, p in pos.items()]
+    split = {k: sum(h["value"] for h in held if h["kind"] == k) for k in ("stock", "fund", "core")}
     invested = sum(p["value"] for p in pos.values())
     equity = acct["cash"] + invested
     day_ret = equity / equity_ref - 1
@@ -367,8 +379,10 @@ def _one_day(settings: dict, panel, acct: dict, i: int) -> list[dict]:
     _append(folder(settings) / "fills.csv", fills, FILL_COLUMNS)
     _append(folder(settings) / "equity.csv",
             [{"date": str(day.date()), "equity": round(equity, 2), "cash": round(acct["cash"], 2),
-              "invested": round(invested, 2), "positions": len(pos), "benchmark": round(acct["benchmark"], 2),
+              "invested": round(invested, 2), "stocks": round(split["stock"], 2), "funds": round(split["fund"], 2),
+              "core": round(split["core"], 2), "positions": len(pos), "benchmark": round(acct["benchmark"], 2),
               "day_return": round(day_ret, 6), "benchmark_return": round(bench_ret, 6)}], EQUITY_COLUMNS)
+    _append(folder(settings) / "holdings.csv", held, HOLDING_COLUMNS)
     why = ""
     if day_ret < -c["max_daily_loss"]:
         why = f"{day.date()}: the account lost {-day_ret:.1%} in one day (limit {c['max_daily_loss']:.0%})"

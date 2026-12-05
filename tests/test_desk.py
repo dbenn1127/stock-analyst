@@ -319,3 +319,100 @@ def test_a_trim_never_turns_into_a_buy(desk, panel):
     account.settle(desk, as_of(gap, k + 2))
     f = account.read_table(desk, "fills").iloc[-1]
     assert f["side"] == "none" and "already under the target" in f["note"]
+
+
+# --- what the testing lead asked for before the first order (ledger, record D1) ----------------
+
+def _feed(desk, names):
+    feeds = account.folder(desk) / "candidates"
+    feeds.mkdir(exist_ok=True)
+    pd.DataFrame([{"ticker": t, "source": "model top", "note": ""} for t in names]).to_csv(feeds / "model.csv", index=False)
+
+
+def _night(desk, panel, j, orders=None, **more):
+    from analyst.desk import run
+
+    d = panel.dates[j]
+    when = datetime(d.year, d.month, d.day, 23, 0, tzinfo=timezone.utc)
+    out, pk = run.nightly(desk, as_of(panel, j), now=when)
+    if orders is not None:
+        order(desk, panel, j, orders, **more)
+    return out, pk
+
+
+def test_the_candidates_book_holds_the_list_with_no_judgment(desk, panel):
+    from analyst.desk import book
+
+    k = len(panel.dates) - 40
+    b = book.book_settings(desk)
+    good = [t for t in panel.tickers if t.startswith("SYN") and not account.tradable(desk, panel, t, k)
+            and panel.close[t].iloc[k:].notna().all()][:5]
+    a, c, d, e, late = good
+    _feed(desk, [a, c, d, "XLK", "XSMKT3X"])                 # three stocks; a fund and a leveraged fund don't count
+    _night(desk, panel, k, [buy(a, 5)], lookups=[e])         # the agent buys one and asks about another
+    doc = account.load_orders(b, panel.dates[k])
+    assert doc["by"] == "engine: candidates book" and doc["eligible"] == sorted([a, c, d])
+    _, pk = _night(desk, panel, k + 1)
+    flags = {x["ticker"]: (x["eligible_stock"], x["lookup_only"]) for x in pk["candidates"]}
+    assert flags[e] == (False, True) and flags["XLK"] == (False, False) and flags[a] == (True, False)
+    acct = account.load(b)
+    assert sorted(acct["positions"]) == sorted([a, c, d])    # the agent's lookup never enters the book
+    worth = [p["value"] / acct["equity"] for p in acct["positions"].values()]
+    assert max(worth) - min(worth) < 0.03 and acct["cash"] < 0.002 * acct["equity"]      # equal thirds, no caps
+    assert account.load(desk)["positions"].keys() == {a}     # the desk's own account is separate
+    # a name leaves the list: sold at the next open into SPY; a new name waits for the reset
+    _feed(desk, [a, c, late])
+    _night(desk, panel, k + 1 + 1)
+    _night(desk, panel, k + 3)
+    acct = account.load(b)
+    assert sorted(acct["positions"]) == sorted([a, c, "SPY"])
+    assert acct["positions"]["SPY"]["value"] / acct["equity"] == pytest.approx(1 / 3, abs=0.05)
+    for j in range(k + 4, k + 21):
+        _night(desk, panel, j)
+    assert sorted(account.load(b)["positions"]) == sorted([a, c, "SPY"])
+    _night(desk, panel, k + 21)                              # the 21st trading day: reset on tonight's list
+    _night(desk, panel, k + 22)
+    acct = account.load(b)
+    assert sorted(acct["positions"]) == sorted([a, c, late]) and acct["next_reset"] == 42
+    worth = [p["value"] / acct["equity"] for p in acct["positions"].values()]
+    assert max(worth) - min(worth) < 0.03
+    assert not account.halt_path(b).exists()
+    eq = account.read_table(b, "equity")
+    assert len(eq) == 23 and eq["equity"].notna().all()
+    assert "candidates book" in note.write(desk, pk, {"days": 1})
+
+
+def test_with_no_candidates_the_book_is_spy(desk, panel):
+    from analyst.desk import book
+
+    k = len(panel.dates) - 30
+    b = book.book_settings(desk)
+    _night(desk, panel, k)
+    _night(desk, panel, k + 1)
+    _night(desk, panel, k + 2)
+    acct = account.load(b)
+    assert list(acct["positions"]) == ["SPY"] and acct["cash"] < 0.002 * acct["equity"]
+    fee = account.side_cost(desk, account.avg_dollar_volume(panel, "XSMKT", k))
+    spy = panel.close["XSMKT"].iloc[k + 2] / panel.open["XSMKT"].iloc[k + 1]
+    assert acct["equity"] == pytest.approx(desk["desk"]["account"] * spy / (1 + fee), rel=2e-3)
+
+
+def test_daily_holdings_split_and_dated_packets_are_kept(desk, panel):
+    k = len(panel.dates) - 30
+    _night(desk, panel, k, [buy(STOCK, 5), buy("XLK", 10), buy("SPY", 40)])
+    _, pk = _night(desk, panel, k + 1)
+    _night(desk, panel, k + 2)
+    h = account.read_table(desk, "holdings")
+    assert sorted(h[h["date"] == str(panel.dates[k + 1].date())]["kind"]) == ["core", "fund", "stock"]
+    assert len(h) == 6                                       # three holdings on each of two days
+    eq = account.read_table(desk, "equity").iloc[-1]
+    assert eq["stocks"] + eq["funds"] + eq["core"] == pytest.approx(eq["invested"], abs=0.05)
+    assert eq["stocks"] == pytest.approx(h[(h["kind"] == "stock")]["value"].iloc[-1])
+    folder = account.folder(desk) / "packets"
+    first = folder / f"{panel.dates[k + 1].date()}.json"
+    assert json.loads(first.read_text())["sha"] == pk["sha"]
+    # a rerun that saw something else is kept beside the first copy, never over it
+    order(desk, panel, k + 1, [])
+    again = packet.build(desk, as_of(panel, k + 2))
+    kept = sorted(p.name for p in folder.glob(f"{panel.dates[k + 2].date()}*.json"))
+    assert kept == sorted([f"{panel.dates[k + 2].date()}.json", f"{panel.dates[k + 2].date()}-{again['sha']}.json"])

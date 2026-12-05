@@ -40,6 +40,12 @@ def write(settings: dict, packet: dict, settled: dict) -> str:
                      f"{a['holdings']} holdings.")
         if settled.get("days", 0) > 1:
             lines.append(f"({settled['days']} trading days were settled in this run.)")
+    from analyst.desk import book
+
+    bk = account.read_table(book.book_settings(settings), "equity")
+    if len(bk) > 1:
+        lines.append(f"For comparison, the same candidates held with no judgment (the candidates book): "
+                     f"{_pct(bk['equity'].iloc[-1] / bk['equity'].iloc[0] - 1)} since the start.")
     if a["halted"]:
         lines += ["", f"**HALTED.** {a['halted'].splitlines()[0]}. Only sells are accepted until you run "
                       "`python -m analyst desk resume`."]

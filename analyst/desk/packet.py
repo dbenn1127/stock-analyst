@@ -163,7 +163,14 @@ def build(settings: dict, panel) -> dict:
         m = merged.setdefault(x["ticker"], {"ticker": x["ticker"], "sources": [], "notes": []})
         m["sources"].append(x["source"])
         m["notes"].append(x["note"])
-    candidates = [{**stats(settings, panel, t, i), "sources": m["sources"], "notes": m["notes"]} for t, m in merged.items()]
+    candidates = []
+    for t, m in merged.items():
+        row = {**stats(settings, panel, t, i), "sources": m["sources"], "notes": m["notes"]}
+        row["lookup_only"] = set(m["sources"]) == {"lookup"}        # there only because the agent asked
+        # what the system found without the agent, and could be bought tonight (the candidates book
+        # and the testing lead's pick measure use exactly this set)
+        row["eligible_stock"] = row.get("type") == "stock" and row["can_buy"] == "yes" and not row["lookup_only"]
+        candidates.append(row)
     funds = [stats(settings, panel, t, i) for t in settings["factory"]["registry_tickers"]]
     macro = {}
     if panel.macro is not None and len(panel.macro.columns):
@@ -194,6 +201,13 @@ def build(settings: dict, panel) -> dict:
     folder = account.folder(settings)
     (folder / "packet.json").write_text(json.dumps(packet, indent=1, sort_keys=True, default=str))
     (folder / "packet.md").write_text(markdown(packet))
+    # a dated copy that is never overwritten: what was known, and what could be bought, on each night
+    (folder / "packets").mkdir(exist_ok=True)
+    dated = folder / "packets" / f"{packet['date']}.json"
+    if dated.exists() and json.loads(dated.read_text()).get("sha") != packet["sha"]:
+        dated = folder / "packets" / f"{packet['date']}-{packet['sha']}.json"   # a rerun that saw something else
+    if not dated.exists():
+        dated.write_text(json.dumps(packet, indent=1, sort_keys=True, default=str))
     return packet
 
 
