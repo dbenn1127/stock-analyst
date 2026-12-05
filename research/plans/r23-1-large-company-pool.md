@@ -31,3 +31,9 @@ Test 41's results by year, the delay check, and all of test 43 (the size gap, 20
 ## What would make me drop it
 
 The SE-only run shows an SE above 0.25% (the measure is too noisy to learn anything in three years of paper), or the paper record is flagged.
+
+## As ruled by the testing lead (2026-12-04, 8:13 PM Central, before any run)
+
+- The noise-only run is allowed. A counted test is run only if 0.20% divided by the SE is 2.5 or more, on the same measure. Even a pass would not be independent of test 41, and it would lead to a paper book only.
+- **"Not flagged at 12 periods" is not a pass.** With live swings of about 1.8% a period, a strategy with no edge at all stays unflagged about four times in five, and showing +0.20% at two standard errors would take about 27 years. So the paper record can only catch a clear failure. No book is built from it without a new written plan. The line in the Gate section above about designing a book after an unflagged 12-period look is withdrawn.
+- The pool is ranked on the corrected dollar-volume basis (dollars as traded).
