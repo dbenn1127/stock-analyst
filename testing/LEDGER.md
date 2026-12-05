@@ -1893,3 +1893,9 @@ test and belongs to no test family. "Not flagged" is not a pass, and no real mon
 Development told me nothing on main can make today's forecasts yet (the code only forecasts
 period days before the holdout). The first decision day is the first trading day after the
 command is on Derek's machine and has run once.
+
+**Added the same evening, from research (afa3a89), accepted:** nothing from before the record's
+start is printed, including fit statistics, input rankings and forecasts for holdout dates; and
+the single holdout look uses, for each holdout year, only the model trained on data before that
+year. When the record goes live it is described to Derek as the model's record, with the
+test-43 book rebuildable from it, not as the book's own paper record.
