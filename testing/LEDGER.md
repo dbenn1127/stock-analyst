@@ -1808,3 +1808,24 @@ python -m pip install bidask && systemd-inhibit --what=sleep:idle:handle-lid-swi
 --why="free checks" sh -c 'python -m analyst wide --pool-se; python -m analyst spread-check;
 python -m analyst volume-check --less-traded'`. None of them computes a strategy result or
 spends a test. I read the spread check before the data rules, as ruled.
+
+### 2026-12-04 (evening) · R19-1: how R9-1's code is reused for the other half · PROPOSAL ACCEPTED BEFORE ANY CHANGE
+Development proposed, before touching anything: one optional `pool` argument on the three
+functions in `wide.py` that pick a day's members, defaulting to today's liquid half; a new
+file and command for R19-1 (`wide-small --se-only`, name `r19_1_small`, no logged path yet);
+R9-1's inputs, settings and walk-forward reused as they are. Accepted, with these conditions:
+
+- With `pool` left out the code path is the present one. A repository test shows each of the
+  three functions gives the same output with `pool` left out as with the liquid half passed
+  in, and that forecasts on made-up data are identical before and after the change.
+- No extra run is asked of Derek for this. Every use of test 41's forecasts (the book, the
+  large-company pool, any later record) already stops unless they match test 41's saved
+  periods, so a change that altered them could not go unnoticed.
+- Tests on made-up data for the new file: the pool uses nothing after the day; funds, unmatched
+  names and names with no spread estimate are out of training rows, buckets and periods; the
+  average appears in nothing printed, saved or returned; a dropped input family stops the run.
+- The pool's level and the liquid half's level beside it use the same filters (matched stocks
+  with a spread estimate) and untrimmed returns, so the two are like for like.
+- The matched check is R9-1's own, run inside this half.
+- Derek is not sent the noise-run command until the spread check and the data rules for this
+  half have been read and hold.
