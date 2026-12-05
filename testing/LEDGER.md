@@ -1967,3 +1967,24 @@ unbroken coverage. A refresh step that stops with an error, or cannot read more 
 of its requests, marks the night stale. When a new quarterly table is fetched, that quarter's
 nightly rows give way to the table's, and each decision file says where the tables end. On
 decision day D the model uses filings dated through D-1, as in the test.
+
+### 2026-12-05 · Sleeve B: Derek chose the slice rule · FIXED BEFORE THE RUN
+Derek answered the card on 2026-12-04 at 10:48 PM Central, before any sleeve B number exists:
+the trend-following sleeve is judged **as a 30% slice next to SPY**. The verdict is the slice
+rule as written above: 70% SPY + 30% sleeve B, reset monthly, passes if its Sharpe above cash
+is at least SPY's over the whole window, at least SPY's less 0.075 in each half, and its worst
+fall is no deeper than 70% SPY + 30% cash; return given up is flagged past 2 points a year.
+The stand-alone rule's figures are printed as description only. I said when asking that this
+rule is the easier of the two to pass; research expects a pass about 40 to 45 times in 100.
+A pass reads "consistent with published evidence", never proven, and it is one run.
+
+Development sets the one constant (`VERDICT = "slice"`) in a commit that changes that line
+only; I check the diff; then Derek gets `python -m analyst sleeve-b --log`.
+
+### 2026-12-05 · Paper desk (D1): who writes the orders · RECORDED, NOT STARTED
+Per the factory thread: Derek chose that Claude decides nightly on his laptop (one call a
+night through the API, the model named in the settings), and merged PR 35. The record starts
+the first night `factory.sh` runs with the spending limit set; the date of the first order
+goes here when it appears on main. An open fix (PR 36) only makes a missing package or a
+rejected setting end in a plain message and a hold; it changes no instruction, model, limit
+or feed, so it is not a change to the record.
