@@ -1829,3 +1829,24 @@ R9-1's inputs, settings and walk-forward reused as they are. Accepted, with thes
 - The matched check is R9-1's own, run inside this half.
 - Derek is not sent the noise-run command until the spread check and the data rules for this
   half have been read and hold.
+
+### 2026-12-04 (evening) · R19-1 noise run's code reviewed (7c91906) · ACCEPTED · HELD UNTIL THE TWO CHECKS BEFORE IT ARE READ
+Development built `python -m analyst wide-small --se-only` (`analyst/widesmall.py`; there is no
+logged path). I read the change to `wide.py` and the new file, and ran the tests (9 pass).
+
+- `wide.py`: the three functions that pick a day's members take an optional pool; left out,
+  the line is the liquid half as before. A repository test shows the outputs are identical
+  either way, and development compared forecasts, spreads and folds on a made-up market before
+  and after the change: identical. Test 41's own path is unchanged.
+- The pool, model, measure, cost drag, gate and low-end check are as frozen in the plan. The
+  pool on a day uses that day's universe, dollar volume and spread estimate only; the tests
+  truncate and scramble later data and the pool does not move.
+- Only periods, SD, SE, costs, counts and the pool's level leave the function. The measure's
+  average, its t and every single period's value appear in nothing printed, saved or returned.
+- Accepted choices: the level chains open to open so periods compound with nothing left out
+  (a name with no closing open gets its last price with the delisting rule); the first period
+  has no cost drag; a name sold with no estimate that day is costed at its estimate from the
+  period before; spread estimates are kept on disk for a second run.
+
+Not sent to Derek yet. The order ruled above holds: the spread check is read first, then the
+data rules for this half, and only if both hold does he get this command.
