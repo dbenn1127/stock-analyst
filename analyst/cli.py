@@ -211,6 +211,11 @@ def _cmd_costcheck(s, a):
     diagnostics.run_costcheck(s, a.file, a.top, a.window)
 
 
+def _cmd_sleeve_vol(s, a):
+    from analyst import sleeve_vol
+    sleeve_vol.run(s, log=a.log, note=a.note)
+
+
 def _cmd_listing_check(s, a):
     from analyst.data import listingcheck
     listingcheck.run(s)
@@ -459,6 +464,12 @@ def main(argv=None) -> None:
     p.add_argument("--rows", action="store_true", help="row counts per year in the Cboe files; no returns")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_sleeve_a2)
+
+    p = sub.add_parser("sleeve-vol", help="sleeve A and R23-2: SPY sized by its own volatility (ceilings 100% and 150%), "
+                                          "both run and logged together")
+    p.add_argument("--log", action="store_true", help="run both trials and record each once; refuses a second run")
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=_cmd_sleeve_vol)
 
     p = sub.add_parser("cboe-check", help="do Cboe's free history files cover the PUT and BXM indexes? (three requests, no key)")
     p.add_argument("--symbols", default="", help="index symbols, comma-separated (default VIX,PUT,BXM)")
