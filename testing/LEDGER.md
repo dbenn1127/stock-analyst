@@ -1518,3 +1518,66 @@ command. Development's five choices are accepted (equal fifths after fees so it 
 month-ends from the trading calendar; starts in cash on the December 2005 signals with the
 first day outside the measure; refuses if a fund is missing or thin; the mix's monthly resets
 are not charged, for the cash mix as well).
+
+### 2026-12-04 (evening) · R23-1 noise-only run's code reviewed (f00dfe0) · CLEARED TO RUN ONCE, NO TEST SPENT
+Development built `python -m analyst wide --pool-se` (`analyst/widepool.py`). I read the code
+and ran its tests (10 pass in `tests/test_widebook.py`, two of them new). It is as ruled:
+
+- Test 41's forecasts, refitted with the noise run's setup, and the run stops unless its G1
+  spread matches test 41's saved periods (same dates, average within 0.02%, correlation 0.99).
+- Pool: the 500 names with the highest median dollar volume (dollars as traded) over the 63
+  trading days ending on the period day, among that day's forecast rows that are SEC-matched
+  stocks. Nothing after the day is used; the test reverses later data and the pool is unchanged.
+- Measure: the 100 highest forecasts in the pool, equal weight, less the pool's equal-weight
+  average over the next 21 trading days, before costs. The returns are test 41's labels (tails
+  trimmed the same way), so this is the measure research's +0.20% was written on.
+- Only periods, SD, SE and counts are printed, saved or returned. The average is computed
+  nowhere outside the noise figures, and the test checks it appears in no output. Nothing is
+  logged.
+
+Development's four choices, ruled before the run:
+1. A name needs 47 traded days of the 63 to be ranked. Accepted (the panel's own rule).
+2. A name with no 21-day return is left out of both averages and counted. Accepted. A stock
+   that stops trading still has a return here (last price carried, with the distress cut), so
+   these should be rare. If more than 2 in 100 of the top group lack a return in any year,
+   development tells me before the figure is read.
+3. A period day without a full 500 is not measured. Accepted; if more than 8 of the 154 are
+   unmeasured the SE is not read and research is told.
+4. Ties keep row order. Accepted.
+
+How the one figure is read, unchanged: 0.20% divided by the SE of 2.5 or more allows a counted
+test (test 44, p < 0.00117, same measure, not independent of test 41, paper book only); an SE
+above 0.25% drops the idea; anything else is a paper record that can warn and cannot prove.
+
+Command for Derek: `cd ~/Projects/stock-analyst && git pull && systemd-inhibit
+--what=sleep:idle:handle-lid-switch --why="pool noise run" python -m analyst wide --pool-se`
+
+### 2026-12-04 (evening) · Paper desk (D1): day-one logging checked (f7da437, PR 35) · MATCHES THE RULE; NOT STARTED
+The factory thread built what the D1 rule needs kept from the first day. I read the diff
+against 0eb445f and ran `tests/test_desk.py` (16 pass).
+
+- A dated copy of every packet, never overwritten (a rerun that saw something different is kept
+  beside it), and each orders file names the packet it was given. Each candidate carries its
+  sources, whether it could be bought, whether it is there only by the agent's look-up, and
+  `eligible_stock` (a stock, buyable that night, not a look-up). The candidates book and M2
+  both use that one field.
+- `holdings.csv`: every holding's value at every close. `equity.csv` now splits the account
+  into stocks, funds, the core fund and cash.
+- The candidates book runs on the same engine and costs, as written in the rule above.
+- Orders and packets are pushed with the nightly results.
+- A run made after the next open has passed places nothing, for the agent and the book alike.
+
+Two choices by the factory thread, accepted before the start: a reset missed because the
+machine was off happens the next night it runs, and later resets stay on the original 21-day
+grid; idle cash above 0.1% of the book goes into SPY.
+
+Fixed now so it cannot be chosen later: yardstick 3 is, for each day, SPY's return times the
+share of the account that was not in cash at the previous close (stocks, funds and the core
+fund together), with the rest earning what the account's cash earned that day.
+
+Not built yet: the commands that compute M2 and the month-end stop check. Both need only the
+dated packets, orders, fills and prices, and their definitions are fixed above, so they are
+not needed before the start. They are needed before month 6, and they are built and tested on
+made-up data before any real figure from the record is looked at.
+
+The record has not started. The start date goes here when Derek picks it.
