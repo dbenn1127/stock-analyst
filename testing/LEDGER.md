@@ -1689,3 +1689,20 @@ development reruns them. No return is involved in any of them.
 The thresholds are the liquid half's, kept on purpose: I have no figure for this half and will
 not pick one after seeing it. If C or F is missed in any year, nothing is run on returns; the
 years and tickers come to me and I rule on a written exclusion before any noise run is read.
+
+### 2026-12-04 (evening) · Spread check: the allowance for extra swing is 0.08, not 0.06 · RULED BEFORE ANY REAL RUN
+Development showed on made-up trades that my tightened reading sat exactly on the line: with no
+gap at all, the least-traded fifth reads above the most-traded fifth by about 0.06 times its
+extra swing, so an allowance of exactly 0.06 says "yes" or "no" by chance (about half the time
+in each third). With an allowance of 0.08 times the extra swing, a no-gap market says "yes" in
+a third 0% to 4% of the time at 200 names a cell and never at 1,000, and never in all three.
+
+So the reading in each third is: the least-traded fifth's median estimate is above the
+most-traded fifth's by more than **0.08 times the difference in their median swings** (no
+allowance when the least-traded fifth is the calmer one). The blank reading printed beside each
+tenth stays at 0.06 times the swing; that is a description. The price of the margin is small:
+for cells half a percentage point apart in daily swing it asks for 0.04% of extra gap.
+
+My error: I asked for a test case that the rule as I wrote it could not pass reliably, and
+development measured that before building on it. Nothing has been run on real data. This
+closes how the check is read.
