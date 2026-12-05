@@ -125,10 +125,12 @@ def fetch(settings: dict, since: str = "2004-01-01") -> pd.DataFrame:
     print(f"About {(len(tickers_of) + 0.2 * new) / 8 / 60:.0f} min at 8 requests a second.")
 
     rows = [] if existing is None else existing.drop(columns=["ticker"], errors="ignore").to_dict("records")
+    failed = 0
     try:
         for i, (cik, _) in enumerate(tickers_of.items(), 1):
             r = http.get(session, SUBMISSIONS_URL.format(cik=cik), headers=headers, limiter=limiter, quiet=True)
             if r.status_code != 200:
+                failed += 1
                 continue
             data = r.json()
             filings = data.get("filings", {})
@@ -147,6 +149,9 @@ def fetch(settings: dict, since: str = "2004-01-01") -> pd.DataFrame:
     finally:
         out = _save(settings, rows, tickers_of)
     _report(out, tickers_of, stocks)
+    if failed:
+        print(f"{failed:,} of {len(tickers_of):,} companies could not be read this time; they keep what was stored before.")
+    out.attrs.update(companies=len(tickers_of), failed=failed)  # read by the live-input refresh (analyst/data/liveinputs.py)
     return out
 
 

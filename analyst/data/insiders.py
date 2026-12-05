@@ -214,10 +214,16 @@ def bad_dates(buys: pd.DataFrame) -> pd.Series:
 
 
 def load(settings: dict) -> pd.DataFrame | None:
+    """The stored purchases: the quarterly tables', plus, once nightly Form 4 files exist, the ones
+    filed after the tables' last quarter (insiders_live.py; same rules, read as they are filed, so
+    a live forecast knows the same insider buying the tested model knew). Every earlier day's
+    inputs are unchanged by the added rows: they only look back."""
     df = store.load(_path(settings))
     if df is None:
         return None
-    return df[~bad_dates(df)].reset_index(drop=True)
+    from analyst.data import insiders_live
+
+    return insiders_live.extend(settings, df[~bad_dates(df)]).reset_index(drop=True)
 
 
 def routine_flags(buys: pd.DataFrame) -> pd.Series:

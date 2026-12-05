@@ -223,13 +223,15 @@ def company_rows(facts: dict) -> list[dict]:
 
 
 # --- download and parse -------------------------------------------------------------------------
-def fetch(settings: dict) -> pd.DataFrame:
+def fetch(settings: dict, refresh: bool = False) -> pd.DataFrame:
+    """Download the bulk file (once, or again with `refresh`: the SEC rebuilds it every night) and
+    re-read every company. The old download stays in place until the new one is complete."""
     agent = (settings.get("sec") or {}).get("user_agent", "").strip()
     if not agent or "@" not in agent:
         raise SystemExit("Set sec.user_agent in config/settings.yaml to your name and email (the SEC requires it).")
     zpath, out_path = _paths(settings)
     zpath.parent.mkdir(parents=True, exist_ok=True)
-    if not zpath.exists():
+    if refresh or not zpath.exists():
         print("Downloading companyfacts.zip from the SEC (about 1-1.5 GB)...")
         tmp = zpath.with_suffix(".part")
         with requests.get(URL, headers={"User-Agent": agent}, stream=True, timeout=120) as r:
@@ -292,10 +294,11 @@ def ticker_ciks(panel, sec_current: dict[str, str] | None, links: pd.DataFrame |
     return out
 
 
-def sec_current_map(settings: dict) -> dict[str, str]:
-    """Today's SEC ticker -> CIK list (cached next to the facts)."""
+def sec_current_map(settings: dict, refresh: bool = False) -> dict[str, str]:
+    """Today's SEC ticker -> CIK list (cached next to the facts; `refresh` fetches it again, so
+    companies listed since the first fetch get their id)."""
     path = Path(settings["data_dir"]) / "raw" / "reference" / "sec_tickers"
-    df = store.load(path)
+    df = None if refresh else store.load(path)
     if df is None:
         from analyst.data.sectors import TICKERS_URL
         agent = (settings.get("sec") or {}).get("user_agent", "")

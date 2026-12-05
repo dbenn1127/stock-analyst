@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -30,13 +31,21 @@ def save(obj: pd.DataFrame | pd.Series, stem: str | Path) -> Path:
     stem = Path(stem)
     stem.parent.mkdir(parents=True, exist_ok=True)
     parquet, pkl = _paths(stem)
-    if HAS_PARQUET:
-        frame = obj.to_frame(_SERIES_COL) if isinstance(obj, pd.Series) else obj
-        frame.columns = [str(c) for c in frame.columns]
-        frame.to_parquet(parquet)
-        return parquet
-    obj.to_pickle(pkl)
-    return pkl
+    # written beside the target, then moved over it in one step: a run that stops half-way
+    # (power, a full disk, Ctrl-C) leaves the old file whole instead of a cut-off one
+    path = parquet if HAS_PARQUET else pkl
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        if HAS_PARQUET:
+            frame = obj.to_frame(_SERIES_COL) if isinstance(obj, pd.Series) else obj
+            frame.columns = [str(c) for c in frame.columns]
+            frame.to_parquet(tmp)
+        else:
+            obj.to_pickle(tmp)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return path
 
 
 def load(stem: str | Path) -> pd.DataFrame | pd.Series | None:

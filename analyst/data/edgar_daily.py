@@ -188,13 +188,17 @@ def fetch_day(settings: dict, day: str | None = None) -> dict:
     by_cik = {}
     for t, c in tick.items():
         by_cik.setdefault(c, t)
-    buys, eights, notices = [], [], []
+    from analyst.data import insiders_live
+
+    buys, eights, notices, tx, unread = [], [], [], [], 0
     for i, row in enumerate(idx.itertuples(), 1):
         resp = http.get(session, ARCHIVE + row.filename, headers=headers, limiter=limiter, quiet=True)
         if resp.status_code != 200:
+            unread += row.form == "4"
             continue
         if row.form == "4":
             buys += parse_form4(resp.text)
+            tx += insiders_live.parse(resp.text, insiders_live.listed_day(row.date, d))  # one row per transaction, for the model
         elif row.form != "8-K":
             n = parse_notice(resp.text)
             if n:
@@ -212,6 +216,9 @@ def fetch_day(settings: dict, day: str | None = None) -> dict:
     n = pd.DataFrame(notices, columns=NOTICE_COLUMNS)
     n["ticker"] = n["cik"].map(by_cik).fillna("")
     stamp = f"{d:%Y-%m-%d}"
+    if unread <= insiders_live.MAX_FAILED * max(1, int((idx["form"] == "4").sum())):  # only a completely read day
+        insiders_live.save_day(settings, d, tx)
+        insiders_live.merge(settings)
     n.to_parquet(_root(settings, "notices_live") / f"{stamp}.parquet", index=False)
     b.to_parquet(_root(settings, "form4_live") / f"{stamp}.parquet", index=False)
     e.drop(columns="press").to_parquet(_root(settings, "filings_8k_live") / f"{stamp}.parquet", index=False)

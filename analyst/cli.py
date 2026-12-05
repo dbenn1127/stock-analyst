@@ -10,6 +10,8 @@
     fetch-xbrl            company financials as first filed (free, SEC XBRL): profitability, accruals, shares
     news ACTION           live news read by Claude, shadow only: fetch, score, collect, compare, compare-report
     edgar-daily           tonight's Form 4 purchases and 8-Ks (with earnings press releases) from EDGAR
+    refresh-inputs        bring the R9-1 model's SEC inputs up to date: insider filings, 8-Ks, financial statements (free, no key)
+    insider-check         do the quarterly insider tables and the nightly Form 4 files agree? (no returns)
     events ACTION         live fast-event log (news, 8-Ks, insider buys): update, report [--month YYYY-MM]
     news-probe            how far back EODHD news goes, for current and delisted stocks (diagnostic)
     build                 rebuild the panel from raw files
@@ -244,6 +246,16 @@ def _cmd_sleeve_a2(s, a):
 def _cmd_cboe_check(s, a):
     from analyst.data import cboe
     cboe.check(s, [t.strip().upper() for t in a.symbols.split(",") if t.strip()] or None)
+
+
+def _cmd_refresh_inputs(s, a):
+    from analyst.data import liveinputs
+    liveinputs.run(s, fill=a.fill, insiders_only=a.insiders)
+
+
+def _cmd_insider_check(s, a):
+    from analyst.data import insiders_live
+    insiders_live.check(s)
 
 
 def _cmd_volume_check(s, a):
@@ -517,6 +529,23 @@ def main(argv=None) -> None:
     p.add_argument("--less-traded", action="store_true",
                    help="the data rules A to F restated for the less-traded half of the universe (R19-1); no returns, nothing logged")
     p.set_defaults(fn=_cmd_volume_check)
+
+    sec_note = ("Free: no key is needed. The SEC asks only for a name and email in the request header, read from "
+                "sec.user_agent in your local config/settings.yaml (never put in project files or sent anywhere else).")
+    p = sub.add_parser("refresh-inputs", description="Bring the R9-1 model's SEC inputs up to date before a live "
+                       "forecast: insider filings since the last quarterly table, 8-Ks and financial statements, "
+                       "then print each input family's latest date. " + sec_note,
+                       help="R9-1 forward record: refresh insider filings, 8-Ks and financial statements (free, no key)")
+    p.add_argument("--fill", action="store_true",
+                   help="one time, about 5 hours: read every day's Form 4s since the start of the last quarter the "
+                        "quarterly tables cover (can be stopped and started again)")
+    p.add_argument("--insiders", action="store_true", help="only top up the Form 4 days not read yet (a few minutes a day)")
+    p.set_defaults(fn=_cmd_refresh_inputs)
+    sub.add_parser("insider-check", description="Compare the quarterly insider tables with the nightly Form 4 files over "
+                   "the days both cover, and count the stock-days where the model's insider inputs would differ. "
+                   "Reads no returns and logs nothing. " + sec_note,
+                   help="R9-1 forward record: do the two insider sources agree? (no returns, nothing logged)"
+                   ).set_defaults(fn=_cmd_insider_check)
 
     p = sub.add_parser("wide", help="R9-1: one tree model on insider, filing, financial and price information")
     p.add_argument("--se-only", action="store_true", help="print only the noise level (periods, SD, SE); hide the result")
