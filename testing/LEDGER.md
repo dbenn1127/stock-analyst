@@ -1899,3 +1899,31 @@ start is printed, including fit statistics, input rankings and forecasts for hol
 the single holdout look uses, for each holdout year, only the model trained on data before that
 year. When the record goes live it is described to Derek as the model's record, with the
 test-43 book rebuildable from it, not as the book's own paper record.
+
+### 2026-12-04 (evening) · R9-1's forward record cannot start on stale inputs · INPUT REFRESH RULED BEFORE ANYTHING IS BUILT
+Development found, before writing any code, that on a live day the model's inputs would be out
+of date: insider purchases come only from the SEC's quarterly tables (weeks to months late),
+8-K filings are fetched only by hand, and the company financials file was downloaded once.
+Prices are current. In the backtest the model knew every filing up to the day before. A live
+record fed stale inputs would not be a record of the model that passed test 41.
+
+Ruled, all before any build or figure:
+1. **Insiders:** the quarterly tables as now, plus the nightly Form 4 files for the days after
+   the last quarterly table, under the same R8-1 rules, with a one-time fill of the gap.
+2. **8-K filings and company financials:** refreshed on each decision night before forecasts
+   are made.
+3. **Each decision file records every family's latest date after the refresh.** Rule 5 of the
+   forward record (a family more than 5 trading days behind marks the period "inputs stale")
+   is read on those dates.
+4. **An agreement check before the record starts**, with no returns in it: over a stretch that
+   both insider sources cover (at least one full quarter), at least 95 in 100 of the purchases
+   in the quarterly tables are also in the nightly files with the same company, insider, date
+   and size, and the nightly files hold no more than 5 in 100 that the tables lack. The model's
+   insider inputs built from each source are compared on the same stretch and the share of
+   stock-days where they differ is printed. A miss comes to me with the differences; the record
+   does not start until it is settled.
+5. **The first decision day** is the first trading day after the fill, the agreement check and
+   one refresh have all run on Derek's machine. Nothing is recorded before that.
+
+Research writes the refresh into the plan's forward-record section so it is frozen in one
+place. This is a new delivery of the same data, not a new input.
