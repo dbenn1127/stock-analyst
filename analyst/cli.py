@@ -247,6 +247,10 @@ def _cmd_cboe_check(s, a):
 
 
 def _cmd_volume_check(s, a):
+    if a.less_traded:
+        from analyst.data import lesstraded
+        lesstraded.run(s)
+        return
     from analyst.data import volumecheck
     volumecheck.run(s, tickers=[t.strip() for t in a.tickers.split(",") if t.strip()])
 
@@ -502,6 +506,8 @@ def main(argv=None) -> None:
 
     p = sub.add_parser("volume-check", help="dollar volume: level tests, old against new, timelines of the raw numbers (free diagnostic)")
     p.add_argument("--tickers", default="", help="extra tickers to print a year-by-year timeline for, comma-separated")
+    p.add_argument("--less-traded", action="store_true",
+                   help="the data rules A to F restated for the less-traded half of the universe (R19-1); no returns, nothing logged")
     p.set_defaults(fn=_cmd_volume_check)
 
     p = sub.add_parser("wide", help="R9-1: one tree model on insider, filing, financial and price information")
