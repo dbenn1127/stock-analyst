@@ -20,8 +20,9 @@ Fixed in research/rounds/round-21.md before any R19-1 run, with the testing lead
   daily swing and that blank reading; a two-way table of dollar-volume fifths by daily-swing
   thirds says whether the estimate sees gaps beyond volatility. If, within every third, the
   least-traded fifth reads above the most-traded fifth by more than the allowance for its extra
-  swing (0.06 x how much more its typical name swings a day than the most-traded fifth's; nothing
-  if it swings less), it is used as written; otherwise it is an upper limit set mostly by
+  swing (0.08 x how much more its typical name swings a day than the most-traded fifth's; nothing
+  if it swings less; 0.08 and not the blank reading's 0.06, which would sit on the line and say
+  yes by chance), it is used as written; otherwise it is an upper limit set mostly by
   volatility: usable as a cost because it overstates, not used to rank or choose stocks by cost.
   The 0.05% to 0.20% band is description only; the 0.5% alarm stays.
 
@@ -41,6 +42,8 @@ ALARM = 0.0050            # above this on the liquid half the estimator is misbe
 START = "2009-01-01"
 EVERY = 21                # the check looks at every 21st trading day
 BLANK = 0.06              # with no gap at all the estimate reads about this share of the daily swing (tests/test_spread.py measures it)
+ALLOW = 0.08              # the two-way reading's allowance, per unit of extra daily swing: the blank reading plus a margin, so
+                          # that with no gap at all a third doesn't say yes by chance (the testing lead's ruling)
 BEYOND = "seeing gaps beyond volatility, used as written"
 LIMIT = ("an upper limit set mostly by volatility: usable as a cost because it overstates; not used to rank or "
          "choose stocks by cost")
@@ -99,7 +102,7 @@ def two_way(rows: pd.DataFrame) -> dict:
     it, and the reading. `rows` has di, dollar volume, swing and spread.
 
     The reading, third by third: the least-traded fifth's median must be above the most-traded
-    fifth's by more than the allowance, BLANK x how much more the least-traded cell's median name
+    fifth's by more than the allowance, ALLOW x how much more the least-traded cell's median name
     swings a day (inside a third the two cells need not swing alike, and the top third has no
     upper end). All three thirds must say yes."""
     r = rows[["di", "dollar volume", "swing", "spread"]].copy()
@@ -115,7 +118,7 @@ def two_way(rows: pd.DataFrame) -> dict:
     for third in (1, 2, 3):
         low, high = _cell(table, 1, third), _cell(table, 5, third)
         extra = _cell(swing, 1, third) - _cell(swing, 5, third)        # the least-traded fifth's swing above the most-traded's
-        allowance[third] = BLANK * max(0.0, extra) if np.isfinite(extra) else np.nan
+        allowance[third] = ALLOW * max(0.0, extra) if np.isfinite(extra) else np.nan
         above[third] = low - high
         by_third[third] = bool(np.isfinite(above[third]) and np.isfinite(allowance[third])
                                and above[third] > allowance[third])
@@ -237,7 +240,7 @@ def check(settings: dict) -> dict:
         f"- Does the median rise as volume falls, tenth by tenth: {'yes' if rises else 'NO'}"
         + (f" (out of order at tenth {', '.join(map(str, out_of_order))})" if out_of_order else "") + ".",
         f"- Is it seeing gaps or just price swing? Within stocks of similar daily swing, does the least-traded "
-        f"fifth read above the most-traded fifth by more than its extra swing explains (the allowance, {BLANK:g} x "
+        f"fifth read above the most-traded fifth by more than its extra swing explains (the allowance, {ALLOW:g} x "
         f"how much more its typical name swings a day): "
         + "; ".join(f"{thirds[k]} {'yes' if v else 'NO'} (above by {two['above'][k]:.3%}, allowance "
                     f"{two['allowance'][k]:.3%})" for k, v in two["by_third"].items())
