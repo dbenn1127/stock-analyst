@@ -1850,3 +1850,46 @@ logged path). I read the change to `wide.py` and the new file, and ran the tests
 
 Not sent to Derek yet. The order ruled above holds: the spread check is read first, then the
 data rules for this half, and only if both hold does he get this command.
+
+### 2026-12-04 (evening) · R9-1's forward paper record: the rules it starts under · WRITTEN BEFORE IT IS BUILT
+Research wrote the record's purpose and flags before test 43 (`research/plans/r9-1-wide-model.md`,
+"Forward paper record"): each 21 trading days the live G1 measure is recorded; it is flagged if
+its average is below -0.25% after 12 periods, -0.05% after 24, or 0.00% after 36; looks happen
+only at those points; it cannot re-prove the edge, only catch a model that has stopped working.
+Those stand. Nothing records it yet, so these are the rules development builds to. It spends no
+test and belongs to no test family. "Not flagged" is not a pass, and no real money rests on it.
+
+1. **Which model.** The model exactly as tested: the yearly walk-forward carried on. Forecasts
+   in a calendar year come from the model fitted on rows up to the end of the year before, with
+   the same purge and embargo, the same inputs and settings, refitted each January. The fitted
+   model is saved and its fingerprint is written with every period's forecasts.
+2. **The holdout.** Carrying the walk-forward on means the 2026 model is trained on returns
+   from December 2024 to 2025, which are inside the locked holdout. That is training, not
+   looking: the one holdout look will need those same yearly models. It is allowed on one
+   condition, enforced by a test: the forward command prints, saves and returns no return-based
+   figure for any day before the record's first decision day. No fold scores, no period
+   figures, no averages from the holdout window. The holdout look itself stays unspent.
+3. **Forecasts are stamped before the outcome.** On a decision day the command writes that
+   day's forecasts, the liquid half, the buckets and the top group to a dated file that is never
+   overwritten, with the time it was written, and the file is pushed to the repository with the
+   nightly results. A file written after the next open is not used. The measure is later
+   computed from the saved file, never from a refit.
+4. **Schedule.** Every 21st trading day from the first decision day. If the machine was off,
+   the decision moves to the next night it runs, up to 5 trading days late, and later decisions
+   stay on the original grid; later than that, the period is skipped and counted as skipped.
+5. **Stale inputs.** With each period's forecasts the command writes the latest date in each
+   input family's data. If any family is more than 5 trading days behind, the period is marked
+   "inputs stale" that night, before any outcome, and is left out of the scheduled looks.
+6. **What is measured, 21 trading days later.** The G1 measure exactly as test 41 defined it
+   (top fifth of each volatility-by-sector bucket less the bucket average, before costs). Beside
+   it: the R23-1 measure (top 100 of the 500 most-traded matched stocks less those 500), flagged
+   below -0.40% at 12 periods; the liquid half, the 500 and SPY over the same days. The test-43
+   book is not run live now; it can be rebuilt later from the saved forecasts and prices.
+7. **Same code path.** A repository test shows that, for a day inside the tested window, the
+   forward command's forecast equals the walk-forward forecast test 41 used.
+8. **One record.** Any change to the model, inputs or rules ends this record with its figures
+   written here, and starts a new one from zero.
+
+Development told me nothing on main can make today's forecasts yet (the code only forecasts
+period days before the holdout). The first decision day is the first trading day after the
+command is on Derek's machine and has run once.
