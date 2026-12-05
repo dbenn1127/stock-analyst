@@ -25,6 +25,7 @@
     costcheck FILE        estimated spreads of the picks (Abdi-Ranaldo, Corwin-Schultz) vs the cost model
     decay FILE            a model's top picks (or a setup's matches): excess return 1 to N days after entry
     brief                 tonight's brief: market check, picks, paper portfolio, scorecard (HTML)
+    desk ACTION           paper desk: settle the paper account, write the agent's packet, decide, status
     log                   the experiment log
     clear-cache           delete cached features and labels
     cache-prune           delete cache files not used in the last 5 days (stale data versions)
@@ -302,6 +303,41 @@ def _cmd_factory(s, a):
         print(f"{a.ids[0]} is now at stage {a.ids[1]}")
 
 
+def _cmd_desk(s, a):
+    from analyst.data.panel import load_panel
+    from analyst.desk import account, agent, note, packet
+
+    if a.action == "nightly":
+        panel = load_panel(s, verbose=False)
+        out = account.settle(s, panel)
+        pk = packet.build(s, panel)
+        print(note.write(s, pk, out))
+        if a.submit:
+            agent.decide(s, max_usd=a.max_usd)
+            note.write(s, pk, out)
+    elif a.action == "decide":
+        agent.decide(s, max_usd=a.max_usd if a.submit else None)
+    elif a.action == "status":
+        acct = account.load(s)
+        if acct is None:
+            print("The desk has no account yet. Run: python -m analyst desk nightly")
+            return
+        print(note.status(s, acct))
+    elif a.action == "check":
+        panel = load_panel(s, verbose=False)
+        acct = account.load(s)
+        if acct is None:
+            raise SystemExit("The desk has no account yet. Run: python -m analyst desk nightly")
+        orders = account.load_orders(s, acct["settled_through"])
+        if orders is None:
+            print(f"No orders written for {acct['settled_through']}.")
+            return
+        for r in account.check_orders(s, panel, acct, orders, len(panel.dates) - 1):
+            print(f"  {r['ticker']:8s} {r['status']:8s} target ${r['target']:,.0f}  {r['note']}")
+    elif a.action == "resume":
+        print(account.resume(s))
+
+
 def _cmd_log(s, a):
     from analyst import runlog
     df = runlog.read(s)
@@ -500,6 +536,12 @@ def main(argv=None) -> None:
     p.add_argument("--runs", type=int, default=100, help="sizecheck: no-edge strategies to test")
     p.add_argument("--perms", type=int, default=99, help="sizecheck: shuffles per strategy")
     p.set_defaults(fn=_cmd_factory)
+
+    p = sub.add_parser("desk", help="paper desk: a paper account an agent trades by written orders (see analyst/desk)")
+    p.add_argument("action", choices=["nightly", "decide", "status", "check", "resume"])
+    p.add_argument("--submit", action="store_true", help="nightly/decide: send the decision request to Claude")
+    p.add_argument("--max-usd", type=float, default=0.75, help="most the decision request may cost (default 0.75)")
+    p.set_defaults(fn=_cmd_desk)
 
     p = sub.add_parser("log", help="show the experiment log")
     p.add_argument("--last", type=int, default=25)
