@@ -327,3 +327,17 @@ The purpose and the flags written earlier in this file are unchanged: looks only
 - **Forecasts are saved the night of the decision** in dated files pushed to the repo, and the measure is computed from those files only. Up to 5 trading days late is allowed; later than that is a skipped period. If an input is stale that night, the period is marked that night.
 - **The R23-1 measure** (top 100 of the 500 most-traded companies against that pool) sits beside it with its own -0.40% flag at 12 periods. Not being flagged is not a pass.
 - **The test-43 book is not run live now.** It can be rebuilt later from the saved forecasts. This replaces the earlier line in this file that said the record runs "the same book rule as G4". Nothing is lost: the saved forecasts are enough to reconstruct the book exactly.
+
+### Forward paper record: keeping the live inputs as fresh as the tested ones (2026-12-04, 9:32 PM Central, before the record is built)
+
+Development found that, as the code stood, the live model would have run on out-of-date inputs. In the test the model knew every insider filing up to the day before. Live, the insider data came only from the SEC's quarterly tables, which arrive weeks to months late, so the model would have seen no insider buying for the last two to four months. Company announcements (8-K filings) and financial statements were also refreshed only by hand. Prices were already fetched nightly. A record run that way would have tested a weaker model than the one that passed, and a poor record would have said nothing about the edge.
+
+The testing lead's rulings, accepted by research. This is the same information delivered sooner, not a new input, but it is a new source, so it is written here:
+
+1. **Insider filings:** the quarterly tables as now, plus the nightly filing files for the days after the last table, read by the same rules as the tested inputs. A one-time fill covers the gap.
+2. **Announcements and financial statements** are refreshed on each decision night before the forecasts are made.
+3. **Each decision file records every input family's latest date** after the refresh. A family more than 5 trading days behind marks the period "inputs stale".
+4. **An agreement check before the start, with no returns in it:** over a stretch that both insider sources cover (at least one full quarter), at least 95 in 100 of the tables' purchases must also be in the nightly files with the same company, insider, date and size; the nightly files may hold no more than 5 in 100 that the tables lack; and the share of stock-days where the model's insider inputs differ is printed. A miss goes to the testing lead.
+5. **The first decision day** is the first trading day after the fill, the check and one refresh have run on Derek's machine.
+
+Research adds one reading rule: periods marked "inputs stale" are kept in the record and shown separately, and the scheduled looks are read on all periods. Dropping stale periods after seeing them would be choosing which periods count.
