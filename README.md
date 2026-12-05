@@ -58,6 +58,13 @@ parameter sweep with a plateau check, two shuffle (permutation) tests and a walk
 paper trading. One command, safe to leave running: `./factory.sh`. Details, the promotion path
 and the risk limits are in `config/factory/README.md`.
 
+## Paper desk (agent-run paper account)
+
+A $385,000 paper account that Claude trades by written orders, decided after the close and filled
+at the next open. The engine keeps the account, enforces the limits and writes every number; the
+agent only chooses. It starts when `DESK_MAX_USD` is set for `./factory.sh`. The nightly note is
+`runs/desk/note.md`; the guide is `config/desk/README.md`.
+
 ## Why it's fast
 
 - **Cached features.** Each feature is cached under a key built from its own source code, its parameters and the data version. If you edit one indicator, only that one is recomputed. If nothing changed, everything loads from disk.

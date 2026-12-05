@@ -4,6 +4,7 @@ runs/*/
 !runs/log.csv
 !runs/holdout.json
 !runs/factory/
+!runs/desk/
 runs/factory/nightly.log
 .venv/
 __pycache__/

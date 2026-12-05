@@ -102,6 +102,25 @@ DEFAULTS: dict = {
             "paper_days": 10,           # ~2 weeks before the MATCH check
         },
     },
+    # paper desk (analyst/desk): a paper account an agent trades by written orders
+    "desk": {
+        "account": 385_000,
+        "benchmark": "SPY",            # what the account is compared with
+        "core": "SPY",                 # the one fund with no size cap (where spare money may sit)
+        "max_position_pct": 0.10,      # one stock, share of the account
+        "max_fund_pct": 0.30,          # one fund other than the core
+        "max_positions": 20,
+        "min_trade_pct": 0.005,        # smaller changes are skipped (a full exit never is)
+        "min_dollar_volume": 5_000_000,
+        "cash_rate": "DFF",            # macro series cash earns (percent a year); None for no interest
+        "max_daily_loss": 0.04,        # a worse day halts new buys until Derek clears it
+        "max_drawdown": 0.15,          # so does a fall this deep from the account's high
+        "notes_kept": 5,               # the agent's own notes from this many nights are shown back to it
+        "model": "claude-opus-5-5",    # the agent, when it runs through the API (analyst/desk/agent.py)
+        "effort": "high",
+        "max_tokens": 16000,
+        "fallbacks": "default",        # if a safety check declines the request, the API retries on another model; None turns it off
+    },
 }
 
 
