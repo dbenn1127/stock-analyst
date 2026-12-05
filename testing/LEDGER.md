@@ -1956,3 +1956,14 @@ the window closes still stale, the period is skipped and counted as "stale". No 
 ever made from stale or half-refreshed inputs. Development's estimate for a decision night is
 1 to 1.5 hours on Derek's machine once every 21 trading days, with a one-time fill of about 3
 hours; no API key is needed beyond the price key already in `~/.bashrc`.
+
+**Input refresh, development's readings (accepted the same evening, before any code is run on
+real data):** the nightly Form 4 files Derek already has cannot feed the model (no transaction
+date, price or officer flag), so development adds a transaction-level reader with the
+quarterly tables' exact rules and a one-time fill of about 5 hours, restartable. "In both"
+means the same filing number, company, insider, transaction date, filing date, shares and
+price, and a miss prints which field differed. A family's latest date is the last day of
+unbroken coverage. A refresh step that stops with an error, or cannot read more than 1 in 100
+of its requests, marks the night stale. When a new quarterly table is fetched, that quarter's
+nightly rows give way to the table's, and each decision file says where the tables end. On
+decision day D the model uses filings dated through D-1, as in the test.
