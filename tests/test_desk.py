@@ -465,3 +465,103 @@ def test_the_agent_step_survives_an_api_that_rejects_the_fallback_setting(desk, 
     assert "too old" in capsys.readouterr().out
     monkeypatch.setitem(sys.modules, "anthropic", None)
     assert agent.decide(desk, max_usd=1.0, now=night) is None and "not installed" in capsys.readouterr().out
+
+
+# --- scoring the record by the written rule (ledger, record D1) --------------------------------
+
+def test_picks_are_scored_against_the_candidates_passed_over(desk, panel):
+    from analyst.desk import judge
+
+    k = len(panel.dates) - 60
+    good = [t for t in panel.tickers if t.startswith("SYN") and not account.tradable(desk, panel, t, k)
+            and panel.close[t].iloc[k:].notna().all()][:10]
+    held, b1, b2, looked = good[0], good[1], good[2], good[9]
+    _feed(desk, good[:9] + ["XLK"])
+    _night(desk, panel, k, [buy(held, 5)])                  # too few days later for the last night to count
+    _night(desk, panel, k + 1, [buy(b1, 5), buy(b2, 5), buy(held, 8), buy("XLK", 10), buy(looked, 5)], lookups=[looked])
+    _night(desk, panel, k + 2)
+    account.settle(desk, as_of(panel, k + 1 + 1 + judge.HORIZON))
+    nights = judge.pick_nights(desk, as_of(panel, k + 1 + 1 + judge.HORIZON))
+    # the first night's 21 days are also up by now; both nights count
+    assert list(nights["night"]) == [str(panel.dates[k].date()), str(panel.dates[k + 1].date())]
+    row = nights.iloc[1]
+
+    def r(t, i):
+        return panel.open[t].iloc[i + 1 + judge.HORIZON] / panel.open[t].iloc[i + 1] - 1
+
+    # bought: every new stock, including one the agent found by itself (`looked`); not the add to
+    # a holding, and not the fund
+    bought = [b1, b2, looked]
+    passed = [t for t in good[:9] if t not in (held, b1, b2)]
+    assert (row["bought"], row["passed_over"]) == (3, 6)
+    assert row["bought_return"] == pytest.approx(np.mean([r(t, k + 1) for t in bought]))
+    assert row["passed_return"] == pytest.approx(np.mean([r(t, k + 1) for t in passed]))
+    assert row["difference"] == pytest.approx(row["bought_return"] - row["passed_return"])
+    first = nights.iloc[0]
+    assert (first["bought"], first["passed_over"]) == (1, 8)
+    m = judge.m2(nights)
+    assert m["nights"] == 2 and m["months"] in (1, 2)
+    # a night with fewer than 5 passed-over candidates is left out
+    judge.MIN_PASSED_OVER, keep = 9, judge.MIN_PASSED_OVER
+    try:
+        assert judge.pick_nights(desk, as_of(panel, k + 2 + judge.HORIZON)).empty
+    finally:
+        judge.MIN_PASSED_OVER = keep
+
+
+def test_the_judge_shows_nothing_early_and_logs_every_read(desk, panel):
+    from analyst.desk import judge
+
+    k = len(panel.dates) - 300                               # about 14 months before the data ends
+    _feed(desk, [t for t in panel.tickers if t.startswith("SYN")][:12])
+    _night(desk, panel, k, [buy("SPY", 60), buy(STOCK, 5)])
+    account.settle(desk, as_of(panel, k + 100))              # under 6 months
+    out = judge.judge(desk, as_of(panel, k + 100), read=True)
+    assert out["months"] < 6 and "m1" not in out and "No figures are shown" in " ".join(out["lines"])
+    assert not (account.folder(desk) / "reads.csv").exists()
+    account.settle(desk, as_of(panel, k + 150))              # past 6 months: the month-end stop check, still no figures
+    out = judge.judge(desk, as_of(panel, k + 150), read=True)
+    text = " ".join(out["lines"])
+    assert 6 <= out["months"] < 12 and "Month-end stop check" in text and "not allowed before month 12" in text
+    assert "m1" not in out and "%" not in text
+    account.settle(desk, panel)                              # past 12 months
+    out = judge.judge(desk, panel)
+    assert out["months"] >= 12 and "m1" not in out           # no read unless asked for
+    out = judge.judge(desk, panel, read=True)
+    eq = account.read_table(desk, "equity")
+    assert out["m1"]["account"] == pytest.approx(eq["equity"].iloc[-1] / eq["equity"].iloc[0] - 1)
+    assert out["m1"]["spy"] == pytest.approx(panel.close["XSMKT"].iloc[-1] / panel.close["XSMKT"].iloc[k] - 1, rel=1e-4)
+    assert out["verdict"] in ("stop", "continues as paper, no conclusion")       # a pass needs 24 months
+    assert out["m2"]["nights"] == 1 and np.isnan(out["m2"]["t"])
+    # SPY at the account's own exposure: 65% invested from the second day, cash earning nothing here
+    share = ((eq["stocks"] + eq["funds"] + eq["core"]) / eq["equity"]).shift(1).fillna(0)
+    assert out["exposure_yardstick"] == pytest.approx(float(np.prod(1 + share * eq["benchmark_return"]) - 1))
+    reads = pd.read_csv(account.folder(desk) / "reads.csv")
+    assert len(reads) == 1 and reads["verdict"].iloc[0] == out["verdict"]
+    judge.judge(desk, panel, read=True)
+    assert len(pd.read_csv(account.folder(desk) / "reads.csv")) == 2             # every look is on record
+
+
+def test_the_stop_rules(desk, panel):
+    from analyst.desk import judge
+
+    assert judge.months_between("2026-01-31", "2026-07-30") == 5 and judge.months_between("2026-01-31", "2026-07-31") == 6
+    days = pd.bdate_range("2026-01-05", "2026-10-15")
+    spy = np.linspace(100, 120, len(days))
+    acct = spy.copy()
+    acct[days >= "2026-08-10"] -= 13                         # falls 13 points behind in August
+    eq = pd.DataFrame({"date": days.astype(str), "equity": acct, "benchmark": spy})
+    gaps = judge.month_end_gaps(eq)
+    # month-ends before month 6 (July 5) are not checked, and the unfinished month isn't either
+    assert [d.month for d in gaps.index] == [7, 8, 9]
+    assert gaps.iloc[0] == pytest.approx(0) and (gaps.iloc[1:] < judge.STOP_GAP).all()
+    assert judge.worst_fall(np.array([100, 120, 90, 130])) == pytest.approx(-0.25)
+    # two halts inside 12 months end the record
+    k = len(panel.dates) - 30
+    account.settle(desk, as_of(panel, k))
+    a = account.load(desk)
+    a["events"] += ["HALT 2021-03-01: the account lost 5.0% in one day (limit 4%)",
+                    "HALT 2021-09-01: the account lost 5.0% in one day (limit 4%)"]
+    account._save(desk, a)
+    out = judge.judge(desk, as_of(panel, k))
+    assert out["halts"] == 2 and "tripped twice" in out["stop"][0] and "STOP RULE MET" in out["lines"][-1]

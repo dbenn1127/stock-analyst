@@ -380,6 +380,10 @@ def _cmd_desk(s, a):
             print(f"  {r['ticker']:8s} {r['status']:8s} target ${r['target']:,.0f}  {r['note']}")
     elif a.action == "resume":
         print(account.resume(s))
+    elif a.action == "judge":
+        from analyst.desk import judge
+
+        print("\n".join(judge.judge(s, load_panel(s, verbose=False), read=a.read)["lines"]))
 
 
 def _cmd_log(s, a):
@@ -625,7 +629,8 @@ def main(argv=None) -> None:
     p.set_defaults(fn=_cmd_factory)
 
     p = sub.add_parser("desk", help="paper desk: a paper account an agent trades by written orders (see analyst/desk)")
-    p.add_argument("action", choices=["nightly", "decide", "status", "check", "resume"])
+    p.add_argument("action", choices=["nightly", "decide", "status", "check", "resume", "judge"])
+    p.add_argument("--read", action="store_true", help="judge: a read of the measures (from month 12; every read is logged)")
     p.add_argument("--submit", action="store_true", help="nightly/decide: send the decision request to Claude")
     p.add_argument("--max-usd", type=float, default=0.75, help="most the decision request may cost (default 0.75)")
     p.set_defaults(fn=_cmd_desk)
