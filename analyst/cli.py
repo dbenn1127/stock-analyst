@@ -251,6 +251,12 @@ def _cmd_wide(s, a):
     if a.match_check:
         wide.match_check(s)
         return
+    if a.pool_se:
+        if a.se_only or a.delay or a.book or a.book_counts or a.log:
+            raise SystemExit("--pool-se runs on its own: it prints noise and counts only and is never logged.")
+        from analyst import widepool
+        widepool.run(s)
+        return
     if a.book or a.book_counts:
         if a.se_only or a.delay or (a.book and a.book_counts) or (a.book_counts and a.log):
             raise SystemExit("--book runs on its own with --log, and --book-counts on its own: no --se-only, "
@@ -502,6 +508,9 @@ def main(argv=None) -> None:
                         "test; needs --log, runs once")
     p.add_argument("--book-counts", action="store_true",
                    help="count check for the book: holdings, buys and sells, days held; no returns, never logged")
+    p.add_argument("--pool-se", action="store_true",
+                   help="R23-1 noise run: the model's top 100 among the 500 most-traded matched stocks; SD, SE and "
+                        "counts only, the average hidden, never logged")
     p.add_argument("--note", default="")
     p.set_defaults(fn=_cmd_wide)
 

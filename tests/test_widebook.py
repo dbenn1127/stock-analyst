@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from analyst import runlog, wide, widebook
+from analyst import runlog, wide, widebook, widepool
 from analyst.config import load_settings
 from analyst.data import synthetic
 from analyst.data.panel import Panel, load_panel
@@ -373,3 +373,96 @@ def test_the_reset_rule_is_exact():
     assert widebook.reset_rule(t)[0] == 96.0                             # cap binds too often: 34 is the closest to 25
     t.loc[96.0], t.loc[99.0] = [30, 0.5], [20, 0.1]
     assert widebook.reset_rule(t)[0] == 99.0                             # a tie goes to the higher percentile
+
+
+# --- R23-1: the same forecasts among the most-traded matched stocks; noise only --------------------------
+def _matched(monkeypatch, panel):
+    """The made-up market has no SEC links, so every seventh ticker is called unmatched."""
+    matched = np.ones(len(panel.tickers), dtype=bool)
+    matched[::7] = False
+    monkeypatch.setattr(wide, "sec_matched", lambda p: matched)
+    monkeypatch.setattr(widepool, "POOL", 150)             # the made-up liquid half is about 500 names a day
+    monkeypatch.setattr(widepool, "TOP", 30)
+    return matched
+
+
+def test_the_pool_is_the_most_traded_matched_stocks_as_of_the_day(big, edge, monkeypatch):
+    s, panel, labels = big
+    b = edge[0]
+    assert (widepool.POOL, widepool.TOP, widepool.WINDOW, widepool.MIN_DAYS) == (500, 100, 63, 47)
+    matched = _matched(monkeypatch, panel)
+    pred = b["pred"]
+    dv = panel.dollar_volume.to_numpy()
+    di = int(np.unique(pred["di"])[10])
+    g = pred[pred["di"] == di]
+    names = g["tj"].to_numpy()[matched[g["tj"].to_numpy()] & wide.is_stock(panel)[g["tj"].to_numpy()]]
+    pool = widepool.pool_of(dv, di, names)
+    typical = pd.DataFrame(dv[di - 62:di + 1, :][:, names], columns=names).median()
+    assert len(pool) == 150 and set(pool) == set(typical.sort_values(ascending=False).index[:150])
+    assert typical[pool].is_monotonic_decreasing and typical[pool].min() >= typical.drop(pool).max()
+    assert matched[pool].all() and wide.is_stock(panel)[pool].all() and set(pool) <= set(g["tj"])
+    later = dv.copy()                                      # nothing after the day changes the pool
+    later[di + 1:] = later[di + 1:][:, ::-1]
+    assert np.array_equal(widepool.pool_of(later, di, names), pool)
+    thin = dv.copy()                                       # a name with too few traded days in the window is not ranked
+    thin[di - 40:di + 1, pool[0]] = np.nan
+    assert pool[0] not in widepool.pool_of(thin, di, names) and len(widepool.pool_of(thin, di, names)) == 150
+
+    t = widepool.measure(panel, labels, pred)
+    row = t[t["date"] == panel.dates[di]].iloc[0]
+    f = g.set_index("tj")["forecast"].reindex(pool)
+    best = f.sort_values(ascending=False, kind="stable").index[:30]
+    x = labels.excess.to_numpy()[di]
+    assert np.isclose(row["measure"], np.nanmean(x[best]) - np.nanmean(x[pool]))   # top 30 less the whole pool
+    assert row["pool"] == 150 and row["top"] == 30 and row["matched stocks among them"] == len(names)
+    assert len(t) == pred["di"].nunique() and t["measure"].notna().all()
+    assert t["measure"].mean() > 0.01                      # the planted edge shows among the most-traded names too
+    blind = pred.assign(forecast=np.random.default_rng(0).random(len(pred)))
+    noise = widepool.measure(panel, labels, blind)["measure"]
+    assert abs(noise.mean()) < 3 * noise.std() / np.sqrt(len(noise))                 # forecasts that know nothing: nothing
+    short = widepool.measure(panel, labels, pred, pool=5000)                        # no full pool: the period isn't measured
+    assert short["measure"].isna().all() and (short["pool"] < 5000).all()
+
+
+def test_the_pool_noise_run_hides_the_average_and_logs_nothing(big, monkeypatch, capsys):
+    s, panel, labels = big
+    _plant(monkeypatch, big, 0.3)
+    _matched(monkeypatch, panel)
+    _forget(s)
+    wide._state_path(s).unlink(missing_ok=True)
+    with pytest.raises(SystemExit, match="no `wide --se-only` setup"):
+        widepool.run(s, model=SMALL)
+    wide.run(s, se_only=True, model=SMALL)
+    with pytest.raises(SystemExit, match="no counted R9-1 result"):
+        widepool.run(s, model=SMALL)
+    _counted(s)
+    saved = sorted((Path(s["runs_dir"]) / "neutral").glob("*-r9_1_wide"))[-1] / "periods.csv"
+    kept = saved.read_text()
+    other = pd.read_csv(saved)
+    other["neutral"] = other["neutral"].sample(frac=1, random_state=1).to_numpy()
+    other.to_csv(saved, index=False)
+    with pytest.raises(SystemExit, match="forecasts are not test"):
+        widepool.run(s, model=SMALL)
+    saved.write_text(kept)
+    log_before = runlog.log_path(s).read_text()
+    capsys.readouterr()
+
+    out = widepool.run(s, model=SMALL)
+    text = capsys.readouterr().out
+    assert runlog.log_path(s).read_text() == log_before                              # nothing logged
+    truth = widepool.measure(panel, labels, wide.build(s, None, SMALL, verbose=False)["pred"])["measure"]
+    capsys.readouterr()
+    assert np.isclose(out["noise"]["sd"], truth.std()) and out["noise"]["periods"] == len(truth)
+    assert np.isclose(out["noise"]["se"], truth.std() / np.sqrt(len(truth)))
+    assert np.isclose(out["ratio"], 0.0020 / out["noise"]["se"])
+    # the average appears nowhere: not in what is printed, returned or saved
+    assert "measure" not in out["counts"].columns and "mean" not in out["noise"] and truth.mean() > 0.01
+    for shown in (f"{truth.mean() * 100:.2f}", f"{truth.mean() * 100:.3f}", f"{truth.mean() * 100:.1f}%"):
+        assert shown not in text
+    folder = sorted((Path(s["runs_dir"]) / "diagnostic").glob("*-r23_1_pool_noise"))[-1]
+    assert "measure" not in pd.read_csv(folder / "counts.csv").columns
+    for part in ("Noise only, no result", "The average is hidden", "Periods measured", "(SD)", "(SE)",
+                 "Read by the written rule", "## Counts", "Same forecasts as the counted G1 run", "correlation 1.0000"):
+        assert part in text
+    assert out["identity"]["ok"] and out["identity"]["largest_gap"] < 1e-6
+    print(text)
