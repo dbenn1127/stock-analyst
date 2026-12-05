@@ -1666,3 +1666,26 @@ change to how the check is read.
 
 Derek's command waits for that one line and a wording fix in the file's opening note (it still
 says the longer window halves the blank reading; it cuts it by about a quarter).
+
+### 2026-12-04 (evening) · R19-1: the data rules restated for the less-traded half · WRITTEN BEFORE THE RERUN
+Rules A to F were written for test 41, which used the liquid half (A to E under "How the next
+run will be read", F under "Rule F" above). R19-1 works in the less-traded half of the
+universe, where the vendor's faults concentrate, so the rules are restated here before
+development reruns them. No return is involved in any of them.
+
+- A. No size group's slope above +0.15, with the size groups formed among less-traded-half rows.
+- B. Unchanged, whole universe: no SEC-matched stock in the listing check's "over $15B a day"
+  or "more than SPY" catches.
+- C. Less-traded-half rows on specially treated tickers (as traded or missing): at most 0.5% in
+  every year from 2009 to 2024, names printed.
+- D. Unchanged: no ticker read as traded or left missing while its documented-basis number is
+  possible.
+- E. Does not carry over (it was R9-1's noise figure). R19-1 gets its own noise run later.
+- F. Rows removed for a frozen adjusted close: at most 0.5% of less-traded-half rows in every
+  year from 2009 to 2024, tickers named.
+- Printed as description, no threshold: per year, the share of less-traded-half rows whose
+  next 21 trading days contain a missing or blanked bar, and the share with no spread estimate.
+
+The thresholds are the liquid half's, kept on purpose: I have no figure for this half and will
+not pick one after seeing it. If C or F is missed in any year, nothing is run on returns; the
+years and tickers come to me and I rule on a written exclusion before any noise run is read.
